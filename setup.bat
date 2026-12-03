@@ -16,6 +16,12 @@ if errorlevel 1 (
 echo  Installing Jarvis...
 call npm install --no-audit --no-fund
 if errorlevel 1 ( echo  Install failed. & pause & exit /b 1 )
+rem Newer npm skips install scripts, which is where Electron downloads itself. Do that step directly.
+if not exist "node_modules\electron\dist\electron.exe" (
+  echo  Downloading the Electron runtime, about 100 MB...
+  call node node_modules\electron\install.js
+)
+if not exist "node_modules\electron\dist\electron.exe" ( echo  Could not download Electron. Check the internet connection and run setup.bat again. & pause & exit /b 1 )
 echo  Adding Jarvis to the Start menu, the desktop and Windows startup...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$s=New-Object -ComObject WScript.Shell; $exe=Join-Path '%~dp0' 'node_modules\electron\dist\electron.exe';" ^
