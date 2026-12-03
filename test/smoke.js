@@ -10,6 +10,9 @@ const problems = [];
 const say = line => { console.log(line); try { fs.appendFileSync(path.join(out, 'smoke.txt'), line + '\n'); } catch {} };
 try { fs.writeFileSync(path.join(out, 'smoke.txt'), ''); } catch {}
 const ok = (cond, what) => { say((cond ? 'PASS ' : 'FAIL ') + what); if (!cond) problems.push(what); };
+process.on('unhandledRejection', e => say('NOTE unhandled rejection: ' + (e && e.stack || e)));
+app.on('render-process-gone', (_e, _wc, d) => say('NOTE a window crashed: ' + JSON.stringify(d)));
+app.on('child-process-gone', (_e, d) => say('NOTE helper process gone: ' + JSON.stringify(d)));
 process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powershell/.test(e.message)) return; problems.push('crash: ' + e.message); say('FAIL crash: ' + e.stack); });
 const early = [];
 app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
@@ -33,6 +36,7 @@ app.whenReady().then(async () => {
       overlay = wins.find(w => w.webContents.getURL().endsWith('index.html'));
       settings = wins.find(w => w.webContents.getURL().includes('accounts.html'));
     }
+    say(`NOTE windows: ${wins.length} ${JSON.stringify(wins.map(w => w.webContents.getURL().split('/').pop() || '(no page yet)'))}`);
     if (settings) for (let t = 0; t < 30; t++) { if (await settings.webContents.executeJavaScript(`!!document.querySelector('#nav [data-v]')`).catch(() => false)) break; await wait(1000); }
     ok(Boolean(overlay), 'overlay window opens');
     ok(Boolean(settings), 'settings window opens');
@@ -75,6 +79,7 @@ app.whenReady().then(async () => {
     await js(`window.acc.call('remove', { id: '${st.data.accounts[0] && st.data.accounts[0].id}' })`);
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   } catch (e) { problems.push(e.message); say('FAIL ' + e.stack); }
+  if (problems.length) { try { say('--- jarvis.log ---\n' + fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8').split('\n').slice(-40).join('\n')); } catch {} }
   say(problems.length ? `\n${problems.length} PROBLEM(S)` : '\nALL SMOKE CHECKS PASSED');
   app.exit(problems.length ? 1 : 0);
 });

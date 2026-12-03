@@ -46,6 +46,8 @@ jobs:
           Start-Sleep 12
           $second = Get-Process electron -ErrorAction SilentlyContinue
           if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
+          Start-Sleep 3
+          $second = Get-Process electron -ErrorAction SilentlyContinue
           $old = $first | Where-Object { $second.Id -contains $_.Id }
           Get-Content (Join-Path $env:TEMP 'jarvis-start.log') -ErrorAction SilentlyContinue
           if ($old.Count -gt 0) { Write-Output "FAIL start.bat left the old Jarvis running ($($old.Count) processes)"; exit 1 }
@@ -57,7 +59,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          Get-Process electron, powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+          & taskkill.exe /F /T /IM electron.exe *> $null
+          Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep 3
           $log = 'test-smoke.log'
           $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru
