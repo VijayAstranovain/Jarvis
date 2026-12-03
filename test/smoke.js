@@ -16,7 +16,10 @@ app.on('child-process-gone', (_e, d) => say('NOTE helper process gone: ' + JSON.
 process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powershell/.test(e.message)) return; problems.push('crash: ' + e.message); say('FAIL crash: ' + e.stack); });
 const early = [];
 app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
-process.env.JARVIS_SMOKE = '1';   // the test copy runs beside any other Jarvis
+process.env.JARVIS_SMOKE = '1';
+// CI machines have no graphics card: draw in software, and say what each window is doing.
+if (process.env.CI) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('enable-unsafe-swiftshader'); }
+app.on('browser-window-created', (_e, w) => { const wc = w.webContents; wc.on('did-start-loading', () => say('NOTE loading ' + (wc.getURL() || 'a page'))); wc.on('did-finish-load', () => say('NOTE loaded ' + wc.getURL().split('/').pop())); wc.on('did-fail-load', (_ev, code, desc, url) => say(`NOTE failed to load ${url}: ${code} ${desc}`)); wc.on('unresponsive', () => say('NOTE a window stopped responding')); });   // the test copy runs beside any other Jarvis
 app.setPath('userData', path.join(out, 'userdata'));
 process.argv.push('--settings');
 require('../main.js');
