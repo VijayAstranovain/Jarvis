@@ -1,6 +1,6 @@
 // Jarvis for Windows: an always-on orb at the edge of the screen.
 // Wake it by saying "Jarvis", clapping twice, pressing Ctrl+Space, or clicking the orb.
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -11,6 +11,10 @@ const actions = require('./src/actions');
 const { createSpeech } = require('./src/speech');
 const { createMeeting, isStopNotes } = require('./src/meeting');
 const { createLiveBrain } = require('./src/live');
+const accountsLib = require('./src/accounts');
+const { createHub } = require('./src/hub');
+const { parseYesNo } = require('./src/approval');
+const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 // Turns on Chromium's built-in face detector (Windows face analysis) for "Watch for me".
@@ -47,6 +51,14 @@ const player = {
 };
 const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player);
 const live = createLiveBrain({ command: brain.claudeCommand, getConfig: () => cfg, log });
+// Account secrets are encrypted with Windows' own data protection (DPAPI), tied to your Windows sign-in.
+const vault = {
+  enc: s => safeStorage.isEncryptionAvailable() ? 'v1:' + safeStorage.encryptString(String(s)).toString('base64') : 'p:' + Buffer.from(String(s)).toString('base64'),
+  dec: s => { try { return s.startsWith('v1:') ? safeStorage.decryptString(Buffer.from(s.slice(3), 'base64')) : Buffer.from(s.slice(2), 'base64').toString(); } catch (e) { log('could not decrypt a secret: ' + e.message); return ''; } }
+};
+const accounts = accountsLib.createStore(store.dir, vault);
+const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
+let accountsWin = null, voiceAsk = null;
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
 // ---------------------------------------------------------------- window
@@ -82,6 +94,7 @@ function trayMenu() {
     { label: 'Watch for me (camera stays on, nothing leaves this PC)', type: 'checkbox', checked: Boolean(cfg.presence), click: i => { cfg.presence = i.checked; store.save(cfg); pushConfig(); } },
     { label: wakeMuted ? 'Turn wake word on' : 'Mute wake word', click: () => { wakeMuted = !wakeMuted; wakeMuted ? speech.stopWake() : startWakeWord(); pushMode(); } },
     { type: 'separator' },
+    { label: 'Accounts (mail, GitHub, Azure, hosting)…', click: openAccounts },
     { label: 'Meeting notes folder', click: () => shell.openPath(docs('meetings')) },
     { label: 'Settings (config.json)', click: () => shell.openPath(store.configPath) },
     { label: 'Reload settings', click: () => { cfg = store.load(); live.stop(); registerHotkey(); restartRadar(); setupUpdates(); pushConfig(); pushMode(); } },
@@ -101,13 +114,26 @@ function createTray() {
 }
 
 // ---------------------------------------------------------------- cards that ask you something
-function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000 }) {
+// voice: also say the question and listen for "yes" / "no" (English, Hindi, Telugu). A tap works either way.
+function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000, voice = '', onTimeout = false }) {
   const id = nextId++;
-  send('ask', { id, title, text, yes, no });
-  return new Promise(resolve => {
-    const timer = setTimeout(() => { pending.delete(id); send('ask-closed', id); resolve(false); }, ttl);
-    pending.set(id, ok => { clearTimeout(timer); resolve(ok); });
+  send('ask', { id, title, text, yes, no, voice: Boolean(voice) });
+  const answer = new Promise(resolve => {
+    const done = ok => { clearTimeout(timer); if (voiceAsk === id) { voiceAsk = null; speech.stopSpeaking(); } resolve(ok); };
+    const timer = setTimeout(() => { pending.delete(id); send('ask-closed', id); done(onTimeout); }, ttl);
+    pending.set(id, done);
   });
+  if (voice && cfg.voiceApprove !== false && !quiet()) {
+    voiceAsk = id;
+    say(voice).then(() => { if (voiceAsk === id) listenForAnswer(); });
+  }
+  return answer;
+}
+function decide(id, ok) { const r = pending.get(id); if (!r) return; pending.delete(id); send('ask-closed', id); r(Boolean(ok)); }
+function listenForAnswer() {
+  setState('listening');
+  if (speech.hasWhisper()) { send('record'); return; }
+  speech.listenOffline().then(t => handle(t)).catch(() => setState('acting'));
 }
 
 // ---------------------------------------------------------------- talking
@@ -115,6 +141,7 @@ function setState(s) { send('state', { state: s }); }
 async function say(text) { if (!text) return; send('reply', text); if (!quiet()) setState('speaking'); await speech.speak(text); if (!busy) setState('idle'); }
 
 async function wake(source) {
+  if (voiceAsk) { speech.stopSpeaking(); listenForAnswer(); return; }   // answering "Shall I…?"
   if (busy) { if (source !== 'wake-word') speech.stopSpeaking(); return; }
   // In meeting mode the transcript itself carries "Jarvis, …" commands. Just cut the current clip short so it's heard fast.
   if (meeting && source === 'wake-word') { if (speech.hasWhisper()) send('meeting-flush'); return; }
@@ -128,6 +155,7 @@ async function wake(source) {
 
 const execute = actions.createExecutor({
   openExternal: url => shell.openExternal(url),
+  hub, openAccounts: () => openAccounts(),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
@@ -137,7 +165,13 @@ const execute = actions.createExecutor({
 
 async function handle(text, { force = false } = {}) {
   text = String(text || '').trim();
-  if (!text) { setState('idle'); return; }
+  // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy.
+  if (voiceAsk) {
+    const yn = parseYesNo(text);
+    if (yn !== null) { send('heard', text); decide(voiceAsk, yn); setState(busy ? 'acting' : 'idle'); return; }
+    if (busy) { send('heard', text); send('error', 'Say “yes” or “no”, or tap Allow or Skip.'); setState('acting'); return; }
+  }
+  if (!text) { setState(busy ? 'acting' : 'idle'); return; }
   if (/^(stop|cancel|never ?mind|shut up)\.?$/i.test(text)) { speech.stopSpeaking(); setState('idle'); return; }
   if (busy) { send('error', 'Still on the last thing. Say it again in a moment.'); return; }
   busy = true;
@@ -147,7 +181,7 @@ async function handle(text, { force = false } = {}) {
   try {
     // The fast brain hands over what to say as soon as it's written, so Jarvis starts talking while it finishes the plan.
     let early = null;
-    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '' },
+    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext() },
       { live, log, onSay: s => { if (!early) early = { text: s, done: say(s) }; } });
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
     memory.history.push({ role: 'user', text }, { role: 'jarvis', text: plan.say });
@@ -160,8 +194,10 @@ async function handle(text, { force = false } = {}) {
     if (list.length) setState('acting');
     for (const a of list) {
       if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); continue; }
-      if (a.risky && cfg.askBeforeRisky) {
-        const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a), yes: 'Allow', no: 'Skip' });
+      if (a.risky && cfg.askBeforeRisky !== false) {
+        await speaking;   // finish the sentence before asking
+        const first = actions.describe(a).split('\n')[0];
+        const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a), yes: 'Allow', no: 'Skip', ttl: 180000, voice: `Shall I ${first.charAt(0).toLowerCase() + first.slice(1)}? Yes or no.` });
         if (!ok) { send('step', { label: actions.describe(a), status: 'skipped' }); continue; }
       }
       send('step', { label: actions.describe(a), status: 'running' });
@@ -319,23 +355,33 @@ let updater = null, updateTimer = null;
 function setupUpdates() {
   if (!app.isPackaged) return;
   try { updater = updater || require('electron-updater').autoUpdater; } catch (e) { log('updater missing: ' + e.message); return; }
-  if (!cfg.updateToken) { log('auto-update off: add updateToken to config.json'); return; }
+  const token = updateToken();
+  if (!token) { log('auto-update off: connect a GitHub account (Accounts) and tick "Use for Jarvis updates", or set updateToken'); return; }
   updater.logger = { info: log, warn: log, error: log, debug() {} };
   updater.autoDownload = true;
-  updater.setFeedURL({ provider: 'github', owner: REPO.owner, repo: REPO.repo, private: true, token: cfg.updateToken });
+  updater.autoInstallOnAppQuit = true;
+  updater.setFeedURL({ provider: 'github', owner: REPO.owner, repo: REPO.repo, private: true, token });
   if (!updater.listenerCount('update-downloaded')) {
+    updater.on('update-available', info => send('alert', { title: 'Update found', detail: `Downloading Jarvis ${info.version}…`, level: 'amber' }));
+    // Installs by itself a minute after it's downloaded (when you're not busy or on a call), unless you tap Later.
     updater.on('update-downloaded', async info => {
-      const ok = await ask({ title: 'Update ready', text: `Jarvis ${info.version} is downloaded. Restart now to install it?`, yes: 'Restart now', no: 'Later', ttl: 600000 });
-      if (ok) updater.quitAndInstall(true, true);
+      const ok = await ask({ title: 'Update ready', text: `Jarvis ${info.version} will install in a minute and restart by itself. Tap Later to install when you quit instead.`, yes: 'Install now', no: 'Later', ttl: 60000, onTimeout: true });
+      if (ok) installWhenFree();
     });
     updater.on('error', e => log('update error: ' + e.message));
   }
   clearInterval(updateTimer);
   setTimeout(() => checkUpdates(false), 30000);
-  updateTimer = setInterval(() => checkUpdates(false), 6 * 3600 * 1000);
+  updateTimer = setInterval(() => checkUpdates(false), 2 * 3600 * 1000);
+}
+const updateToken = () => cfg.updateToken || accounts.updateToken();
+function installWhenFree() {
+  if (busy || meeting || onCall.length) { setTimeout(installWhenFree, 60000); return; }
+  log('installing update');
+  updater.quitAndInstall(true, true);
 }
 async function checkUpdates(manual) {
-  if (!updater || !cfg.updateToken) { if (manual) send('error', 'Updates need an updateToken in settings. See the README.'); return; }
+  if (!updater || !updateToken()) { if (manual) send('error', 'Updates need a GitHub account: open Accounts, add yours and tick "Use for Jarvis updates".'); return; }
   try {
     const r = await updater.checkForUpdates();
     if (manual && (!r || !r.isUpdateAvailable)) say(`You're on the latest version, ${app.getVersion()}.`);
@@ -369,6 +415,7 @@ ipcMain.on('mouse', (_e, interactive) => { if (!win) return; win.setIgnoreMouseE
 ipcMain.on('wake', (_e, source) => wake(source || 'orb'));
 ipcMain.on('text', (_e, text) => handle(text));
 ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) { pending.delete(id); r(Boolean(ok)); } });
+setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
 ipcMain.on('audio', async (_e, bytes) => {
   try { setState('thinking'); handle(await speech.transcribe(Buffer.from(bytes))); }
@@ -391,6 +438,102 @@ ipcMain.on('presence', (_e, p) => {
   const h = new Date().getHours();
   say(`${h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening'}, ${cfg.name}.`);
 });
+
+// ---------------------------------------------------------------- accounts window
+function openAccounts() {
+  if (accountsWin && !accountsWin.isDestroyed()) { accountsWin.show(); accountsWin.focus(); return; }
+  accountsWin = new BrowserWindow({
+    width: 1040, height: 740, minWidth: 720, minHeight: 520, show: false, backgroundColor: '#0a0f18', title: 'Jarvis · Accounts',
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0a0f18', symbolColor: '#c9d8ea', height: 44 },
+    icon: path.join(__dirname, 'assets', 'icon-256.png'),
+    webPreferences: { preload: path.join(__dirname, 'accounts-preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  accountsWin.setMenuBarVisibility(false);
+  accountsWin.loadFile(path.join(__dirname, 'renderer', 'accounts.html'));
+  accountsWin.once('ready-to-show', () => accountsWin.show());
+  accountsWin.on('closed', () => { accountsWin = null; });
+}
+const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
+const HELP = {
+  gmail: 'https://myaccount.google.com/apppasswords',
+  zoho: 'https://accounts.zoho.in/home#security/app_password',
+  zohoImap: 'https://mail.zoho.in/zm/#settings/all/mailaccounts',
+  github: 'https://github.com/settings/tokens/new?scopes=repo,notifications,read:org&description=Jarvis',
+  hostinger: 'https://hpanel.hostinger.com/profile/api'
+};
+
+async function testAccount(acc) {
+  const secret = accounts.secret(acc.id);
+  try {
+    let text = 'Connected';
+    if (acc.type === 'email') { const r = await services.email.test(acc, secret); text = `Connected · ${r.messages} in inbox`; }
+    if (acc.type === 'github') { const r = await services.github.test(secret); text = `Connected as @${r.login}`; accounts.update(acc.id, { meta: { login: r.login } }); }
+    if (acc.type === 'azure') { const subs = await services.azure.subscriptions(); if (!subs.some(s => s.id === acc.meta.subscriptionId)) throw new Error('Not signed in to this subscription. Choose “Sign in to Azure”.'); }
+    if (acc.type === 'hostinger') { const r = await services.hostinger.test(secret); text = `Connected · ${r.domains} domains`; }
+    return accounts.update(acc.id, { status: { ok: true, text, at: Date.now() } });
+  } catch (e) {
+    const text = acc.type === 'email' ? services.email.friendlyError(e) : e.message;
+    return accounts.update(acc.id, { status: { ok: false, text, at: Date.now() } });
+  }
+}
+async function testMany(list) {
+  let i = 0;
+  const worker = async () => { while (i < list.length) { const a = list[i++]; accSend('acc:changed', await testAccount(a)); } };
+  await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
+}
+
+function setupAccountsIpc() {
+  const h = (ch, fn) => ipcMain.handle('acc:' + ch, async (_e, arg) => {
+    try { return { ok: true, data: await fn(arg || {}) }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+  h('state', () => ({ accounts: accounts.list(), presets: accountsLib.MAIL_PRESETS, encrypted: safeStorage.isEncryptionAvailable(), version: app.getVersion(), updatesFromConfig: Boolean(cfg.updateToken) }));
+  h('help', ({ what }) => { if (HELP[what]) shell.openExternal(HELP[what]); });
+  h('addEmail', async ({ email, password, provider = 'gmail', label, imap, smtp }) => {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) throw new Error('Enter a full email address.');
+    if (!password) throw new Error('Paste the app password.');
+    const p = accountsLib.MAIL_PRESETS[provider] || accountsLib.MAIL_PRESETS.custom;
+    const meta = { email: email.toLowerCase().trim(), provider, imap: (imap || p.imap).trim(), smtp: (smtp || p.smtp).trim() };
+    if (!meta.imap || !meta.smtp) throw new Error('Enter the IMAP and SMTP servers.');
+    const acc = accounts.add({ type: 'email', label: label || meta.email.split('@')[0], meta, secret: password.replace(/\s+/g, '') });
+    return testAccount(acc);
+  });
+  h('bulk', ({ text, provider }) => {
+    const { accounts: list, errors } = accountsLib.parseBulkEmails(text, provider);
+    const added = list.map(a => accounts.add(a));
+    testMany(added);   // results arrive one by one
+    return { added: added.length, errors };
+  });
+  h('addGithub', async ({ token, label }) => {
+    if (!token) throw new Error('Paste the token.');
+    const r = await services.github.test(token.trim());
+    const first = !accounts.list('github').length;
+    const acc = accounts.add({ type: 'github', label: label || r.login, meta: { login: r.login }, secret: token.trim() });
+    accounts.update(acc.id, { status: { ok: true, text: `Connected as @${r.login}`, at: Date.now() }, ...(first && !cfg.updateToken ? { forUpdates: true } : {}) });
+    if (first) setupUpdates();
+    return accounts.get(acc.id);
+  });
+  h('addHostinger', async ({ token, label }) => {
+    if (!token) throw new Error('Paste the API token.');
+    const r = await services.hostinger.test(token.trim());
+    const acc = accounts.add({ type: 'hostinger', label: label || 'Hostinger', secret: token.trim() });
+    return accounts.update(acc.id, { status: { ok: true, text: `Connected · ${r.domains} domains`, at: Date.now() } });
+  });
+  h('azureSignIn', () => services.azure.signIn());
+  h('azureSubs', async () => {
+    const have = new Set(accounts.list('azure').map(a => a.meta.subscriptionId));
+    return (await services.azure.subscriptions()).map(s => ({ ...s, added: have.has(s.id) }));
+  });
+  h('addAzure', ({ id, name, user }) => {
+    if (accounts.list('azure').some(a => a.meta.subscriptionId === id)) throw new Error('Already added.');
+    const acc = accounts.add({ type: 'azure', label: name, meta: { subscriptionId: id, subscriptionName: name, user } });
+    return accounts.update(acc.id, { status: { ok: true, text: `Signed in as ${user || 'you'}`, at: Date.now() } });
+  });
+  h('test', ({ id }) => { const a = accounts.get(id); if (!a) throw new Error('Not found'); return testAccount(a); });
+  h('testAll', ({ type }) => { testMany(accounts.list(type)); return true; });
+  h('rename', ({ id, label }) => accounts.update(id, { label }));
+  h('remove', ({ id }) => { accounts.remove(id); return true; });
+  h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
+}
 
 // ---------------------------------------------------------------- lifecycle
 app.whenReady().then(() => {

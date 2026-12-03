@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Jarvis · Accounts</title>
+<style>
+/* VOICE work. IDEA a control-room roster: every account a row with a live status light.
+   COLOUR night ground, Jarvis cyan for live, amber only for what needs you. TYPE Segoe UI Variable. LAYOUT nav rail + roster + slide-in drawer. */
+:root{--bg:#0a0f18;--rail:#0c121d;--panel:#101827;--panel2:#131d2e;--edge:rgba(120,180,240,.13);--edge2:rgba(120,180,240,.24);--ink:#eaf2fc;--dim:#8a9db4;--faint:#5d6f86;--cy:#59c8ff;--gn:#43d996;--am:#ffb84a;--rd:#ff6b61}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border-radius:8px;border:1px solid var(--edge2);background:transparent;padding:7px 13px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+button:hover{background:rgba(120,180,240,.08)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+button.primary{background:var(--cy);border-color:var(--cy);color:#04121d;font-weight:600}
+button.primary:hover{filter:brightness(1.08);background:var(--cy)}
+button.ghost{border-color:transparent;color:var(--dim)}
+button.ghost:hover{color:var(--ink)}
+button.danger{color:var(--rd);border-color:rgba(255,107,97,.4)}
+button[disabled]{opacity:.5;cursor:default}
+svg{flex:none}
+a{color:var(--cy);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+
+/* title bar (Windows draws the min/max/close buttons on the right) */
+#bar{height:44px;display:flex;align-items:center;gap:10px;padding:0 150px 0 16px;-webkit-app-region:drag;border-bottom:1px solid var(--edge)}
+#bar .ring{width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 2px var(--cy),0 0 10px rgba(89,200,255,.6);background:radial-gradient(circle at 50% 40%,#2a3e60,#0a0f18 70%)}
+#bar b{font-weight:600;letter-spacing:.01em}
+#bar .lock{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
+#bar .lock.warn{color:var(--am)}
+
+#app{display:grid;grid-template-columns:232px 1fr;height:calc(100% - 44px)}
+nav{background:var(--rail);border-right:1px solid var(--edge);padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+nav button{width:100%;border:0;justify-content:flex-start;padding:10px 12px;border-radius:9px;color:var(--dim);gap:11px}
+nav button .n{margin-left:auto;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+nav button.on{background:rgba(89,200,255,.1);color:var(--ink)}
+nav button.on svg{color:var(--cy)}
+nav button .bad{width:7px;height:7px;border-radius:50%;background:var(--am);margin-left:6px}
+nav .foot{margin-top:auto;padding:12px;border-top:1px solid var(--edge);font-size:12px;color:var(--dim);line-height:1.5}
+nav .foot strong{color:var(--ink);font-weight:600;display:block;margin-bottom:2px}
+
+main{overflow:auto;padding:28px max(28px,3vw) 40px}
+.head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.head h1{font:600 30px/1.1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 6px}
+.head p{margin:0;color:var(--dim);max-width:54ch}
+.head .acts{margin-left:auto;display:flex;gap:8px}
+.tools{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.search{flex:1;min-width:200px;max-width:320px;position:relative}
+.search input{width:100%;background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:8px 12px 8px 34px}
+.search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint)}
+.chips{display:flex;gap:6px}
+.chip{border-radius:999px;padding:5px 12px;font-size:13px;color:var(--dim)}
+.chip.on{background:rgba(89,200,255,.12);border-color:rgba(89,200,255,.4);color:var(--ink)}
+.summary{margin-left:auto;font-size:13px;color:var(--dim);display:flex;gap:14px;font-variant-numeric:tabular-nums}
+.summary i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+
+.list{border:1px solid var(--edge);border-radius:12px;overflow:hidden;background:var(--panel)}
+.row{display:grid;grid-template-columns:36px minmax(0,1.3fr) minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 14px;border-top:1px solid var(--edge)}
+.row:first-child{border-top:0}
+.row:hover{background:var(--panel2)}
+.av{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;color:#06111c}
+.who{min-width:0}
+.who .l{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who .s{color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;font-size:11px;letter-spacing:.02em;padding:1px 7px;border-radius:999px;border:1px solid var(--edge2);color:var(--dim);margin-left:6px;vertical-align:1px}
+.tag.cy{color:var(--cy);border-color:rgba(89,200,255,.4)}
+.st{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);min-width:0}
+.st span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--faint)}
+.dot.ok{background:var(--gn);box-shadow:0 0 8px rgba(67,217,150,.6)}
+.dot.bad{background:var(--am);box-shadow:0 0 8px rgba(255,184,74,.5)}
+.dot.wait{background:var(--cy);animation:p 1s infinite}
+@keyframes p{50%{opacity:.35}}
+.st.bad{color:var(--am)}
+.ra{display:flex;gap:2px;justify-content:flex-end}
+.ra button{padding:6px 8px;border-color:transparent;color:var(--dim)}
+.ra button:hover{color:var(--ink)}
+.ra .confirm{display:flex;gap:6px;align-items:center;font-size:13px}
+.ra .confirm button{border-color:var(--edge2);color:var(--ink);padding:5px 10px}
+.ra .confirm .danger{color:var(--rd)}
+.renaming input{background:var(--bg);border:1px solid var(--cy);border-radius:6px;padding:3px 8px;width:100%}
+
+.empty{border:1px dashed var(--edge2);border-radius:14px;padding:34px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start;background:linear-gradient(180deg,rgba(89,200,255,.04),transparent)}
+.empty h2{margin:0 0 8px;font-size:20px;letter-spacing:-.01em}
+.empty p{margin:0 0 16px;color:var(--dim)}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:12px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:26px 1fr;gap:10px;color:var(--dim)}
+.steps li::before{content:counter(s);width:24px;height:24px;border-radius:50%;border:1px solid var(--edge2);display:grid;place-items:center;font-size:12px;color:var(--ink)}
+.steps b{color:var(--ink);font-weight:600}
+.note{margin-top:14px;font-size:13px;color:var(--dim);display:flex;gap:8px;align-items:flex-start}
+.note svg{color:var(--gn);margin-top:2px}
+
+/* drawer */
+#scrim{position:fixed;inset:44px 0 0 0;background:rgba(3,6,12,.55);opacity:0;pointer-events:none;transition:opacity .2s}
+#drawer{position:fixed;top:44px;right:0;bottom:0;width:min(460px,100%);background:var(--panel);border-left:1px solid var(--edge2);box-shadow:-20px 0 40px rgba(0,0,0,.4);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column}
+body.drawer #scrim{opacity:1;pointer-events:auto}
+body.drawer #drawer{transform:none}
+#drawer .dh{display:flex;align-items:center;padding:18px 20px 10px}
+#drawer .dh h2{margin:0;font-size:19px}
+#drawer .dh button{margin-left:auto}
+#drawer .db{padding:6px 20px 20px;overflow:auto;flex:1}
+#drawer .df{padding:14px 20px;border-top:1px solid var(--edge);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+#drawer .df .msg{margin-right:auto;font-size:13px;color:var(--rd)}
+label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+label small{font-weight:400;color:var(--dim)}
+.f{width:100%;background:var(--bg);border:1px solid var(--edge2);border-radius:8px;padding:9px 11px}
+textarea.f{min-height:230px;font:13px/1.55 "Cascadia Mono",Consolas,monospace;resize:vertical}
+.hint{font-size:12.5px;color:var(--dim);margin-top:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.callout{background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--dim);margin-top:14px}
+.callout b{color:var(--ink)}
+.preview{margin-top:10px;font-size:13px;color:var(--dim)}
+.preview b{color:var(--gn)}.preview .e{color:var(--am);display:block;margin-top:4px}
+.subs .row{grid-template-columns:36px minmax(0,1fr) auto}
+
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--panel2);border:1px solid var(--edge2);border-radius:10px;padding:10px 16px;opacity:0;transition:.2s;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:860px){#app{grid-template-columns:64px 1fr}nav button span,nav button .n,nav .foot{display:none}nav button{justify-content:center}.empty{grid-template-columns:1fr}.row{grid-template-columns:36px minmax(0,1fr) auto}.row .st{grid-column:2;grid-row:2}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="bar"><div class="ring"></div><b>Accounts</b><div class="lock" id="lock"></div></div>
+<div id="app">
+  <nav id="nav" aria-label="Account types"></nav>
+  <main id="main"></main>
+</div>
+<div id="scrim"></div>
+<aside id="drawer" aria-modal="true" role="dialog"><div class="dh"><h2 id="dtitle"></h2><button class="ghost" id="dclose" aria-label="Close">✕</button></div><div class="db" id="dbody"></div><div class="df" id="dfoot"></div></aside>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const I = {
+  mail: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>',
+  github: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="9" r="2.4"/><path d="M6 8.4v7.2M18 11.4c0 3-3 3.6-9.6 5.4"/></svg>',
+  azure: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.5 4.3 4.3 0 0 0 7 18Z"/></svg>',
+  hosting: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg>',
+  search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>',
+  stack: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>',
+  refresh: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+  pen: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg>',
+  trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
+  up: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  ext: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></svg>'
+};
+const SECTIONS = {
+  email: { name: 'Mailboxes', nav: 'Mail', icon: I.mail, intro: 'Jarvis reads unread mail across every mailbox and tells you what matters. Sending or replying always waits for your OK, by tap or by voice.' },
+  github: { name: 'GitHub', nav: 'GitHub', icon: I.github, intro: 'Review requests, your open pull requests, assigned issues and notifications, for every account. Comments, merges and closes wait for your OK.' },
+  azure: { name: 'Azure', nav: 'Azure', icon: I.azure, intro: 'Virtual machines and web apps across your subscriptions. Starting, stopping and restarting wait for your OK.' },
+  hostinger: { name: 'Hosting', nav: 'Hosting', icon: I.hosting, intro: 'Hostinger domains (and when they expire), VPS servers and websites. VPS restarts wait for your OK.' }
+};
+const HUES = ['#59c8ff', '#43d996', '#ffb84a', '#c79bff', '#ff8fb1', '#7ee0d6', '#f4d35e', '#9ab8ff'];
+const hue = s => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
+
+let S = { accounts: [], presets: {}, encrypted: true }, view = 'email', q = '', only = 'all', confirmId = null, renameId = null, testing = new Set();
+try { view = localStorage.getItem('acc.view') || 'email'; } catch {}
+
+const call = async (name, arg) => { const r = await window.acc.call(name, arg); if (!r.ok) throw new Error(r.error); return r.data; };
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
+async function load() { S = await call('state'); render(); }
+window.acc.onChanged(a => { testing.delete(a.id); const i = S.accounts.findIndex(x => x.id === a.id); if (i >= 0) S.accounts[i] = a; else S.accounts.push(a); render(); });
+
+function render() {
+  const lock = $('#lock');
+  lock.className = 'lock' + (S.encrypted ? '' : ' warn');
+  lock.innerHTML = S.encrypted ? `${I.shield} Passwords encrypted with Windows` : 'Windows encryption unavailable: secrets are only obscured';
+  const by = t => S.accounts.filter(a => a.type === t);
+  const upd = S.accounts.find(a => a.forUpdates);
+  $('#nav').innerHTML = Object.entries(SECTIONS).map(([k, v]) =>
+    `<button class="${k === view ? 'on' : ''}" data-v="${k}" ${k === view ? 'aria-current="page"' : ''}>${v.icon}<span>${v.nav}</span>${by(k).some(a => a.status && !a.status.ok) ? '<i class="bad" title="Needs attention"></i>' : ''}<span class="n">${by(k).length || ''}</span></button>`).join('') +
+    `<div class="foot"><strong>Updates</strong>${upd ? `New versions arrive through @${esc(upd.meta.login || upd.label)}.` : S.updatesFromConfig ? 'Using the token in settings.' : 'Add a GitHub account to get updates automatically.'}</div>`;
+  document.querySelectorAll('#nav [data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; q = ''; only = 'all'; confirmId = renameId = null; try { localStorage.setItem('acc.view', view); } catch {} render(); });
+  const sec = SECTIONS[view], list = by(view);
+  const addBtn = { email: `<button id="bulk">${I.stack} Bulk import</button><button class="primary" id="add">${I.plus} Add mailbox</button>`, github: `<button class="primary" id="add">${I.plus} Add GitHub account</button>`, azure: `<button id="signin">Sign in to Azure</button><button class="primary" id="subs">${I.refresh} Choose subscriptions</button>`, hostinger: `<button class="primary" id="add">${I.plus} Add Hostinger</button>` }[view];
+  let html = `<div class="head"><div><h1>${sec.name}</h1><p>${sec.intro}</p></div><div class="acts">${addBtn}</div></div>`;
+  if (!list.length) html += empty(view);
+  else {
+    const bad = list.filter(a => a.status && !a.status.ok).length, ok = list.filter(a => a.status && a.status.ok).length;
+    const shown = list.filter(a => (only === 'all' || (a.status && !a.status.ok)) && (!q || (a.label + ' ' + (a.meta.email || '') + ' ' + (a.meta.login || '') + ' ' + (a.meta.subscriptionName || '')).toLowerCase().includes(q)));
+    html += `<div class="tools">${list.length > 6 ? `<div class="search">${I.search}<input id="q" placeholder="Filter ${list.length} accounts" aria-label="Filter accounts" value="${esc(q)}"></div>` : ''}
+      <div class="chips"><button class="chip ${only === 'all' ? 'on' : ''}" data-o="all">All · ${list.length}</button><button class="chip ${only === 'bad' ? 'on' : ''}" data-o="bad">Needs attention · ${bad}</button></div>
+      <div class="summary"><span><i style="background:var(--gn)"></i>${ok} connected</span></div>
+      <button id="testall">${I.refresh} Test all</button></div>
+      <div class="list">${shown.map(row).join('') || `<div class="row"><div></div><div class="who s" style="color:var(--dim)">No accounts match.</div></div>`}</div>`;
+  }
+  $('#main').innerHTML = html;
+  wire();
+}
+
+function row(a) {
+  const st = testing.has(a.id) ? `<div class="st"><i class="dot wait"></i><span>Testing…</span></div>`
+    : a.status ? `<div class="st ${a.status.ok ? '' : 'bad'}"><i class="dot ${a.status.ok ? 'ok' : 'bad'}"></i><span title="${esc(a.status.text)}">${esc(a.status.text)}</span></div>`
+    : `<div class="st"><i class="dot"></i><span>Not tested yet</span></div>`;
+  const sub = a.type === 'email' ? `${esc(a.meta.email)}<span class="tag">${esc((S.presets[a.meta.provider] || {}).name || a.meta.provider)}</span>`
+    : a.type === 'github' ? `@${esc(a.meta.login || '')}${a.forUpdates ? '<span class="tag cy">updates</span>' : ''}`
+    : a.type === 'azure' ? `${esc(a.meta.user || '')} · ${esc(String(a.meta.subscriptionId).slice(0, 8))}…` : 'API token';
+  const label = renameId === a.id ? `<div class="renaming"><input id="rn" value="${esc(a.label)}" aria-label="Name"></div>` : `<div class="l">${esc(a.label)}</div>`;
+  const acts = confirmId === a.id
+    ? `<div class="confirm">Remove ${esc(a.label)}? <button class="danger" data-act="rm-yes" data-id="${a.id}">Remove</button><button data-act="rm-no">Keep</button></div>`
+    : `${a.type === 'github' && !a.forUpdates ? `<button data-act="upd" data-id="${a.id}" title="Use this account for Jarvis updates" aria-label="Use for updates">${I.up}</button>` : ''}
+       <button data-act="test" data-id="${a.id}" title="Test connection" aria-label="Test connection">${I.refresh}</button>
+       <button data-act="rename" data-id="${a.id}" title="Rename" aria-label="Rename">${I.pen}</button>
+       <button data-act="rm" data-id="${a.id}" title="Remove" aria-label="Remove">${I.trash}</button>`;
+  return `<div class="row"><div class="av" style="background:${hue(a.meta.email || a.label)}">${esc((a.label || '?')[0].toUpperCase())}</div><div class="who">${label}<div class="s">${sub}</div></div>${st}<div class="ra">${acts}</div></div>`;
+}
+
+function empty(t) {
+  const secure = `<div class="note">${I.shield}<span>Passwords and tokens are encrypted on this PC with Windows' own protection. Jarvis never shows them again, and never sends them anywhere except the service they belong to.</span></div>`;
+  if (t === 'email') return `<div class="empty"><div><h2>Connect all your mailboxes at once</h2><p>Gmail, Google Workspace and Zoho Mail all work. Each mailbox needs an <b>app password</b> (a separate password just for Jarvis, which you can cancel any time).</p><div style="display:flex;gap:8px"><button class="primary" id="add2">${I.plus} Add one mailbox</button><button id="bulk2">${I.stack} Import many</button></div>${secure}</div>
+    <ol class="steps"><li><span><b>Gmail:</b> turn on 2-Step Verification, then create an app password. <a data-help="gmail">Open Google app passwords ${I.ext}</a></span></li>
+    <li><span><b>Zoho:</b> turn on IMAP in Mail settings → Mail accounts, then create an app password in Security. <a data-help="zoho">Open Zoho app passwords ${I.ext}</a></span></li>
+    <li><span><b>Fifty accounts?</b> Use Import many: one line per mailbox, <code>email, app-password</code>.</span></li></ol></div>`;
+  if (t === 'github') return `<div class="empty"><div><h2>Connect each GitHub account</h2><p>One token per account. The first one you add also brings Jarvis's own updates, so new versions install by themselves.</p><button class="primary" id="add2">${I.plus} Add GitHub account</button>${secure}</div>
+    <ol class="steps"><li><span>Signed in to the right account, <a data-help="github">create a token ${I.ext}</a>. The ticks for <b>repo</b>, <b>notifications</b> and <b>read:org</b> are already set.</span></li><li><span>Choose an expiry, press <b>Generate token</b>, and copy it.</span></li><li><span>Paste it here. Repeat for your other accounts.</span></li></ol></div>`;
+  if (t === 'azure') return `<div class="empty"><div><h2>Connect Azure</h2><p>Jarvis uses Microsoft's own Azure CLI, which keeps the sign-in. No password is stored here.</p><div style="display:flex;gap:8px"><button class="primary" id="signin2">Sign in to Azure</button><button id="subs2">${I.refresh} Choose subscriptions</button></div></div>
+    <ol class="steps"><li><span>Press <b>Sign in to Azure</b>. A window installs the Azure CLI if needed and opens the Microsoft sign-in.</span></li><li><span>For another Azure account, press it again and sign in with that one.</span></li><li><span>Come back and press <b>Choose subscriptions</b>.</span></li></ol></div>`;
+  return `<div class="empty"><div><h2>Connect Hostinger</h2><p>Domains with their expiry dates, VPS servers and websites, from an API token.</p><button class="primary" id="add2">${I.plus} Add Hostinger</button>${secure}</div>
+    <ol class="steps"><li><span><a data-help="hostinger">Open hPanel → Account → API ${I.ext}</a></span></li><li><span>Create a new token and copy it.</span></li><li><span>Paste it here. Several Hostinger accounts? Add each one.</span></li></ol></div>`;
+}
+
+function wire() {
+  const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.onclick = fn);
+  on('#add,#add2', () => openDrawer(view));
+  on('#bulk,#bulk2', () => openDrawer('bulk'));
+  on('#signin,#signin2', async () => { await call('azureSignIn'); toast('A sign-in window opened. Come back here when it says Done.'); });
+  on('#subs,#subs2', () => openDrawer('azure'));
+  on('#testall', async () => { S.accounts.filter(a => a.type === view).forEach(a => testing.add(a.id)); render(); await call('testAll', { type: view }); });
+  on('[data-help]', e => call('help', { what: e.currentTarget.dataset.help }));
+  on('[data-o]', e => { only = e.currentTarget.dataset.o; render(); });
+  const qi = $('#q'); if (qi) { qi.oninput = () => { q = qi.value.toLowerCase(); const pos = qi.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); }; }
+  on('[data-act]', async e => {
+    const { act, id } = e.currentTarget.dataset;
+    try {
+      if (act === 'test') { testing.add(id); render(); const a = await call('test', { id }); testing.delete(id); upsert(a); }
+      if (act === 'rm') { confirmId = id; render(); }
+      if (act === 'rm-no') { confirmId = null; render(); }
+      if (act === 'rm-yes') { await call('remove', { id }); S.accounts = S.accounts.filter(a => a.id !== id); confirmId = null; render(); toast('Removed'); }
+      if (act === 'upd') { await call('useForUpdates', { id }); await load(); toast('Updates will come through this account'); }
+      if (act === 'rename') { renameId = id; render(); const r = $('#rn'); r.focus(); r.select();
+        let fired = false; const done = async save => { if (fired) return; fired = true; const v = r.value.trim(); renameId = null; if (save && v) upsert(await call('rename', { id, label: v })); else render(); };
+        r.onkeydown = ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); }; r.onblur = () => done(true); }
+    } catch (err) { testing.delete(id); toast(err.message); render(); }
+  });
+}
+function upsert(a) { const i = S.accounts.findIndex(x => x.id === a.id); if (i >= 0) S.accounts[i] = a; else S.accounts.push(a); render(); }
+
+// ---------- drawer forms ----------
+let lastFocus = null;
+function openDrawer(kind) {
+  lastFocus = document.activeElement;
+  const providers = Object.entries(S.presets).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('');
+  const F = {
+    email: { t: 'Add a mailbox', b: `
+      <label for="em">Email address</label><input class="f" id="em" type="email" autocomplete="off" placeholder="name@company.com">
+      <label for="pv">Provider</label><select class="f" id="pv">${providers}</select>
+      <div id="custom" hidden><div class="two"><div><label for="im">IMAP server</label><input class="f" id="im"></div><div><label for="sm">SMTP server</label><input class="f" id="sm"></div></div><div class="hint">Ports 993 (IMAP) and 465 (SMTP), with SSL.</div></div>
+      <label for="pw">App password</label><input class="f" id="pw" type="password" autocomplete="off">
+      <div class="hint" id="pwhelp"></div>
+      <label for="lb">Name <small>(optional, what you'll call it: "Sales", "Personal")</small></label><input class="f" id="lb">`, go: 'Connect' },
+    bulk: { t: 'Import many mailboxes', b: `
+      <label for="bt">One mailbox per line</label>
+      <textarea class="f" id="bt" spellcheck="false" placeholder="sales@astranova.in, abcd efgh ijkl mnop&#10;support@astranova.in, wxyz1234abcd&#10;vijay@gmail.com, qrst uvwx yzab cdef, gmail, Personal"></textarea>
+      <div class="hint">Format: <code>email, app-password, provider, name</code>. Provider and name are optional. Gmail addresses are detected by themselves.</div>
+      <label for="bp">Provider for the others</label><select class="f" id="bp">${providers}</select>
+      <div class="preview" id="bprev"></div>
+      <div class="callout"><b>Tip:</b> keep the list in a text file only until it's imported, then delete it. Here, each password is encrypted the moment you press Import.</div>`, go: 'Import' },
+    github: { t: 'Add a GitHub account', b: `
+      <label for="tk">Personal access token</label><input class="f" id="tk" type="password" autocomplete="off" placeholder="ghp_…">
+      <div class="hint">Signed in as the right account? <a data-help="github">Create one with the right ticks ${I.ext}</a></div>
+      <label for="lb">Name <small>(optional; defaults to the GitHub username)</small></label><input class="f" id="lb">`, go: 'Connect' },
+    hostinger: { t: 'Add Hostinger', b: `
+      <label for="tk">API token</label><input class="f" id="tk" type="password" autocomplete="off">
+      <div class="hint"><a data-help="hostinger">Get it in hPanel → Account → API ${I.ext}</a></div>
+      <label for="lb">Name <small>(optional)</small></label><input class="f" id="lb" placeholder="Hostinger">`, go: 'Connect' },
+    azure: { t: 'Choose subscriptions', b: `<div class="hint" style="margin-top:0">Every subscription your Azure sign-ins can reach. Add the ones Jarvis should watch.</div><div class="list subs" id="sl" style="margin-top:12px"><div class="row"><div></div><div class="who"><div class="s">Looking up your subscriptions…</div></div></div></div>`, go: '' }
+  }[kind];
+  $('#dtitle').textContent = F.t;
+  $('#dbody').innerHTML = F.b;
+  $('#dfoot').innerHTML = `<span class="msg" id="dmsg" role="alert"></span><button id="dcancel">${F.go ? 'Cancel' : 'Done'}</button>${F.go ? `<button class="primary" id="dgo">${F.go}</button>` : ''}`;
+  document.body.classList.add('drawer');
+  $('#dcancel').onclick = closeDrawer;
+  document.querySelectorAll('#drawer [data-help]').forEach(el => el.onclick = () => call('help', { what: el.dataset.help }));
+  const first = $('#drawer .f'); if (first) setTimeout(() => first.focus(), 60);
+
+  if (kind === 'email') {
+    const pv = $('#pv'), em = $('#em');
+    const help = () => {
+      $('#custom').hidden = pv.value !== 'custom';
+      $('#pwhelp').innerHTML = pv.value === 'gmail' ? `<a data-help="gmail">Create a Google app password ${I.ext}</a> (needs 2-Step Verification).`
+        : pv.value.startsWith('zoho') ? `<a data-help="zoho">Create a Zoho app password ${I.ext}</a>, and turn on IMAP in Zoho Mail settings.` : 'Use an app password if your provider offers one.';
+      document.querySelectorAll('#pwhelp [data-help]').forEach(el => el.onclick = () => call('help', { what: el.dataset.help }));
+    };
+    em.oninput = () => { if (/@(gmail|googlemail)\.com$/i.test(em.value)) { pv.value = 'gmail'; help(); } };
+    pv.value = 'gmail'; pv.onchange = help; help();
+  }
+  if (kind === 'bulk') {
+    const bt = $('#bt'), bp = $('#bp');
+    bp.value = 'zoho-in-business';
+    const prev = () => {
+      const lines = bt.value.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+      const good = lines.filter(l => /^[^@\s,;\t]+@[^@\s,;\t]+\.[^@\s,;\t]+\s*[,;\t]\s*\S/.test(l)).length;
+      $('#bprev').innerHTML = lines.length ? `<b>${good}</b> mailbox${good === 1 ? '' : 'es'} ready${lines.length - good ? `<span class="e">${lines.length - good} line${lines.length - good === 1 ? '' : 's'} missing an email or password</span>` : ''}` : '';
+    };
+    bt.oninput = prev;
+  }
+  if (kind === 'azure') loadSubs();
+  const go = $('#dgo');
+  if (go) go.onclick = async () => {
+    go.disabled = true; const label = go.textContent; go.textContent = kind === 'bulk' ? 'Importing…' : 'Connecting…'; $('#dmsg').textContent = '';
+    try {
+      const v = id => ($('#' + id) || {}).value || '';
+      if (kind === 'email') { upsert(await call('addEmail', { email: v('em'), password: v('pw'), provider: v('pv'), label: v('lb'), imap: v('im'), smtp: v('sm') })); const a = S.accounts[S.accounts.length - 1]; toast(a && a.status && !a.status.ok ? 'Added, but the test failed: see the row' : 'Mailbox connected'); }
+      if (kind === 'bulk') { const r = await call('bulk', { text: v('bt'), provider: v('bp') }); await load(); S.accounts.filter(a => a.type === 'email' && !a.status).forEach(a => testing.add(a.id)); render(); toast(`${r.added} mailbox${r.added === 1 ? '' : 'es'} added. Testing each one…`); if (r.errors.length) { $('#dmsg').textContent = r.errors.slice(0, 2).join(' · '); go.disabled = false; go.textContent = label; return; } }
+      if (kind === 'github') { upsert(await call('addGithub', { token: v('tk'), label: v('lb') })); await load(); toast('GitHub connected'); }
+      if (kind === 'hostinger') { upsert(await call('addHostinger', { token: v('tk'), label: v('lb') })); toast('Hostinger connected'); }
+      view = kind === 'bulk' ? 'email' : kind; closeDrawer(); render();
+    } catch (err) { $('#dmsg').textContent = err.message; go.disabled = false; go.textContent = label; }
+  };
+}
+async function loadSubs() {
+  const box = $('#sl');
+  try {
+    const subs = await call('azureSubs');
+    if (!subs.length) { box.innerHTML = `<div class="row"><div></div><div class="who"><div class="s">No subscriptions found. Press Sign in to Azure first.</div></div></div>`; return; }
+    box.innerHTML = subs.map((s, i) => `<div class="row"><div class="av" style="background:${hue(s.id)}">${esc(s.name[0] || '?')}</div><div class="who"><div class="l">${esc(s.name)}</div><div class="s">${esc(s.user || '')}${s.state !== 'Enabled' ? ` · ${esc(s.state)}` : ''}</div></div><div class="ra">${s.added ? '<span class="tag cy">Added</span>' : `<button data-i="${i}">${I.plus} Add</button>`}</div></div>`).join('');
+    box.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => { const s = subs[b.dataset.i]; try { upsert(await call('addAzure', s)); s.added = true; b.outerHTML = '<span class="tag cy">Added</span>'; } catch (e) { toast(e.message); } });
+  } catch (e) { box.innerHTML = `<div class="row"><div></div><div class="who"><div class="s" style="color:var(--am);white-space:normal">${esc(e.message)}</div></div></div>`; }
+}
+function closeDrawer() { document.body.classList.remove('drawer'); if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+$('#dclose').onclick = closeDrawer; $('#scrim').onclick = closeDrawer;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('drawer')) closeDrawer(); });
+load();
+</script>
+</body>
+</html>

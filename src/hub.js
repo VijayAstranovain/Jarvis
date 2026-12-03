@@ -1,0 +1,129 @@
+// The accounts hub: Jarvis reads across every connected account and acts on them (always after your OK).
+const mail = require('./services/mail');
+const github = require('./services/github');
+const azure = require('./services/azure');
+const hostinger = require('./services/hostinger');
+
+function createHub({ store, summarize, log = () => {} }) {
+  let lastMail = [];   // what Jarvis last read out, so "reply to the second one" works: refs E1, E2…
+
+  const pick = (type, label, { one = false } = {}) => {
+    const found = store.find(type, label);
+    const names = { email: 'mailbox', github: 'GitHub account', azure: 'Azure subscription', hostinger: 'Hostinger account' };
+    if (!found.length) throw new Error(store.list(type).length ? `I couldn't find a ${names[type]} called "${label}".` : `No ${names[type]} is connected yet. Say "open accounts" to add one.`);
+    if (one && found.length > 1 && (!label || label === 'all')) throw new Error(`Which ${names[type]}? You have ${found.length}: ${found.slice(0, 5).map(a => a.label).join(', ')}${found.length > 5 ? '…' : ''}.`);
+    if (one && found.length > 1) throw new Error(`"${label}" matches ${found.length} ${names[type]}s: ${found.slice(0, 4).map(a => a.label).join(', ')}. Which one?`);
+    return one ? [found[0]] : found;
+  };
+
+  const note = failed => failed.length ? ` (${failed.length} couldn't be read: ${failed.slice(0, 3).map(f => `${f.account}, ${f.error}`).join('; ')})` : '';
+
+  function remember(list) {
+    lastMail = list.slice(0, 40).map((m, i) => ({ ...m, ref: 'E' + (i + 1) }));
+    return lastMail;
+  }
+
+  return {
+    get lastMail() { return lastMail; },
+    // Short list for the brain so it can say "reply to E3".
+    mailContext() { return lastMail.slice(0, 15).map(m => `${m.ref}: from ${m.from} to ${m.mailbox}, "${m.subject}"`).join('\n'); },
+
+    async triage({ account = 'all', hours = 24 } = {}) {
+      const accs = pick('email', account);
+      const { results, failed } = await mail.acrossAccounts(accs, id => store.secret(id), (a, pw) => mail.unread(a, pw, { hours: Math.min(168, Number(hours) || 24) }));
+      failed.forEach(f => log(`mail ${f.account}: ${f.error}`));
+      results.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      const list = remember(results);
+      if (!list.length) return `No unread mail in the last ${hours} hours across ${accs.length} mailbox${accs.length > 1 ? 'es' : ''}.${note(failed)}`;
+      const text = list.map(m => `${m.ref} [${m.mailbox}] ${m.date.slice(0, 16)} from ${m.from}: ${m.subject} | ${m.snippet}`).join('\n');
+      const spoken = await summarize('unread email across all mailboxes', text,
+        'Say how many unread there are, then name the few that really need attention (with their ref like E3), and group the rest (newsletters, notifications) in one phrase.');
+      return spoken + note(failed);
+    },
+
+    async search({ account = 'all', query = '' } = {}) {
+      if (!query.trim()) throw new Error('What should I search for?');
+      const accs = pick('email', account);
+      const { results, failed } = await mail.acrossAccounts(accs, id => store.secret(id), (a, pw) => mail.search(a, pw, query));
+      results.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      const list = remember(results);
+      if (!list.length) return `Nothing found for "${query}".${note(failed)}`;
+      return (await summarize(`email matching "${query}"`, list.map(m => `${m.ref} [${m.mailbox}] ${m.date.slice(0, 10)} from ${m.from}: ${m.subject} | ${m.snippet}`).join('\n'),
+        'Answer what was found, mentioning refs like E2.')) + note(failed);
+    },
+
+    async send({ account, to, subject = '', body = '' } = {}) {
+      if (!to) throw new Error('Who should it go to?');
+      const [acc] = pick('email', account, { one: true });
+      await mail.send(acc, store.secret(acc.id), { to, subject, body });
+      return `Sent from ${acc.meta.email} to ${to}.`;
+    },
+
+    async reply({ ref, body = '' } = {}) {
+      const m = lastMail.find(x => x.ref.toLowerCase() === String(ref || '').toLowerCase());
+      if (!m) throw new Error(`I don't have an email ${ref || ''} in front of me. Ask me to check mail first.`);
+      const acc = store.get(m.accountId);
+      if (!acc) throw new Error('That mailbox was removed.');
+      const subject = /^re:/i.test(m.subject) ? m.subject : 'Re: ' + m.subject;
+      await mail.send(acc, store.secret(acc.id), { to: m.fromAddress, subject, body, inReplyTo: m.messageId, references: m.messageId });
+      return `Replied to ${m.fromAddress} from ${acc.meta.email}.`;
+    },
+
+    async githubOverview({ account = 'all' } = {}) {
+      const accs = pick('github', account);
+      const parts = await Promise.all(accs.map(async a => {
+        try {
+          const o = await github.overview(store.secret(a.id));
+          const line = (k, xs) => xs.length ? `${k}: ${xs.map(i => `${i.repo}#${i.number} ${i.title}`).join('; ')}` : '';
+          return `[${a.label}] ` + [line('review requests', o.reviews), line('my open PRs', o.myPRs), line('assigned issues', o.assigned),
+            o.notifications.length ? `${o.notifications.length} notifications: ` + o.notifications.slice(0, 8).map(n => `${n.repo} ${n.type} ${n.title} (${n.reason})`).join('; ') : ''].filter(Boolean).join('\n') || 'nothing open';
+        } catch (e) { return `[${a.label}] could not read: ${e.message}`; }
+      }));
+      return summarize('GitHub across accounts', parts.join('\n\n'), 'Lead with what needs action (reviews waiting, failing or blocked work), with repo and number.');
+    },
+
+    async githubDo({ account, ...rest } = {}) {
+      const [acc] = pick('github', account, { one: true });
+      return github.act(store.secret(acc.id), rest);
+    },
+
+    async azureOverview({ account = 'all' } = {}) {
+      const accs = pick('azure', account);
+      const parts = await Promise.all(accs.map(async a => {
+        try {
+          const o = await azure.overview(a.meta.subscriptionId);
+          const vms = Array.isArray(o.vms) ? o.vms.map(v => `${v.name} (${v.group}) ${v.power || ''}`).join('; ') || 'none' : o.vms.error;
+          const apps = Array.isArray(o.apps) ? o.apps.map(w => `${w.name} (${w.group}) ${w.state}`).join('; ') || 'none' : o.apps.error;
+          return `[${a.label}] VMs: ${vms}\nWeb apps: ${apps}\nResources: ${Object.entries(o.resourceCounts).map(([k, n]) => `${n} ${k}`).join(', ')}`;
+        } catch (e) { return `[${a.label}] could not read: ${e.message}`; }
+      }));
+      return summarize('Azure across subscriptions', parts.join('\n\n'), 'Lead with anything stopped, failed or costing money while idle.');
+    },
+
+    async azureDo({ account, ...rest } = {}) {
+      const [acc] = pick('azure', account, { one: true });
+      return azure.act(acc.meta.subscriptionId, rest);
+    },
+
+    async hostingOverview({ account = 'all' } = {}) {
+      const accs = pick('hostinger', account);
+      const parts = await Promise.all(accs.map(async a => {
+        try {
+          const o = await hostinger.overview(store.secret(a.id));
+          const doms = Array.isArray(o.domains) ? o.domains.map(d => `${d.domain} ${d.status}${d.expires ? ' expires ' + d.expires.slice(0, 10) : ''}${d.expiringSoon ? ' (SOON)' : ''}`).join('; ') : o.domains.error;
+          const vps = Array.isArray(o.vps) ? o.vps.map(v => `#${v.id} ${v.hostname} ${v.state}`).join('; ') || 'none' : o.vps.error;
+          const sites = Array.isArray(o.websites) ? `${o.websites.length} websites` : o.websites.error;
+          return `[${a.label}] Domains: ${doms}\nVPS: ${vps}\n${sites}`;
+        } catch (e) { return `[${a.label}] could not read: ${e.message}`; }
+      }));
+      return summarize('Hostinger hosting', parts.join('\n\n'), 'Lead with domains expiring soon and any VPS that is not running.');
+    },
+
+    async hostingDo({ account, ...rest } = {}) {
+      const [acc] = pick('hostinger', account, { one: true });
+      return hostinger.act(store.secret(acc.id), rest);
+    }
+  };
+}
+
+module.exports = { createHub };

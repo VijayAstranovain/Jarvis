@@ -34,6 +34,17 @@ const CATALOG = {
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
   nap:         { risky: false, fields: '{} close your eyes and get out of the way until woken (when told to sleep, go away, be quiet)' },
   meeting_mark:  { risky: false, fields: '{"text": "..."} highlight a point in the current meeting notes' },
+  open_accounts: { risky: false, fields: '{} opens the Accounts window to connect mailboxes, GitHub, Azure, Hostinger' },
+  email_triage:  { risky: false, fields: '{"account": "all | a mailbox label or address", "hours": 24} reads unread mail across mailboxes and says what matters' },
+  email_search:  { risky: false, fields: '{"account": "all | label", "query": "words, a sender or a subject"}' },
+  email_send:    { risky: true,  fields: '{"account": "mailbox label or address to send FROM", "to": "", "subject": "", "body": "the full email"} always asks first' },
+  email_reply:   { risky: true,  fields: '{"ref": "E3", "body": "the full reply"} replies to an email Jarvis read out; always asks first' },
+  github_overview: { risky: false, fields: '{"account": "all | label"} review requests, open PRs, assigned issues, notifications' },
+  github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""} always asks first' },
+  azure_overview: { risky: false, fields: '{"account": "all | label"} VMs, web apps and resources per subscription' },
+  azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""} always asks first' },
+  hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
+  hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456} always asks first' },
   run_command: { risky: true,  fields: '{"command": "a PowerShell command"} always asks first' },
   deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
   shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"} always asks first' }
@@ -71,6 +82,17 @@ function describe(a) {
     case 'meeting_stop': return 'Stop notes and write them up';
     case 'meeting_mark': return `Highlight: ${a.text}`;
     case 'nap': return 'Go to sleep';
+    case 'open_accounts': return 'Open Accounts';
+    case 'email_triage': return `Check unread mail${a.account && a.account !== 'all' ? ` in ${a.account}` : ' in all mailboxes'}`;
+    case 'email_search': return `Search mail for “${a.query}”`;
+    case 'email_send': return `Send email from ${a.account || '?'} to ${a.to}\nSubject: ${a.subject || '(none)'}\n\n${String(a.body || '').slice(0, 400)}`;
+    case 'email_reply': return `Reply to ${a.ref}\n\n${String(a.body || '').slice(0, 400)}`;
+    case 'github_overview': return 'Check GitHub';
+    case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
+    case 'azure_overview': return 'Check Azure';
+    case 'azure_do': return `Azure: ${String(a.kind || '').replace('_', ' ')} ${a.name} (${a.group})${a.account ? ` in ${a.account}` : ''}`;
+    case 'hosting_overview': return 'Check Hostinger';
+    case 'hosting_do': return `Hostinger: ${String(a.kind || '').replace('_', ' ')} #${a.id}`;
     case 'run_command': return `Run: ${a.command}`;
     case 'deep_task': return `Big job: ${a.task}`;
     case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
@@ -111,9 +133,21 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, hub, openAccounts }) {
+  const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
+      case 'open_accounts': openAccounts(); return null;
+      case 'email_triage': return needHub().triage(a);
+      case 'email_search': return needHub().search(a);
+      case 'email_send': return needHub().send(a);
+      case 'email_reply': return needHub().reply(a);
+      case 'github_overview': return needHub().githubOverview(a);
+      case 'github_do': return needHub().githubDo(a);
+      case 'azure_overview': return needHub().azureOverview(a);
+      case 'azure_do': return needHub().azureDo(a);
+      case 'hosting_overview': return needHub().hostingOverview(a);
+      case 'hosting_do': return needHub().hostingDo(a);
       case 'open_app': {
         const name = String(a.name || '').toLowerCase().trim();
         const target = APPS[name] || a.name;

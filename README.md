@@ -94,27 +94,38 @@ Tray › **Settings (config.json)**, then tray › **Reload settings**.
 | `"codex"` | Your ChatGPT plan | Codex CLI installed and signed in |
 | `"api"` | Pay per use | `"anthropicApiKey"` filled in |
 
+## Accounts: all your mail, GitHub, Azure and hosting in one place
+
+Tray › **Accounts…** (or say "Jarvis, open accounts").
+
+- **Mail.** Gmail, Google Workspace and Zoho Mail. Each mailbox needs an **app password** (Gmail: turn on 2-Step Verification, then myaccount.google.com/apppasswords. Zoho: turn on IMAP in Mail settings, then create an app password in Security). For many mailboxes use **Bulk import**: one line each, `email, app-password` (optional `, provider, name`). Every mailbox is tested and shows a green or amber light.
+- **GitHub.** One token per account (the link in the window pre-ticks repo, notifications, read:org). Add as many accounts as you like.
+- **Azure.** "Sign in to Azure" installs Microsoft's Azure CLI if needed and opens the sign-in; then "Choose subscriptions". No Azure password is stored by Jarvis.
+- **Hosting.** A Hostinger API token from hPanel › Account › API.
+
+Then just ask: *"Jarvis, anything important in my mail?"*, *"search mail for the GST invoice"*, *"reply to E2 saying I'll call tomorrow"*, *"send from sales to ravi@… "*, *"what's waiting for me on GitHub?"*, *"merge pull request 14 in astranova/site"*, *"is anything stopped on Azure?"*, *"restart the api web app"*, *"which domains expire soon?"*, *"restart my VPS"*.
+
+Reading is instant. **Anything that changes something (send, reply, comment, merge, close, start, stop, restart) shows a Needs your OK card with the full text, and Jarvis asks out loud.** Tap Allow, or just say *yes / go ahead / haan / theek hai / avunu / sare*. *No / wait / nahi / vaddu* skips it.
+
+Passwords and tokens are encrypted with Windows' own protection (tied to your Windows sign-in) in `%APPDATA%\Jarvis\accounts.json`. They're never shown again, never sent to the brain, and only go to the service they belong to.
+
 ## Automatic updates (private repo)
 
-Because the repo is private, Jarvis needs a read-only key to see new versions:
+Add your GitHub account in **Accounts**: the first one you add also brings Jarvis's updates (the ↑ button moves that to another account). Or put a read-only fine-grained token (only the jarvis repo, Contents: Read-only) in config.json as `"updateToken"`.
 
-1. github.com › Settings › Developer settings › **Fine-grained tokens** › Generate new token.
-2. Repository access: **Only select repositories › jarvis**. Permissions: **Contents: Read-only**. Nothing else.
-3. Paste it into config.json as `"updateToken"`, then tray › Reload settings.
+Jarvis checks every two hours and downloads in the background. When an update is ready a card says so and it **installs by itself a minute later** (waiting if you're busy or on a call), then restarts. Tap **Later** to install when you next quit instead.
 
-Jarvis checks every few hours, downloads updates in the background, and asks before restarting. The key stays on your PC only.
-
-**Shipping a new version:** change `"version"` in package.json and push a tag like `v0.2.1`. GitHub builds the installer on its own Windows machine (Actions › *Release Windows app*) and publishes it to Releases.
+**Shipping a new version:** change `"version"` in package.json and push a tag like `v0.6.1`, or run Actions › *Release Windows app* › Run workflow. GitHub builds the installer on its own Windows machine and publishes it to Releases; every PC running Jarvis picks it up.
 
 ## Safety
 
 - Jarvis never sends, posts, pays or deletes on its own. Emails and WhatsApp messages open as **drafts**.
-- Running commands, big multi-step jobs and shutdown always show a **Needs your OK** card. No answer in 2 minutes means skip.
+- Running commands, big multi-step jobs, shutdown, and every change to your mail, GitHub, Azure or hosting always show a **Needs your OK** card. Approve by tap or by voice. No answer in 3 minutes means skip.
 - People on a call can never give Jarvis commands.
 
 ## Everything it can do today
 
-Open any app or site · Google and YouTube search · type and press keys in any window · media and volume · email and WhatsApp drafts · notes · spoken reminders · screenshots · look through the camera or at the screen · silent meeting notes · lock or sleep · PowerShell (asks first) · hand big jobs like research, writing and coding to Claude Code in `Documents\Jarvis\work` (asks first) · remembers facts about you · optional Radar for news and stocks (`"radar": {"enabled": true}`).
+Open any app or site · Google and YouTube search · type and press keys in any window · media and volume · email and WhatsApp drafts · notes · spoken reminders · screenshots · look through the camera or at the screen · silent meeting notes · lock or sleep · PowerShell (asks first) · hand big jobs like research, writing and coding to Claude Code in `Documents\Jarvis\work` (asks first) · read, search, send and reply across all your mailboxes · GitHub, Azure and Hostinger overviews and actions (asks first) · remembers facts about you · optional Radar for news and stocks (`"radar": {"enabled": true}`).
 
 ## If something's off
 

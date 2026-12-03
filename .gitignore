@@ -3,3 +3,4 @@ dist/
 *.log
 config.json
 memory.json
+accounts.json

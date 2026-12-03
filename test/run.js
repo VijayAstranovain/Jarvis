@@ -143,4 +143,71 @@ test('voice language follows the script you speak in', () => {
   assert.equal(languageOf('సరే సార్'), 'te-IN'); assert.equal(languageOf('ठीक है सर'), 'hi-IN'); assert.equal(languageOf('Okay sir'), 'en-IN');
 });
 
-console.log(`\n${passed} checks passed`);
+// ---- accounts hub ----
+const fs = require('fs'), os = require('os'), path = require('path');
+const { createStore, parseBulkEmails } = require('../src/accounts');
+const { parseYesNo } = require('../src/approval');
+const { createHub } = require('../src/hub');
+const fakeVault = { enc: s => 'x:' + Buffer.from(s).toString('base64'), dec: s => Buffer.from(s.slice(2), 'base64').toString() };
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
+
+test('bulk import reads 50-style lists and skips bad lines', () => {
+  const r = parseBulkEmails('# my boxes\nsales@astra.in, abcd efgh ijkl mnop\nme@gmail.com;pw2;;Personal\nnot-an-email, x\nnopw@astra.in\n\n', 'zoho-in-business');
+  assert.equal(r.accounts.length, 2); assert.equal(r.errors.length, 2);
+  assert.equal(r.accounts[0].secret, 'abcdefghijklmnop');           // Google/Zoho show app passwords with spaces
+  assert.equal(r.accounts[0].meta.imap, 'imappro.zoho.in');
+  assert.equal(r.accounts[1].meta.provider, 'gmail'); assert.equal(r.accounts[1].label, 'Personal');
+});
+test('account store encrypts secrets and never lists them', () => {
+  const st = createStore(tmp, fakeVault);
+  const a = st.add({ type: 'email', label: 'Sales', meta: { email: 'sales@astra.in' }, secret: 'pw' });
+  st.add({ type: 'email', label: 'Sales again', meta: { email: 'sales@astra.in' }, secret: 'pw2' });   // same mailbox updates, no duplicate
+  assert.equal(st.list('email').length, 1);
+  assert.equal(st.secret(a.id), 'pw2');
+  const disk = fs.readFileSync(path.join(tmp, 'accounts.json'), 'utf8');
+  assert.ok(!disk.includes('pw2') && !JSON.stringify(st.list()).includes('secret'));
+  assert.ok(st.describe().includes('sales@astra.in') && !st.describe().includes('pw2'));
+});
+test('only one GitHub account carries updates', () => {
+  const st = createStore(tmp, fakeVault);
+  const g1 = st.add({ type: 'github', label: 'one', meta: { login: 'one' }, secret: 't1' });
+  const g2 = st.add({ type: 'github', label: 'two', meta: { login: 'two' }, secret: 't2' });
+  st.update(g1.id, { forUpdates: true }); st.update(g2.id, { forUpdates: true });
+  assert.equal(st.updateToken(), 't2'); assert.equal(st.list('github').filter(a => a.forUpdates).length, 1);
+});
+test('spoken yes / no in English, Hindi and Telugu', () => {
+  for (const y of ['yes', 'Yes, go ahead.', 'haan', 'theek hai', 'avunu', 'sare', 'సరే', 'हाँ भेज दो', 'Jarvis, do it', 'no problem']) assert.equal(parseYesNo(y), true, y);
+  for (const n of ['no', "No, don't send it", 'nahi', 'vaddu', 'వద్దు', 'नहीं', 'wait', 'cancel that', 'not now']) assert.equal(parseYesNo(n), false, n);
+  for (const x of ['what is the weather in Hyderabad today and tomorrow please', 'hmm', '']) assert.equal(parseYesNo(x), null, x);
+});
+test('account actions that change things always ask first', () => {
+  const list = normalize([{ type: 'email_send', risky: false }, { type: 'email_reply' }, { type: 'github_do' }, { type: 'azure_do' }, { type: 'hosting_do' }, { type: 'email_triage' }]);
+  assert.deepEqual(list.map(a => a.risky), [true, true, true, true, true, false]);
+  assert.ok(describe({ type: 'email_send', account: 'Sales', to: 'a@b.com', subject: 'Hi', body: 'Body text' }).includes('Body text'));
+});
+
+const asyncTests = [];
+const atest = (name, fn) => asyncTests.push([name, fn]);
+atest('hub needs a mailbox named when several could send', async () => {
+  const st = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hub-')), fakeVault);
+  st.add({ type: 'email', label: 'Sales', meta: { email: 'sales@astra.in' }, secret: 'a' });
+  st.add({ type: 'email', label: 'Support', meta: { email: 'support@astra.in' }, secret: 'b' });
+  const hub = createHub({ store: st, summarize: async () => 'summary' });
+  await assert.rejects(hub.send({ to: 'x@y.com', body: 'hi' }), /Which mailbox/);
+  await assert.rejects(hub.reply({ ref: 'E1', body: 'hi' }), /check mail first/);
+  await assert.rejects(hub.githubOverview({}), /No GitHub account/);
+});
+atest('mail across many accounts runs a few at a time and reports failures', async () => {
+  const { acrossAccounts } = require('../src/services/mail');
+  let open = 0, peak = 0;
+  const accs = Array.from({ length: 20 }, (_, i) => ({ id: 'a' + i, label: 'box' + i }));
+  const r = await acrossAccounts(accs, () => 'pw', async a => { open++; peak = Math.max(peak, open); await new Promise(r => setTimeout(r, 5)); open--; if (a.id === 'a3') throw new Error('AUTHENTICATIONFAILED'); return [{ id: a.id }]; }, { concurrency: 6 });
+  assert.equal(r.results.length, 19); assert.equal(r.failed.length, 1); assert.ok(peak <= 6);
+  assert.match(r.failed[0].error, /app password/);
+});
+
+(async () => {
+  for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
+  console.log(`\n${passed} checks passed`);
+})().catch(e => { console.error(e); process.exit(1); });
+

@@ -122,7 +122,7 @@
   // Questions from Jarvis: approvals, "were you talking to me?", "take notes?", updates.
   const asks = new Map();
   J.on('ask', a => {
-    const el = card('ask', `<div class="t">${esc(a.title)}</div><div class="w">${esc(a.text)}</div><div class="row"><button class="yes">${esc(a.yes)}</button><button class="no">${esc(a.no)}</button></div>`, 0);
+    const el = card('ask', `<div class="t">${esc(a.title)}</div><div class="w">${esc(a.text)}</div><div class="row"><button class="yes">${esc(a.yes)}</button><button class="no">${esc(a.no)}</button>${a.voice ? '<span class="say">or say “yes” / “no”</span>' : ''}</div>`, 0);
     asks.set(a.id, el);
     const decide = ok => { J.send('decision', { id: a.id, ok }); asks.delete(a.id); dismiss(el); };
     el.querySelector('.yes').onclick = () => decide(true);

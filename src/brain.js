@@ -14,7 +14,9 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
   const history = memory.history.map(h => `${h.role === 'user' ? 'User' : 'Jarvis'}: ${h.text}`).join('\n') || '(new conversation)';
   const situation = [
     ctx.onCall ? `The user is on a ${ctx.onCall} call right now. Your reply is shown on screen, not spoken.` : '',
-    ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : ''
+    ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : '',
+    ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
+    ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : ''
   ].filter(Boolean).join('\n\n');
   return `You are Jarvis, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
@@ -35,6 +37,7 @@ Rules:
 - Never send, post, pay, buy, delete, or shut down by yourself. Draft it and let the user press send, or mark the action "risky": true so the user is asked first.
 - Use "look" only when the user asks you to look, see, read or check something with the camera or on the screen.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
+- For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). To send or reply, write the complete message in "body"; the user approves it first.
 - If the user tells you a lasting fact about themselves, put it in "remember" (short). Otherwise "".
 - "addressed": false if these words were probably said to other people, not to you (talking about Jarvis, quoting someone, half a conversation). Then return no actions.
 - If you are unsure what they want, ask one short question in "say" and return no actions.
@@ -120,8 +123,10 @@ function liveMessage(text, cfg, memory, ctx = {}) {
   const facts = memory.facts.length ? memory.facts.map(f => '- ' + f).join('\n') : '- (nothing yet)';
   const situation = [
     ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
-    ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : ''
-  ].filter(Boolean).join('\n');
+    ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : '',
+    ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
+    ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : ''
+  ].filter(Boolean).join('\n\n');
   return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }
 
@@ -148,6 +153,17 @@ async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {
     actions: Array.isArray(plan.actions) ? plan.actions.slice(0, 8) : [],
     remember: typeof plan.remember === 'string' ? plan.remember.trim() : ''
   };
+}
+
+// Turn raw account data (mail, GitHub, Azure, hosting) into a short spoken briefing.
+async function summarize(what, data, cfg, instruction = '') {
+  const prompt = `You are Jarvis briefing ${cfg.name} out loud about ${what}. ${instruction}
+Speak in two to four short sentences, no markdown, no lists, no email addresses read out in full unless needed. Never invent anything that is not in the data.
+
+Data:
+${String(data).slice(0, 24000)}`;
+  const out = await complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 });
+  return String(out).trim().slice(0, 900);
 }
 
 // Vision: answer a question about one image (a webcam frame or a screenshot).
@@ -212,4 +228,4 @@ async function deepTask(task, cfg, workDir) {
   return String(raw).trim().slice(0, 600);
 }
 
-module.exports = { liveMessage, think, see, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
