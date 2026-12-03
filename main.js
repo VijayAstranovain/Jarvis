@@ -481,12 +481,14 @@ function openAccounts(view) {
     width: 1040, height: 740, minWidth: 720, minHeight: 520, show: false, backgroundColor: '#0a0f18', title: 'Jarvis',
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0a0f18', symbolColor: '#c9d8ea', height: 44 },
     icon: path.join(__dirname, 'assets', 'icon-256.png'),
-    webPreferences: { preload: path.join(__dirname, 'accounts-preload.js'), contextIsolation: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, 'accounts-preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   accountsWin.setMenuBarVisibility(false);
   brand(accountsWin);
   accountsWin.loadFile(path.join(__dirname, 'renderer', 'accounts.html'), view ? { query: { view } } : undefined);
   accountsWin.once('ready-to-show', () => accountsWin.show());
+  // Some PCs never send ready-to-show for a hidden window; show it anyway after a moment.
+  setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
 const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken'];

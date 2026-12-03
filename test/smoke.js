@@ -44,6 +44,8 @@ app.whenReady().then(async () => {
     ok(inside, 'cards stay inside the screen');
     await shot(overlay, 'overlay');
 
+    say(`NOTE settings window: loading=${settings.webContents.isLoading()} visible=${settings.isVisible()} crashed=${settings.webContents.isCrashed()} url=${settings.webContents.getURL().split('/').pop()}`);
+    if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(15000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
     for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'memory', 'email', 'github', 'azure', 'hostinger']) {
