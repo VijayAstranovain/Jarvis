@@ -28,16 +28,13 @@ jobs:
           if not exist node_modules\electron\dist\electron.exe ( echo FAIL setup.bat did not install Electron & exit /b 1 )
           if not exist "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Jarvis.lnk" ( echo FAIL no Start menu shortcut & exit /b 1 )
           echo PASS setup.bat installed Electron and the shortcuts
+          ping -n 12 127.0.0.1 >nul
+          tasklist /fi "imagename eq electron.exe" | find /i "electron.exe" >nul || ( echo FAIL Jarvis is not running after setup.bat & exit /b 1 )
+          echo PASS Jarvis is running after setup.bat
+          rem Close Jarvis and the helpers it started, so this step can finish.
+          taskkill /f /im electron.exe >nul 2>&1
+          taskkill /f /im powershell.exe >nul 2>&1
           exit /b 0
-      - name: Jarvis started by setup.bat is running
-        shell: pwsh
-        run: |
-          Start-Sleep 10
-          $p = Get-Process electron -ErrorAction SilentlyContinue
-          if (-not $p) { Write-Output 'FAIL Jarvis is not running after setup.bat'; exit 1 }
-          Write-Output "PASS Jarvis is running ($($p.Count) processes)"
-          $p | Stop-Process -Force
-          exit 0
       - name: start.bat restarts cleanly
         shell: pwsh
         run: |
@@ -52,6 +49,7 @@ jobs:
           $old = $first | Where-Object { $second.Id -contains $_.Id }
           Write-Output "PASS start.bat starts Jarvis and replaces a running copy (old processes still alive: $($old.Count))"
           Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force
           exit 0
       - name: The real app opens every screen
         shell: pwsh
@@ -62,9 +60,10 @@ jobs:
           Wait-Process -Id $p.Id -Timeout 240 -ErrorAction SilentlyContinue
           if (-not $p.HasExited) { Write-Output 'FAIL the app did not finish its checks in 4 minutes'; Stop-Process -Id $p.Id -Force }
           Get-Content $log
+          Get-Content test/out/smoke.txt -ErrorAction SilentlyContinue
           Get-Content 'test-smoke.err' -ErrorAction SilentlyContinue | Select-String -Pattern 'Error|FAIL' | Select-Object -Last 20
           Get-Process electron, powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
-          if (-not (Select-String -Path $log -Pattern 'ALL SMOKE CHECKS PASSED' -Quiet)) { exit 1 }
+          if (-not (Select-String -Path test/out/smoke.txt -Pattern 'ALL SMOKE CHECKS PASSED' -Quiet)) { exit 1 }
           exit 0
       - name: Live checks with the free models (Groq, OpenRouter)
         if: always()
@@ -80,3 +79,4 @@ jobs:
           path: |
             test/out/*.png
             test-smoke.log
+            test/out/smoke.txt

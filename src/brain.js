@@ -114,40 +114,46 @@ async function askAPI(content, cfg, maxTokens = 1024) {
 
 // ---- free cloud brains: Groq (very fast) and OpenRouter (free models), both OpenAI-style chat APIs
 const CLOUD = {
-  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', key: c => c.groqApiKey, model: c => c.groqModel || 'llama-3.3-70b-versatile', vision: 'meta-llama/llama-4-scout-17b-16e-instruct' },
-  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', key: c => c.openrouterApiKey, model: c => c.openrouterModel || '', vision: '' }
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', models: 'https://api.groq.com/openai/v1/models', key: c => c.groqApiKey, model: c => c.groqModel || '' },
+  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', models: 'https://openrouter.ai/api/v1/models', key: c => c.openrouterApiKey, model: c => c.openrouterModel || '' }
 };
-let freeModels = null;
-// OpenRouter's free line-up changes often, so pick from what it offers today.
-async function openrouterFree(key, { vision = false } = {}) {
-  if (!freeModels) {
-    const res = await fetch('https://openrouter.ai/api/v1/models', { headers: { Authorization: `Bearer ${key}` } });
-    if (!res.ok) throw new Error(`OpenRouter models ${res.status}`);
-    const all = (await res.json()).data || [];
-    freeModels = all.filter(m => /:free$/.test(m.id) && Number(m.pricing?.prompt || 0) === 0 && Number(m.pricing?.completion || 0) === 0);
-  }
-  const pool = vision ? freeModels.filter(m => (m.architecture?.input_modalities || []).includes('image')) : freeModels;
-  const prefer = vision ? [/llama-4/, /gemma-3/, /qwen.*vl/, /mistral-small/] : [/llama-3\.3-70b/, /deepseek-chat|deepseek-v3/, /llama-4/, /qwen.*(72|235|32)b/, /gemma-3-27b/, /mistral-small/];
-  for (const re of prefer) { const m = pool.find(x => re.test(x.id)); if (m) return m.id; }
-  if (!pool.length) throw new Error('OpenRouter has no free ' + (vision ? 'vision ' : '') + 'model right now');
-  return pool.sort((a, b) => (b.context_length || 0) - (a.context_length || 0))[0].id;
+// Free line-ups change often (a model that existed last month is gone today), so Jarvis asks each service
+// what it offers now and keeps a ranked list, moving to the next model when one is missing or busy.
+const lineups = {};
+const PREFER = {
+  text: [/gpt-oss-120b/, /llama-3\.3-70b/, /kimi-k2/, /deepseek-(chat|v3)/, /llama-4-maverick/, /qwen3?-(235|72|32)b/, /llama-4-scout/, /gemma-3-27b/, /mistral-small/, /gpt-oss-20b/, /llama-3\.1-8b/],
+  vision: [/llama-4-maverick/, /llama-4-scout/, /gemma-3-27b/, /qwen.*vl/, /mistral-small/, /vision/]
+};
+const NOT_CHAT = /whisper|tts|guard|embed|moderation|playai|orpheus|distil|compound|audio|transcri/i;
+async function lineup(which, key, vision) {
+  const tag = which + (vision ? ':vision' : '');
+  if (lineups[tag] && Date.now() - lineups[tag].at < 6 * 3600e3) return lineups[tag].ids;
+  const res = await fetch(CLOUD[which].models, { headers: { Authorization: `Bearer ${key}` } });
+  if (!res.ok) throw new Error(`${which} models ${res.status}`);
+  let all = ((await res.json()).data || []).filter(m => !NOT_CHAT.test(m.id) && m.active !== false);
+  if (which === 'openrouter') all = all.filter(m => /:free$/.test(m.id) && Number(m.pricing?.prompt || 0) === 0 && Number(m.pricing?.completion || 0) === 0);
+  if (vision) all = all.filter(m => (m.architecture?.input_modalities || []).includes('image') || PREFER.vision.some(re => re.test(m.id)));
+  const ranked = [];
+  for (const re of PREFER[vision ? 'vision' : 'text']) for (const m of all) if (re.test(m.id) && !ranked.includes(m.id)) ranked.push(m.id);
+  for (const m of all.sort((a, b) => (b.context_length || b.context_window || 0) - (a.context_length || a.context_window || 0))) if (!ranked.includes(m.id)) ranked.push(m.id);
+  if (!ranked.length) throw new Error(`${which} has no free ${vision ? 'vision ' : ''}model right now`);
+  lineups[tag] = { ids: ranked, at: Date.now() };
+  return ranked;
 }
+async function openrouterFree(key, { vision = false } = {}) { return (await lineup('openrouter', key, vision))[0]; }
 function cloudReady(cfg, which) { return Boolean(CLOUD[which] && CLOUD[which].key(cfg)); }
 // First free cloud brain with a key: the one chosen, else Groq, else OpenRouter.
 function cloudFor(cfg) { return [cfg.brain, 'groq', 'openrouter'].find(b => cloudReady(cfg, b)) || null; }
 
-async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutMs = 45000, vision = false } = {}) {
-  const c = CLOUD[which], key = c.key(cfg);
-  let model = vision ? c.vision : c.model(cfg);
-  if (which === 'openrouter' && (!model || vision)) model = await openrouterFree(key, { vision });
+async function chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(c.url, {
+    const res = await fetch(CLOUD[which].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
       body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText) })
     });
-    if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); }
+    if (!res.ok) { const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status; throw e; }
     if (!onText) { const d = await res.json(); return String(d.choices?.[0]?.message?.content || ''); }
     let text = '', buf = '';
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -166,6 +172,23 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
     }
     return text;
   } finally { clearTimeout(timer); }
+}
+
+async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutMs = 45000, vision = false } = {}) {
+  const key = CLOUD[which].key(cfg);
+  const chosen = vision ? '' : CLOUD[which].model(cfg);
+  const models = chosen ? [chosen] : (await lineup(which, key, vision)).slice(0, 4);
+  let last;
+  for (const model of models) {
+    try { return await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }); }
+    catch (e) {
+      last = e;
+      // Gone, busy or rate-limited: try the next model on the list. Anything else (bad key) stops here.
+      if (![400, 404, 408, 413, 429, 500, 502, 503].includes(e.status) && e.name !== 'AbortError') throw e;
+      if (e.status === 404 && lineups[which + (vision ? ':vision' : '')]) lineups[which + (vision ? ':vision' : '')].ids = lineups[which + (vision ? ':vision' : '')].ids.filter(m => m !== model);
+    }
+  }
+  throw last;
 }
 
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.

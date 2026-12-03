@@ -247,7 +247,7 @@ atest('free cloud brain streams its answer and speaks before it finishes', async
   };
   try {
     let early = null;
-    const plan = await brain.think('play lofi', { name: 'sir', brain: 'groq', groqApiKey: 'gsk_x' }, { facts: [], history: [] }, {}, { onSay: s => { early = s; } });
+    const plan = await brain.think('play lofi', { name: 'sir', brain: 'groq', groqApiKey: 'gsk_x', groqModel: 'test-model' }, { facts: [], history: [] }, {}, { onSay: s => { early = s; } });
     assert.equal(early, 'Opening YouTube for lofi.');
     assert.equal(plan.actions[0].type, 'youtube');
   } finally { global.fetch = realFetch; }
@@ -260,7 +260,7 @@ atest('Claude Code failing falls back to a free brain', async () => {
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.PATH = ''; process.env.HOME = process.env.USERPROFILE = os.tmpdir();   // no Claude Code on this "PC"
   try {
-    const plan = await brain.think('hello', { name: 'sir', brain: 'claude-code', fastBrain: true, groqApiKey: 'gsk_x', claudeModel: 'sonnet' }, { facts: [], history: [] }, {}, { live }).catch(e => ({ error: e.message }));
+    const plan = await brain.think('hello', { name: 'sir', brain: 'claude-code', fastBrain: true, groqApiKey: 'gsk_x', groqModel: 'test-model', claudeModel: 'sonnet' }, { facts: [], history: [] }, {}, { live }).catch(e => ({ error: e.message }));
     // Classic Claude Code is not installed here either, so the free brain must have answered.
     assert.equal(plan.say, 'Hello sir.', JSON.stringify(plan));
   } finally { global.fetch = realFetch; Object.assign(process.env, env); }

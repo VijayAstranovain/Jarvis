@@ -94,7 +94,7 @@
       c.brain === 'api' ? group('Anthropic API', [row('API key', '', key('anthropicApiKey', 'anthropic'))]) : '',
       group('Free brains', [
         row('Groq key <span class="tag cy">free</span>', 'The same key also gives Jarvis good hearing. Answers in under a second.', key('groqApiKey', 'groq')),
-        row('Groq model', 'Leave empty for Llama 3.3 70B.', text('groqModel', 'llama-3.3-70b-versatile')),
+        row('Groq model', 'Leave empty: Jarvis picks the best model Groq offers today.', text('groqModel', 'auto')),
         row('OpenRouter key <span class="tag cy">free models</span>', 'Jarvis picks the best free model OpenRouter offers today.', key('openrouterApiKey', 'openrouter')),
         row('OpenRouter model', 'Leave empty to choose automatically.', text('openrouterModel', 'auto (free)'))
       ]),

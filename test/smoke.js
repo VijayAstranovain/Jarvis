@@ -6,17 +6,23 @@ const path = require('path');
 const out = path.join(__dirname, 'out');
 fs.mkdirSync(out, { recursive: true });
 const problems = [];
-const ok = (cond, what) => { console.log((cond ? 'PASS ' : 'FAIL ') + what); if (!cond) problems.push(what); };
-process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powershell/.test(e.message)) return; problems.push('crash: ' + e.message); console.log('FAIL crash: ' + e.stack); });
+// Windows GUI apps don't always print to a redirected console, so every line also goes to test/out/smoke.txt.
+const say = line => { console.log(line); try { fs.appendFileSync(path.join(out, 'smoke.txt'), line + '\n'); } catch {} };
+try { fs.writeFileSync(path.join(out, 'smoke.txt'), ''); } catch {}
+const ok = (cond, what) => { say((cond ? 'PASS ' : 'FAIL ') + what); if (!cond) problems.push(what); };
+process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powershell/.test(e.message)) return; problems.push('crash: ' + e.message); say('FAIL crash: ' + e.stack); });
 const early = [];
 app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
 app.setPath('userData', path.join(out, 'userdata'));
 process.argv.push('--settings');
 require('../main.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const shot = async (w, name) => fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG());
+// A screenshot never blocks the checks (a machine with no visible desktop may not paint).
+const shot = async (w, name) => { try { const img = await Promise.race([w.webContents.capturePage(), wait(5000).then(() => null)]); if (img) fs.writeFileSync(path.join(out, name + '.png'), img.toPNG()); else say('NOTE no screenshot for ' + name); } catch (e) { say('NOTE screenshot failed: ' + e.message); } };
 
+setTimeout(() => { say('FAIL the checks took over 3 minutes'); app.exit(1); }, 180000);
 app.whenReady().then(async () => {
+  say('NOTE app ready');
   try {
     await wait(6000);
     const wins = BrowserWindow.getAllWindows();
@@ -28,7 +34,7 @@ app.whenReady().then(async () => {
     for (const w of wins) w.webContents.on('console-message', (_e, level, msg) => { if (level >= 3) errors.push(msg); });
 
     // Overlay: face, a long reply, the panel stays on screen.
-    const ojs = s => overlay.webContents.executeJavaScript(s);
+    const ojs = s => Promise.race([overlay.webContents.executeJavaScript(s), wait(15000).then(() => { throw new Error('the overlay stopped answering'); })]);
     ok(await ojs(`!!document.getElementById('buddy')`), 'face is on screen');
     overlay.webContents.send('heard', 'check my pc specs');
     overlay.webContents.send('reply', 'Shall I run: Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores; [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1)');
@@ -39,7 +45,7 @@ app.whenReady().then(async () => {
     await shot(overlay, 'overlay');
 
     // Settings: every page renders.
-    const js = s => settings.webContents.executeJavaScript(s);
+    const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(15000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
     for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
@@ -60,7 +66,7 @@ app.whenReady().then(async () => {
     ok(st.data.encrypted || process.platform !== 'win32', 'passwords are encrypted with Windows (DPAPI)');
     await js(`window.acc.call('remove', { id: '${st.data.accounts[0] && st.data.accounts[0].id}' })`);
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
-  } catch (e) { problems.push(e.message); console.log('FAIL ' + e.stack); }
-  console.log(problems.length ? `\n${problems.length} PROBLEM(S)` : '\nALL SMOKE CHECKS PASSED');
+  } catch (e) { problems.push(e.message); say('FAIL ' + e.stack); }
+  say(problems.length ? `\n${problems.length} PROBLEM(S)` : '\nALL SMOKE CHECKS PASSED');
   app.exit(problems.length ? 1 : 0);
 });
