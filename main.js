@@ -94,11 +94,10 @@ function trayMenu() {
     { label: 'Watch for me (camera stays on, nothing leaves this PC)', type: 'checkbox', checked: Boolean(cfg.presence), click: i => { cfg.presence = i.checked; store.save(cfg); pushConfig(); } },
     { label: wakeMuted ? 'Turn wake word on' : 'Mute wake word', click: () => { wakeMuted = !wakeMuted; wakeMuted ? speech.stopWake() : startWakeWord(); pushMode(); } },
     { type: 'separator' },
-    { label: 'Accounts (mail, GitHub, Azure, hosting)…', click: openAccounts },
+    { label: 'Settings…', click: () => openAccounts('general') },
+    { label: 'Accounts (mail, GitHub, Azure, hosting)…', click: () => openAccounts('email') },
     { label: 'Meeting notes folder', click: () => shell.openPath(docs('meetings')) },
-    { label: 'Settings (config.json)', click: () => shell.openPath(store.configPath) },
-    { label: 'Reload settings', click: () => { cfg = store.load(); live.stop(); registerHotkey(); restartRadar(); setupUpdates(); pushConfig(); pushMode(); } },
-    { label: 'What Jarvis remembers', click: () => { store.saveMemory(memory); shell.openPath(store.memoryPath); } },
+    { label: 'What Jarvis remembers', click: () => openAccounts('memory') },
     { label: 'Connect brain (Claude Code)', click: connectBrain },
     { label: 'Check for updates', click: () => checkUpdates(true), enabled: app.isPackaged },
     { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
@@ -155,7 +154,7 @@ async function wake(source) {
 
 const execute = actions.createExecutor({
   openExternal: url => shell.openExternal(url),
-  hub, openAccounts: () => openAccounts(),
+  hub, openAccounts: () => openAccounts('email'),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
@@ -425,7 +424,7 @@ ipcMain.on('audio-empty', () => setState('idle'));
 ipcMain.on('segment', (_e, s) => { if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
 ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
-ipcMain.on('open-settings', () => shell.openPath(store.configPath));
+ipcMain.on('open-settings', () => openAccounts('general'));
 ipcMain.on('notice', (_e, msg) => log('overlay: ' + msg));
 ipcMain.on('played', (_e, id) => { const r = pending.get(id); if (r) { pending.delete(id); r(); } });
 // You sat back down after a while away: a short greeting, unless you're on a call or it's quiet time.
@@ -440,26 +439,41 @@ ipcMain.on('presence', (_e, p) => {
 });
 
 // ---------------------------------------------------------------- accounts window
-function openAccounts() {
-  if (accountsWin && !accountsWin.isDestroyed()) { accountsWin.show(); accountsWin.focus(); return; }
+// One window for Jarvis's settings and your connected accounts. view: general, voice, brain, privacy, radar, memory, email, github, azure, hostinger.
+function openAccounts(view) {
+  if (typeof view !== 'string') view = '';
+  if (accountsWin && !accountsWin.isDestroyed()) { if (view) accSend('acc:goto', view); accountsWin.show(); accountsWin.focus(); return; }
   accountsWin = new BrowserWindow({
-    width: 1040, height: 740, minWidth: 720, minHeight: 520, show: false, backgroundColor: '#0a0f18', title: 'Jarvis · Accounts',
+    width: 1040, height: 740, minWidth: 720, minHeight: 520, show: false, backgroundColor: '#0a0f18', title: 'Jarvis',
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0a0f18', symbolColor: '#c9d8ea', height: 44 },
     icon: path.join(__dirname, 'assets', 'icon-256.png'),
     webPreferences: { preload: path.join(__dirname, 'accounts-preload.js'), contextIsolation: true, nodeIntegration: false }
   });
   accountsWin.setMenuBarVisibility(false);
-  accountsWin.loadFile(path.join(__dirname, 'renderer', 'accounts.html'));
+  accountsWin.loadFile(path.join(__dirname, 'renderer', 'accounts.html'), view ? { query: { view } } : undefined);
   accountsWin.once('ready-to-show', () => accountsWin.show());
   accountsWin.on('closed', () => { accountsWin = null; });
 }
+const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken'];
+const SETTING_TYPES = {
+  name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
+  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str',
+  sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
+  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
+  radar: 'radar'
+};
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
 const HELP = {
   gmail: 'https://myaccount.google.com/apppasswords',
   zoho: 'https://accounts.zoho.in/home#security/app_password',
   zohoImap: 'https://mail.zoho.in/zm/#settings/all/mailaccounts',
   github: 'https://github.com/settings/tokens/new?scopes=repo,notifications,read:org&description=Jarvis',
-  hostinger: 'https://hpanel.hostinger.com/profile/api'
+  hostinger: 'https://hpanel.hostinger.com/profile/api',
+  groq: 'https://console.groq.com/keys',
+  openai: 'https://platform.openai.com/api-keys',
+  sarvam: 'https://dashboard.sarvam.ai/',
+  elevenlabs: 'https://elevenlabs.io/app/settings/api-keys',
+  anthropic: 'https://console.anthropic.com/settings/keys'
 };
 
 async function testAccount(acc) {
@@ -532,6 +546,44 @@ function setupAccountsIpc() {
   h('testAll', ({ type }) => { testMany(accounts.list(type)); return true; });
   h('rename', ({ id, label }) => accounts.update(id, { label }));
   h('remove', ({ id }) => { accounts.remove(id); return true; });
+  // ---- Jarvis settings (keys never go to the window: it only learns whether one is saved)
+  h('config', () => {
+    const safe = {};
+    for (const [k, v] of Object.entries(cfg)) if (!SECRET_KEYS.includes(k)) safe[k] = v;
+    return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
+      brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length };
+  });
+  h('saveConfig', patch => {
+    const next = { ...cfg };
+    for (const [k, v] of Object.entries(patch)) {
+      if (k === 'startWithWindows') { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(v) }); continue; }
+      if (SECRET_KEYS.includes(k)) { next[k] = String(v || '').trim(); continue; }
+      if (!(k in SETTING_TYPES)) continue;
+      const t = SETTING_TYPES[k];
+      if (t === 'bool') next[k] = Boolean(v);
+      else if (t === 'num') { const n = Number(v); if (Number.isFinite(n)) next[k] = n; }
+      else if (t === 'radar') next.radar = { enabled: Boolean(v.enabled), everyMinutes: Math.max(15, Number(v.everyMinutes) || 120), watch: (Array.isArray(v.watch) ? v.watch : []).map(String).map(x => x.trim()).filter(Boolean).slice(0, 20) };
+      else next[k] = String(v ?? '').slice(0, 200);
+    }
+    const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name'].some(k => next[k] !== cfg[k]);
+    const wakeChanged = next.wakeWord !== cfg.wakeWord;
+    cfg = next; store.save(cfg);
+    if (hotkeyChanged) registerHotkey();
+    if (brainChanged) live.stop();
+    if (wakeChanged) { speech.stopWake(); startWakeWord(); }
+    if ('radar' in patch) restartRadar();
+    if ('updateToken' in patch) setupUpdates();
+    pushConfig(); pushMode();
+    return true;
+  });
+  h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
+  h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
+  h('connectBrain', () => connectBrain());
+  h('checkUpdates', () => checkUpdates(true));
+  h('open', ({ what }) => {
+    const paths = { config: store.configPath, folder: store.dir, notes: docs('notes'), meetings: docs('meetings'), work: docs('work') };
+    if (paths[what]) shell.openPath(paths[what]);
+  });
   h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
 }
 
@@ -549,7 +601,8 @@ app.whenReady().then(() => {
   if (app.isPackaged && !fs.existsSync(firstRun)) { app.setLoginItemSettings({ openAtLogin: true }); fs.writeFileSync(firstRun, ''); }
   createWindow();
   createTray();
-  if (process.argv.includes('--accounts')) setTimeout(openAccounts, 800);
+  if (process.argv.includes('--accounts')) setTimeout(() => openAccounts('email'), 800);
+  if (process.argv.includes('--settings')) setTimeout(() => openAccounts('general'), 800);
   screen.on('display-metrics-changed', () => { if (!win) return; const { workArea } = screen.getPrimaryDisplay(); win.setBounds(workArea); });
   registerHotkey();
   startWakeWord();
@@ -559,6 +612,6 @@ app.whenReady().then(() => {
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
-app.on('second-instance', (_e, argv) => argv.includes('--accounts') ? openAccounts() : wake('relaunch'));
+app.on('second-instance', (_e, argv) => argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch'));
 app.on('will-quit', () => { live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

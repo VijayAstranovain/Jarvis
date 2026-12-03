@@ -1,0 +1,163 @@
+// Jarvis's own settings, in the same window as Accounts. Every change saves the moment you make it.
+// Keys (API keys, tokens) are never sent to this page: it only knows whether one is saved.
+(function () {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const call = async (name, arg) => { const r = await window.acc.call(name, arg); if (!r.ok) throw new Error(r.error); return r.data; };
+  let C = null;   // { cfg, has, startWithWindows, ... }
+
+  const ic = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const SECTIONS = {
+    general: { nav: 'General', icon: ic('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'), title: 'General', intro: 'How you call Jarvis, and how he addresses you.' },
+    hearing: { nav: 'Hearing', icon: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'), title: 'Hearing', intro: 'How Jarvis understands what you say.' },
+    voice: { nav: 'Voice', icon: ic('<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>'), title: 'Voice', intro: 'How Jarvis sounds when he talks back.' },
+    brain: { nav: 'Brain', icon: ic('<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V4.5A2.5 2.5 0 0 0 9 4ZM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/>'), title: 'Brain', intro: 'What Jarvis thinks with. Your existing Claude plan works; nothing extra to pay.' },
+    privacy: { nav: 'Privacy & calls', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/>'), title: 'Privacy & calls', intro: 'Camera, calls, and what needs your OK.' },
+    radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
+    memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
+  };
+
+  // ---- controls
+  const row = (title, desc, control, id = '') => `<div class="srow"${id ? ` id="r-${id}"` : ''}><div class="stext"><div class="stitle">${title}</div>${desc ? `<div class="sdesc">${desc}</div>` : ''}</div><div class="sctl">${control}</div></div>`;
+  const toggle = k => `<button class="sw ${C.cfg[k] ? 'on' : ''}" role="switch" aria-checked="${Boolean(C.cfg[k])}" data-k="${k}"><i></i></button>`;
+  const select = (k, opts) => `<select class="f sel" data-k="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(C.cfg[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const text = (k, ph = '') => `<input class="f txt" data-k="${k}" value="${esc(C.cfg[k])}" placeholder="${esc(ph)}">`;
+  const key = (k, help) => `<div class="keybox"><input class="f txt" type="password" data-key="${k}" placeholder="${C.has[k] ? 'Saved •••••••• (paste to replace)' : 'Paste key'}" autocomplete="off">${C.has[k] ? `<button class="ghost" data-clear="${k}">Remove</button>` : ''}${help ? `<a data-help="${help}">Get a key ↗</a>` : ''}</div>`;
+  const group = (title, rows) => `<section class="sgroup">${title ? `<h3>${title}</h3>` : ''}<div class="scard">${rows.join('')}</div></section>`;
+  const status = (ok, t) => `<span class="pill ${ok ? 'ok' : 'bad'}"><i></i>${esc(t)}</span>`;
+
+  function body(v) {
+    const c = C.cfg;
+    if (v === 'general') return [
+      group('', [
+        row('What Jarvis calls you', 'Used when he greets you and answers.', text('name', 'sir')),
+        row('Start with Windows', C.packaged ? 'Jarvis is there as soon as you sign in.' : 'Available in the installed app.', `<button class="sw ${C.startWithWindows ? 'on' : ''}" role="switch" aria-checked="${C.startWithWindows}" data-k="startWithWindows" ${C.packaged ? '' : 'disabled'}><i></i></button>`)
+      ]),
+      group('Ways to wake him', [
+        row('Say “Jarvis”', 'Listens for his name using Windows’ built-in recognizer. Nothing is recorded or sent.', toggle('wakeWord')),
+        row('Double clap', 'Two sharp claps.', toggle('clap')),
+        row('Clap sensitivity', 'Higher hears softer claps but may trigger on other sounds.', `<div class="range"><input type="range" min="0.3" max="0.8" step="0.05" data-k="clapSensitivity" value="${c.clapSensitivity}"><output>${c.clapSensitivity}</output></div>`),
+        row('Keyboard shortcut', 'For example Control+Space or Alt+J.', text('hotkey', 'Control+Space'))
+      ]),
+      group('Updates', [
+        row(`Jarvis ${esc(C.version)}`, C.packaged ? 'Updates download by themselves and install a minute later.' : 'You are running from the source folder; updates come with the installer.', `<button data-do="checkUpdates" ${C.packaged ? '' : 'disabled'}>Check now</button>`)
+      ]),
+      group('Files', [
+        row('Notes and meeting notes', 'Saved in Documents › Jarvis.', `<div class="btns"><button data-open="notes">Notes</button><button data-open="meetings">Meetings</button></div>`),
+        row('Advanced', 'The raw settings file and logs, for troubleshooting.', `<div class="btns"><button data-open="folder">Logs folder</button><button data-open="config">config.json</button></div>`)
+      ])
+    ].join('');
+
+    if (v === 'hearing') {
+      const whisper = (C.has.groqApiKey || C.has.openaiApiKey) && c.transcription !== 'windows';
+      return [
+        `<div class="hero ${whisper ? 'good' : 'warn'}"><div><b>${whisper ? 'Jarvis hears you with Whisper' : 'Jarvis is using the basic Windows recognizer'}</b><p>${whisper
+          ? 'Accurate with Indian English, Telugu, Hindi and mixed speech.'
+          : 'It often misses words, cuts you off mid-sentence and doesn’t know Telugu or Hindi. A free Groq key fixes this: it switches Jarvis to Whisper large-v3, which handles Indian accents and mixed languages well. Groq's free tier is plenty for personal use.'}</p></div>${whisper ? '' : '<button class="primary" data-help="groq">Get a free Groq key ↗</button>'}</div>`,
+        group('Speech to text', [
+          row('Groq key <span class="tag cy">free · recommended</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
+          row('OpenAI key', 'Optional. Used if there’s no Groq key. Also enables the OpenAI voice.', key('openaiApiKey', 'openai')),
+          row('Use', '', select('transcription', [['auto', 'Best available'], ['groq', 'Groq Whisper'], ['openai', 'OpenAI Whisper'], ['windows', 'Windows only (offline)']])),
+          row('Language you speak', 'Auto works for mixed English, Telugu and Hindi.', select('language', [['auto', 'Auto-detect'], ['en', 'English'], ['te', 'Telugu'], ['hi', 'Hindi']]))
+        ])
+      ].join('');
+    }
+
+    if (v === 'voice') return [
+      group('', [
+        row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
+        row('Voice', 'Auto picks the best voice you have a key for, otherwise the Windows voice.', select('voiceProvider', [['auto', 'Auto'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
+        row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))
+      ]),
+      group('Sarvam: natural Indian English, Telugu and Hindi', [
+        row('Sarvam key', 'Free credits to start, then very low cost.', key('sarvamApiKey', 'sarvam')),
+        row('Speaker', '', select('sarvamSpeaker', [['shubh', 'Shubh (male)'], ['aditya', 'Aditya (male)'], ['rahul', 'Rahul (male)'], ['anushka', 'Anushka (female)'], ['manisha', 'Manisha (female)'], ['vidya', 'Vidya (female)']]))
+      ]),
+      group('ElevenLabs: the most lifelike English', [
+        row('ElevenLabs key', 'Free tier covers light use.', key('elevenlabsApiKey', 'elevenlabs')),
+        row('Voice ID', 'Leave empty for “George”, a calm British butler.', text('elevenlabsVoiceId', 'JBFqnCBsd6RMkjVDRZzb'))
+      ]),
+      group('OpenAI voice', [
+        row('Voice', 'Uses the OpenAI key from Hearing.', select('openaiVoice', [['onyx', 'Onyx (deep)'], ['ash', 'Ash'], ['echo', 'Echo'], ['fable', 'Fable (British)'], ['nova', 'Nova (female)'], ['shimmer', 'Shimmer (female)']]))
+      ])
+    ].join('');
+
+    if (v === 'brain') return [
+      `<div class="hero ${C.brainReady ? 'good' : 'warn'}"><div><b>${C.brainReady ? 'Brain connected' : 'Brain not connected yet'}</b><p>${C.brainReady ? 'Jarvis thinks with your Claude plan through Claude Code.' : 'Jarvis needs Claude Code signed in to your Claude plan. Takes about two minutes.'}</p></div>${C.brainReady ? '' : '<button class="primary" data-do="connectBrain">Connect brain</button>'}</div>`,
+      group('', [
+        row('Think with', '', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['codex', 'Codex (your ChatGPT plan)'], ['api', 'Anthropic API key (pay per use)']])),
+        row('Fast replies', 'Keeps a quick model ready so Jarvis starts talking in about a second.', toggle('fastBrain')),
+        row('Quick model', 'For everyday commands.', select('liveModel', [['haiku', 'Haiku (fastest)'], ['sonnet', 'Sonnet (smarter)']])),
+        row('Deep model', 'For bigger jobs, notes and vision.', select('claudeModel', [['sonnet', 'Sonnet'], ['opus', 'Opus (smartest, slower)'], ['haiku', 'Haiku']]))
+      ]),
+      c.brain === 'api' ? group('Anthropic API', [row('API key', '', key('anthropicApiKey', 'anthropic'))]) : '',
+      group('Conversation', [row('Fresh start', `Forget the last ${C.history} lines of conversation (facts in Memory stay).`, `<button data-do="clearHistory">Clear conversation</button>`)])
+    ].join('');
+
+    if (v === 'privacy') return [
+      group('Asking first', [
+        row('Ask before risky actions', 'Sending email, merges, restarts, commands, shutdown. Strongly recommended.', toggle('askBeforeRisky')),
+        row('Approve by voice', 'Jarvis asks out loud; say “yes”, “haan” or “avunu”. Tapping always works.', toggle('voiceApprove'))
+      ]),
+      group('Camera', [
+        row('Camera', 'Only when you ask him to look: one photo, then off.', toggle('camera')),
+        row('Watch for me', 'Keeps the camera on to notice when you sit down or leave. Nothing leaves this PC.', toggle('presence')),
+        row('Greet me when I’m back', 'After 10 minutes or more away.', toggle('greetOnReturn'))
+      ]),
+      group('Calls', [
+        row('Notice calls', 'Sees when WhatsApp, Zoom, Teams or Meet is using the mic.', toggle('detectCalls')),
+        row('Stay quiet on calls', 'Replies show on screen instead of being spoken.', toggle('quietOnCalls')),
+        row('Offer to take notes', 'Asks once when a call starts.', toggle('offerNotesOnCalls')),
+        row('Hear the other people', 'Records call audio from the speakers for the notes.', toggle('captureCallAudio'))
+      ])
+    ].join('');
+
+    if (v === 'radar') return group('', [
+      row('Radar', `Checks every ${c.radar.everyMinutes} minutes.`, `<button class="sw ${c.radar.enabled ? 'on' : ''}" role="switch" aria-checked="${c.radar.enabled}" data-radar="enabled"><i></i></button>`),
+      row('How often', 'Minutes between checks.', `<input class="f txt num" type="number" min="15" step="15" data-radar="everyMinutes" value="${c.radar.everyMinutes}">`),
+      `<div class="srow col"><div class="stext"><div class="stitle">What to watch</div><div class="sdesc">One per line: markets, competitors, topics, places.</div></div><textarea class="f" data-radar="watch" rows="6">${esc(c.radar.watch.join('\n'))}</textarea></div>`
+    ]);
+
+    if (v === 'memory') return C.facts.length
+      ? group(`${C.facts.length} thing${C.facts.length === 1 ? '' : 's'} Jarvis remembers`, C.facts.map((f, i) => row(esc(f), '', `<button class="ghost" data-forget="${i}">Forget</button>`)))
+      : `<div class="hero"><div><b>Nothing yet</b><p>Tell him things like “Jarvis, remember I prefer meetings after 11.”</p></div></div>`;
+    return '';
+  }
+
+  async function save(patch, msg = 'Saved') {
+    try { await call('saveConfig', patch); Object.assign(C.cfg, patch); if ('startWithWindows' in patch) C.startWithWindows = patch.startWithWindows; window.toast && window.toast(msg); }
+    catch (e) { window.toast && window.toast(e.message); }
+  }
+
+  function wire(v, main, rerender) {
+    const q = s => main.querySelectorAll(s);
+    q('.sw[data-k]').forEach(b => b.onclick = async () => { const k = b.dataset.k, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); await save({ [k]: on }); if (['fastBrain', 'brain'].includes(k)) rerender(); });
+    q('select[data-k]').forEach(s => s.onchange = async () => { await save({ [s.dataset.k]: s.value }); if (['transcription', 'brain'].includes(s.dataset.k)) rerender(); });
+    q('input.txt[data-k]').forEach(i => i.onchange = () => save({ [i.dataset.k]: i.value.trim() }));
+    q('input[type=range][data-k]').forEach(r => { r.oninput = () => { r.nextElementSibling.textContent = r.value; }; r.onchange = () => save({ [r.dataset.k]: Number(r.value) }); });
+    q('input[data-key]').forEach(i => i.onchange = async () => { if (!i.value.trim()) return; await save({ [i.dataset.key]: i.value.trim() }, 'Key saved'); C.has[i.dataset.key] = true; delete C.cfg[i.dataset.key]; rerender(); });
+    q('[data-clear]').forEach(b => b.onclick = async () => { await save({ [b.dataset.clear]: '' }, 'Key removed'); C.has[b.dataset.clear] = false; delete C.cfg[b.dataset.clear]; rerender(); });
+    q('[data-help]').forEach(a => a.onclick = () => call('help', { what: a.dataset.help }));
+    q('[data-open]').forEach(b => b.onclick = () => call('open', { what: b.dataset.open }));
+    q('[data-do]').forEach(b => b.onclick = async () => {
+      const d = b.dataset.do;
+      try { await call(d); window.toast && window.toast({ connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checking for updates…' }[d]); if (d === 'clearHistory') { C.history = 0; rerender(); } }
+      catch (e) { window.toast && window.toast(e.message); }
+    });
+    q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });
+    const radar = () => { const r = { ...C.cfg.radar }; q('[data-radar]').forEach(el => { const k = el.dataset.radar; r[k] = k === 'enabled' ? el.classList.contains('on') : k === 'watch' ? el.value.split('\n') : Number(el.value); }); return r; };
+    q('.sw[data-radar]').forEach(b => b.onclick = async () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); await save({ radar: radar() }); C.cfg.radar = radar(); });
+    q('input[data-radar],textarea[data-radar]').forEach(el => el.onchange = async () => { await save({ radar: radar() }); });
+  }
+
+  window.SettingsPanel = {
+    SECTIONS,
+    has: v => v in SECTIONS,
+    async render(v, main) {
+      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); }
+      const sec = SECTIONS[v];
+      const draw = () => { main.innerHTML = `<div class="head"><div><h1>${sec.title}</h1><p>${sec.intro}</p></div></div><div class="settings">${body(v)}</div>`; wire(v, main, draw); };
+      draw();
+    },
+    async refresh() { C = await call('config'); }
+  };
+})();

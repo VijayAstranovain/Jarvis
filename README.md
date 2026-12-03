@@ -96,7 +96,7 @@ Tray › **Settings (config.json)**, then tray › **Reload settings**.
 
 ## Accounts: all your mail, GitHub, Azure and hosting in one place
 
-Tray › **Accounts…** (or say "Jarvis, open accounts").
+Tray › **Settings…** has everything: hearing, voice, brain, privacy, radar, memory, and your accounts. Tray › **Accounts…** (or say "Jarvis, open accounts").
 
 - **Mail.** Gmail, Google Workspace and Zoho Mail. Each mailbox needs an **app password** (Gmail: turn on 2-Step Verification, then myaccount.google.com/apppasswords. Zoho: turn on IMAP in Mail settings, then create an app password in Security). For many mailboxes use **Bulk import**: one line each, `email, app-password` (optional `, provider, name`). Every mailbox is tested and shows a green or amber light.
 - **GitHub.** One token per account (the link in the window pre-ticks repo, notifications, read:org). Add as many accounts as you like.

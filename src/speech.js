@@ -36,7 +36,7 @@ function callAppsFrom(lines) {
 }
 
 function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
-  let speaker = null, wake = null, live = null, speakId = 0;
+  let speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null;
 
   function windowsVoice(text) {
     return new Promise(resolve => {
@@ -68,6 +68,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
 
   function startWake(onWake) {
     stopWake();
+    wakeHandler = onWake;
     let restarts = 0;
     const launch = () => {
       wake = psFile(scriptsDir, 'wake.ps1');
@@ -93,7 +94,13 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
   function stopLiveDictation() { if (live) { const l = live; live = null; l.kill(); } }
 
   // Offline fallback: Windows dictation for one sentence.
+  // The wake-word listener and this one would fight over the microphone, so the wake word pauses while you talk.
   function listenOffline() {
+    const hadWake = Boolean(wake);
+    if (hadWake) stopWake();
+    return listenOnce().finally(() => { if (hadWake && wakeHandler) startWake(wakeHandler); });
+  }
+  function listenOnce() {
     return new Promise((resolve, reject) => {
       const p = psFile(scriptsDir, 'listen.ps1');
       let out = '', err = '';

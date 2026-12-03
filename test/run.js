@@ -206,6 +206,22 @@ atest('mail across many accounts runs a few at a time and reports failures', asy
   assert.match(r.failed[0].error, /app password/);
 });
 
+atest('hearing sends your voice to Groq Whisper when a Groq key is set', async () => {
+  const { createSpeech } = require('../src/speech');
+  const seen = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opts) => { seen.push({ url, opts }); return { ok: true, json: async () => ({ text: ' Jarvis, check my mail ' }) }; };
+  try {
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'gsk_1', transcription: 'auto', language: 'auto' }), () => false, () => {}, null);
+    assert.ok(sp.hasWhisper());
+    assert.equal(await sp.transcribe(Buffer.from('abc')), 'Jarvis, check my mail');
+    assert.match(seen[0].url, /groq\.com/); assert.equal(seen[0].opts.body.get('model'), 'whisper-large-v3');
+    assert.equal(seen[0].opts.headers.Authorization, 'Bearer gsk_1');
+    const off = createSpeech('/x', () => ({ groqApiKey: 'gsk_1', transcription: 'windows' }), () => false, () => {}, null);
+    assert.ok(!off.hasWhisper());
+  } finally { global.fetch = realFetch; }
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

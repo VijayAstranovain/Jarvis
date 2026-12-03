@@ -1,7 +1,8 @@
 // The Accounts window can only call these, and never receives a password or token back.
 const { contextBridge, ipcRenderer } = require('electron');
-const CALLS = ['state', 'help', 'addEmail', 'bulk', 'addGithub', 'addHostinger', 'azureSignIn', 'azureSubs', 'addAzure', 'test', 'testAll', 'rename', 'remove', 'useForUpdates'];
+const CALLS = ['state', 'help', 'addEmail', 'bulk', 'addGithub', 'addHostinger', 'azureSignIn', 'azureSubs', 'addAzure', 'test', 'testAll', 'rename', 'remove', 'useForUpdates', 'config', 'saveConfig', 'forget', 'clearHistory', 'connectBrain', 'checkUpdates', 'open'];
 contextBridge.exposeInMainWorld('acc', {
   call: (name, arg) => CALLS.includes(name) ? ipcRenderer.invoke('acc:' + name, arg) : Promise.resolve({ ok: false, error: 'not allowed' }),
-  onChanged: fn => ipcRenderer.on('acc:changed', (_e, a) => fn(a))
+  onChanged: fn => ipcRenderer.on('acc:changed', (_e, a) => fn(a)),
+  onGoto: fn => ipcRenderer.on('acc:goto', (_e, v) => fn(v))
 });

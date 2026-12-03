@@ -23,6 +23,7 @@
   "openaiVoice": "onyx",
   "speakReplies": true,
   "askBeforeRisky": true,
+  "voiceApprove": true,
   "camera": true,
   "presence": true,
   "greetOnReturn": true,
