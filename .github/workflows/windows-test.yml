@@ -47,12 +47,14 @@ jobs:
           $second = Get-Process electron -ErrorAction SilentlyContinue
           if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
           $old = $first | Where-Object { $second.Id -contains $_.Id }
+          Get-Content (Join-Path $env:TEMP 'jarvis-start.log') -ErrorAction SilentlyContinue
           if ($old.Count -gt 0) { Write-Output "FAIL start.bat left the old Jarvis running ($($old.Count) processes)"; exit 1 }
           Write-Output 'PASS start.bat starts Jarvis and replaces a running copy'
           Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
           Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force
           exit 0
       - name: The real app opens every screen
+        if: always()
         shell: pwsh
         run: |
           Get-Process electron, powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue

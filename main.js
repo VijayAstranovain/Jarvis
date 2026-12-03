@@ -651,6 +651,10 @@ app.whenReady().then(() => {
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
-app.on('second-instance', (_e, argv) => argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch'));
+app.on('second-instance', (_e, argv) => {
+  // start.bat / setup.bat start a fresh copy with --replace: this older one restarts from the files on disk now.
+  if (argv.includes('--replace')) { log('replaced by a newer start'); app.relaunch({ args: [__dirname] }); app.exit(0); return; }
+  argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
+});
 app.on('will-quit', () => { live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

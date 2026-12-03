@@ -3,7 +3,7 @@ rem For running from source. Starts Jarvis with no console window; closing this 
 rem An older Jarvis that is still running is closed first, so the newest files are always the ones that run.
 cd /d "%~dp0"
 if not exist "node_modules\electron\dist\electron.exe" ( echo Run setup.bat first. & pause & exit /b 1 )
-powershell -NoProfile -Command "$exe = (Resolve-Path '%~dp0node_modules\electron\dist\electron.exe').Path; Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -ErrorAction SilentlyContinue" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\close-old.ps1" "%~dp0." >nul 2>nul
 ping -n 2 127.0.0.1 >nul
-start "" "node_modules\electron\dist\electron.exe" "%~dp0."
+start "" "node_modules\electron\dist\electron.exe" "%~dp0." --replace
 exit
