@@ -3,11 +3,14 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 try {
   Add-Type -AssemblyName System.Speech
-  $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+  $all = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+  $pick = $all | Where-Object { $_.Culture.Name -eq 'en-IN' } | Select-Object -First 1
+  if (-not $pick) { $pick = $all | Where-Object { $_.Culture.Name -like 'en-*' } | Select-Object -First 1 }
+  if ($pick) { $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($pick) } else { $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine }
   $engine.SetInputToDefaultAudioDevice()
 
   $words = New-Object System.Speech.Recognition.Choices
-  $words.Add([string[]]@('Jarvis', 'Hey Jarvis', 'OK Jarvis', 'Jarvis wake up'))
+  $words.Add([string[]]@('Jarvis', 'Hey Jarvis', 'OK Jarvis', 'Hi Jarvis', 'Jarvis wake up', 'Jarvis are you there', 'Jarvis are you online', 'Javis', 'Hey Javis'))
   $builder = New-Object System.Speech.Recognition.GrammarBuilder
   $builder.Append($words)
   $wake = New-Object System.Speech.Recognition.Grammar($builder)
@@ -19,7 +22,7 @@ try {
   $other.Name = 'other'
   $engine.LoadGrammar($other)
 
-  $threshold = 0.72
+  $threshold = 0.6
   if ($env:JARVIS_WAKE_THRESHOLD) { $threshold = [double]$env:JARVIS_WAKE_THRESHOLD }
 
   [Console]::Out.WriteLine('READY'); [Console]::Out.Flush()

@@ -220,7 +220,19 @@
       if (panel.hidden && !asks.size && !mode.meeting && state === 'idle') goSleep();
     }
   }, 2000);
-  J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); if (m.meeting) wakeUp(); showLabel(); });
+  J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); if (m.meeting) wakeUp(); showLabel(); setSmartWake(Boolean(m.smartWake && !m.meeting && !m.quiet)); });
+  // Listening for "Jarvis": cut what's said near the PC at each pause and let Jarvis check it for his name.
+  let wakeRec = null, wakeWant = false;
+  async function setSmartWake(on) {
+    wakeWant = on;
+    if (on && !wakeRec) {
+      try {
+        const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (!wakeWant) { mic.getTracks().forEach(t => t.stop()); return; }
+        wakeRec = clipRecorder(mic, 'wake', { threshold: 0.012, minMs: 0, maxMs: 12000 });
+      } catch (e) { J.send('notice', 'wake mic: ' + e.message); }
+    } else if (!on && wakeRec) { wakeRec.stop(); wakeRec = null; }
+  }
 
   // ---------- the face ----------
   // A dark glass head with two glowing eyes. They blink, glance around, follow your cursor,
@@ -411,7 +423,7 @@
     async function finish() {
       const mine = chunks, speech = voiced, t = Date.now() - (performance.now() - started);
       if (!stopped) begin();
-      if (speech >= 8 && mine.length) J.send('segment', { source, t, bytes: new Uint8Array(await new Blob(mine, { type: 'audio/webm' }).arrayBuffer()) });
+      if (speech >= 6 && mine.length) J.send('segment', { source, t, bytes: new Uint8Array(await new Blob(mine, { type: 'audio/webm' }).arrayBuffer()) });
     }
     const timer = setInterval(() => {
       if (!rec || rec.state !== 'recording') return;
@@ -421,7 +433,7 @@
       if (Math.sqrt(sum / buf.length) > threshold) { voiced++; quietSince = now; }
       const age = now - started, pause = now - quietSince;
       const flushing = flushAt && now >= flushAt;
-      if (age > maxMs || (age > minMs && pause > 700) || (flushing && pause > 900 && age > 1500) || (flushing && now - flushAt > 12000)) {
+      if (age > maxMs || (age > minMs && pause > 700 && (voiced > 0 || age > 30000)) || (flushing && pause > 900 && age > 1500) || (flushing && now - flushAt > 12000)) {
         if (flushing) flushAt = 0;
         rec.stop();
       }

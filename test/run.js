@@ -198,6 +198,16 @@ test('every script parses (main, preloads, renderer, inline page scripts)', () =
   }
 });
 
+test('hears his name in Whisper text, any spelling or script', () => {
+  const { calledIn } = require('../src/wakeword');
+  assert.deepEqual(calledIn('Hey Jarvis, are you online?'), { request: true });
+  assert.deepEqual(calledIn('Javis.'), { request: false });
+  assert.deepEqual(calledIn('జార్విస్ యూట్యూబ్ ఓపెన్ చెయ్యి'), { request: true });
+  assert.deepEqual(calledIn('जार्विस'), { request: false });
+  assert.equal(calledIn('Thank you.'), null);
+  assert.equal(calledIn('I was talking to Jarvinder about invoices'), null);
+});
+
 const asyncTests = [];
 const atest = (name, fn) => asyncTests.push([name, fn]);
 atest('hub needs a mailbox named when several could send', async () => {

@@ -13,6 +13,7 @@
   "openrouterModel": "",
   "language": "auto",
   "wakeWord": true,
+  "smartWake": true,
   "clap": true,
   "clapSensitivity": 0.55,
   "hotkey": "Control+Space",

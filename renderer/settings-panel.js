@@ -33,7 +33,8 @@
         row('Start with Windows', C.packaged ? 'Jarvis is there as soon as you sign in.' : 'Available in the installed app.', `<button class="sw ${C.startWithWindows ? 'on' : ''}" role="switch" aria-checked="${C.startWithWindows}" data-k="startWithWindows" ${C.packaged ? '' : 'disabled'}><i></i></button>`)
       ]),
       group('Ways to wake him', [
-        row('Say “Jarvis”', 'Listens for his name using Windows’ built-in recognizer. Nothing is recorded or sent.', toggle('wakeWord')),
+        row('Say “Jarvis”', (C.has.groqApiKey || C.has.openaiApiKey) && c.smartWake !== false ? 'Hears his name in any accent. Short bits of speech near the PC go to Groq to check for “Jarvis”; nothing is kept.' : 'Uses Windows’ built-in recognizer, which often misses Indian accents. Add a free Groq key in Hearing for much better results.', toggle('wakeWord')),
+        row('Accurate name detection', 'With a Groq key: checks speech for “Jarvis” with Whisper, so “Jarvis, are you online?” works in one go. Off: Windows checks offline.', toggle('smartWake')),
         row('Double clap', 'Two sharp claps.', toggle('clap')),
         row('Clap sensitivity', 'Higher hears softer claps but may trigger on other sounds.', `<div class="range"><input type="range" min="0.3" max="0.8" step="0.05" data-k="clapSensitivity" value="${c.clapSensitivity}"><output>${c.clapSensitivity}</output></div>`),
         row('Keyboard shortcut', 'For example Control+Space or Alt+J.', text('hotkey', 'Control+Space'))

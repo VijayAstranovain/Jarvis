@@ -14,6 +14,7 @@ const { createLiveBrain } = require('./src/live');
 const accountsLib = require('./src/accounts');
 const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
+const { calledIn } = require('./src/wakeword');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -83,7 +84,7 @@ function createWindow() {
   });
 }
 const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, presence: Boolean(cfg.presence && cfg.camera !== false) });
-const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '' }); if (tray) tray.setContextMenu(trayMenu()); };
+const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '', smartWake: smartWakeOn() }); if (tray) tray.setContextMenu(trayMenu()); };
 
 function trayMenu() {
   return Menu.buildFromTemplate([
@@ -136,7 +137,8 @@ function listenForAnswer() {
 }
 
 // ---------------------------------------------------------------- talking
-function setState(s) { send('state', { state: s }); }
+let uiState = 'idle';
+function setState(s) { uiState = s; send('state', { state: s }); }
 async function say(text) { if (!text) return; send('reply', text); if (!quiet()) setState('speaking'); await speech.speak(text); if (!busy) setState('idle'); }
 
 async function wake(source) {
@@ -421,7 +423,30 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(cfg.hotkey || 'Control+Space', () => wake('hotkey')); } catch (e) { log('hotkey failed: ' + e.message); }
 }
-function startWakeWord() { if (cfg.wakeWord && !wakeMuted) speech.startWake(() => wake('wake-word')); }
+// Hearing "Jarvis". With a Whisper key (Groq is free), each thing said near the PC is checked for his name:
+// accurate with any accent, and "Jarvis, are you online?" works in one go. Without a key, Windows' offline engine listens.
+const smartWakeOn = () => Boolean(cfg.wakeWord && !wakeMuted && cfg.smartWake !== false && speech.hasWhisper());
+function startWakeWord() {
+  speech.stopWake();
+  if (cfg.wakeWord && !wakeMuted && !smartWakeOn()) speech.startWake(() => wake('wake-word'));
+  if (typeof pushMode === 'function' && win) pushMode();
+}
+let wakeChecks = [];
+async function onWakeClip(bytes) {
+  if (!smartWakeOn() || busy || meeting || quiet() || ['listening', 'speaking', 'thinking'].includes(uiState)) return;
+  const now = Date.now();
+  wakeChecks = wakeChecks.filter(t => now - t < 60000);
+  if (wakeChecks.length >= 15) return;   // stay inside Groq's free limits
+  wakeChecks.push(now);
+  let text = '';
+  try { text = String(await speech.transcribe(Buffer.from(bytes))).trim(); } catch (e) { log('wake check failed: ' + e.message); return; }
+  const called = calledIn(text);
+  if (!called || busy || ['listening', 'speaking'].includes(uiState)) return;
+  log('heard his name: ' + text);
+  // "Jarvis, are you online?" is a request already; just "Jarvis" means: listen for what comes next.
+  if (called.request) handle(text, { voice: true });
+  else wake('wake-word');
+}
 
 let radarTimer = null;
 function restartRadar() {
@@ -450,7 +475,7 @@ ipcMain.on('audio', async (_e, bytes) => {
   catch (e) { setState('idle'); send('error', e.message); log(e.message); }
 });
 ipcMain.on('audio-empty', () => setState('idle'));
-ipcMain.on('segment', (_e, s) => { if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
+ipcMain.on('segment', (_e, s) => { if (s && s.source === 'wake' && s.bytes) { onWakeClip(s.bytes); return; } if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
 ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
 ipcMain.on('open-settings', () => openAccounts('general'));
@@ -497,7 +522,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -605,11 +630,11 @@ function setupAccountsIpc() {
       else next[k] = String(v ?? '').slice(0, 200);
     }
     const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel'].some(k => next[k] !== cfg[k]);
-    const wakeChanged = next.wakeWord !== cfg.wakeWord;
+    const wakeChanged = ['wakeWord', 'smartWake', 'groqApiKey', 'openaiApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();
     if (brainChanged) live.stop();
-    if (wakeChanged) { speech.stopWake(); startWakeWord(); }
+    if (wakeChanged) startWakeWord();
     if ('radar' in patch) restartRadar();
     if ('updateToken' in patch) setupUpdates();
     pushConfig(); pushMode();
