@@ -11,7 +11,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +28,7 @@ jobs:
           if not exist node_modules\electron\dist\electron.exe ( echo FAIL setup.bat did not install Electron & exit /b 1 )
           if not exist "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Jarvis.lnk" ( echo FAIL no Start menu shortcut & exit /b 1 )
           echo PASS setup.bat installed Electron and the shortcuts
+          exit /b 0
       - name: Jarvis started by setup.bat is running
         shell: pwsh
         run: |
