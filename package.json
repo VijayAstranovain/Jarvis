@@ -1,7 +1,7 @@
 {
   "name": "jarvis-os",
   "productName": "Jarvis",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
   "author": "Astranova",
   "main": "main.js",
@@ -10,14 +10,31 @@
     "start": "electron .",
     "test": "node test/run.js",
     "build": "electron-builder --win nsis --publish never",
-    "release": "electron-builder --win nsis --publish always"
+    "release": "electron-builder --win nsis --publish always",
+    "build:face": "esbuild face3d/face3d.src.js --bundle --format=iife --global-name=JarvisFace3D --loader:.glb=binary --minify --target=chrome120 --outfile=renderer/face3d.js"
   },
   "build": {
     "appId": "com.astranova.jarvis",
     "productName": "Jarvis",
-    "files": ["**/*", "!test/**", "!dist/**", "!.github/**", "!*.bat", "!README.md"],
-    "extraResources": [{ "from": "scripts", "to": "scripts" }],
-    "win": { "target": "nsis", "icon": "assets/icon-256.png" },
+    "files": [
+      "**/*",
+      "!test/**",
+      "!dist/**",
+      "!.github/**",
+      "!*.bat",
+      "!README.md",
+      "!face3d/**"
+    ],
+    "extraResources": [
+      {
+        "from": "scripts",
+        "to": "scripts"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon-256.png"
+    },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
@@ -26,13 +43,23 @@
       "shortcutName": "Jarvis",
       "runAfterFinish": true
     },
-    "publish": [{ "provider": "github", "owner": "VijayAstranovain", "repo": "jarvis", "private": true, "releaseType": "release" }]
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "VijayAstranovain",
+        "repo": "jarvis",
+        "private": true,
+        "releaseType": "release"
+      }
+    ]
   },
   "dependencies": {
     "electron-updater": "6.3.9"
   },
   "devDependencies": {
     "electron": "33.2.1",
-    "electron-builder": "25.1.8"
+    "electron-builder": "25.1.8",
+    "esbuild": "0.24.0",
+    "three": "0.170.0"
   }
 }

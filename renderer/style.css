@@ -3,9 +3,13 @@
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);user-select:none}
 
 /* the face */
-#buddy{position:absolute;width:112px;height:112px;cursor:grab;touch-action:none;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .6s}
+#buddy{--ring:#59c8ff;position:absolute;width:132px;height:132px;cursor:grab;touch-action:none;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .6s}
 #buddy.drag{cursor:grabbing;transition:none}
-#face{width:112px;height:112px;display:block}
+#face{width:132px;height:132px;display:block}
+#face[hidden],#badge[hidden]{display:none}
+#badge{position:relative;width:132px;height:132px;border-radius:50%;overflow:hidden;background:radial-gradient(70% 70% at 50% 40%,#1d2c48,#090f1c 75%);box-shadow:0 0 0 2.5px var(--ring),0 0 26px color-mix(in srgb,var(--ring) 55%,transparent),0 10px 30px rgba(0,0,0,.5);transition:box-shadow .4s}
+#face3d{position:absolute;inset:0;width:100%;height:100%;display:block}
+body.asleep #buddy{--ring:#5b6f8c}
 #label{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:-6px;font-size:10px;font-weight:600;letter-spacing:.1em;color:var(--cy);background:var(--panel);border:1px solid var(--edge);border-radius:999px;padding:2px 9px;white-space:nowrap;pointer-events:none}
 #label:empty{display:none}
 body.asleep #buddy{transform:scale(.72);opacity:.55}
@@ -14,7 +18,7 @@ body.quiet #label{color:var(--dim)}
 /* cards gather beside the face, wherever it is */
 #feed{position:absolute;width:408px;padding:24px;display:flex;gap:10px;overflow:hidden;pointer-events:none} /* padding leaves room for the card shadows */
 #feed>*{pointer-events:auto}
-.card{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);animation:in .28s cubic-bezier(.2,.8,.2,1);transition:opacity .4s}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:12px 14px;box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.06);animation:in .28s cubic-bezier(.2,.8,.2,1);transition:opacity .4s}
 .card.out{animation:out .35s ease forwards}
 @keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes out{to{opacity:0;transform:scale(.96)}}

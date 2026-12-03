@@ -18,7 +18,7 @@
   }, 1000);
 
   // ---------- where the face lives: drag it anywhere, it stays there ----------
-  const SIZE = 112, MARGIN = 16;
+  const SIZE = 132, MARGIN = 16;
   let pos = store.get('jarvis-pos', null); // fractions of the screen, so it survives resolution changes
   function clampXY(x, y) { return [Math.min(Math.max(x, MARGIN), innerWidth - SIZE - MARGIN), Math.min(Math.max(y, MARGIN), innerHeight - SIZE - 24)]; }
   function place(x, y) {
@@ -54,7 +54,7 @@
     if (!drag) return;
     const moved = drag.moved; drag = null; buddy.classList.remove('drag');
     if (moved) { pos = { fx: buddy.offsetLeft / innerWidth, fy: buddy.offsetTop / innerHeight }; store.set('jarvis-pos', pos); }
-    else togglePanel();
+    else { togglePanel(); if (face3d) face3d.poke(); }
   });
   buddy.addEventListener('mouseenter', wakeUp);
 
@@ -146,6 +146,37 @@
   // ---------- the face ----------
   // A dark glass head with two glowing eyes. They blink, glance around, follow your cursor,
   // and change shape with what Jarvis is doing. Closed and dim when asleep.
+  // The 3D clay face (default). If the PC can't do 3D graphics, the drawn face below takes over.
+  const RING = { idle: '#59c8ff', listening: '#ff7864', thinking: '#aa8cff', acting: '#ffb84a', speaking: '#59c8ff', looking: '#43d996' };
+  let face3d = null, happyUntil = 0, prevState = 'idle';
+  function faceMood() {
+    if (asleep) return 'sleeping';
+    if (asks.size) return 'needs';
+    if (state === 'idle') return Date.now() < happyUntil ? 'happy' : 'ready';
+    return { listening: 'listening', thinking: 'thinking', acting: 'working', speaking: 'speaking', looking: 'listening' }[state] || 'ready';
+  }
+  function updateFace() {
+    if (!face3d) return;
+    face3d.setMood(faceMood());
+    const ring = asleep ? '#5b6f8c' : state === 'idle' && mode.meeting ? '#ff6157' : RING[state] || RING.idle;
+    buddy.style.setProperty('--ring', ring);
+    face3d.setRim(state === 'looking' ? 0x43d996 : 0x59c8ff);
+  }
+  try {
+    face3d = window.JarvisFace3D.create($('face3d'), { onError: e => { J.send('notice', '3D face unavailable: ' + (e && e.message)); use2D(); } });
+    if (!face3d) use2D();
+  } catch (e) { use2D(); }
+  function use2D() { face3d = null; $('badge').hidden = true; $('face').hidden = false; requestAnimationFrame(draw); }
+  setInterval(() => {
+    if (!face3d) return;
+    if (prevState === 'acting' && state === 'idle') happyUntil = Date.now() + 1800;
+    prevState = state;
+    const bx = buddy.offsetLeft + SIZE / 2, by = buddy.offsetTop + SIZE / 2;
+    if (!asleep && mouse.t && performance.now() - mouse.t < 4000) face3d.lookAt((mouse.x - bx) / 500, (mouse.y - by) / 400);
+    else face3d.lookAt(null);
+    updateFace();
+  }, 50);
+
   const cv = $('face'), g = cv.getContext('2d');
   const COL = { idle: [89, 200, 255], listening: [255, 120, 100], thinking: [170, 140, 255], acting: [255, 184, 74], speaking: [89, 200, 255], looking: [67, 217, 150], notes: [150, 175, 205], sleep: [110, 135, 165] };
   let col = COL.idle.slice(), energy = 0.2, open = 1, blinkAt = performance.now() + 3000, look = { x: 0, y: 0 }, lookTarget = { x: 0, y: 0 }, glanceAt = 0, mouthOpen = 0;
@@ -233,9 +264,8 @@
       for (let i = 0; i < 2; i++) { const p = ((T * 0.35 + i * 0.5) % 1); g.globalAlpha = Math.sin(p * Math.PI); g.fillText('z', C + 40 + p * 20, C - 40 - p * 34); }
       g.globalAlpha = 1;
     }
-    requestAnimationFrame(draw);
+    if (!face3d) requestAnimationFrame(draw);
   }
-  requestAnimationFrame(draw);
   showLabel();
 
   // ---------- always-on microphone: claps + level meter ----------

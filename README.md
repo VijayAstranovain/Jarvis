@@ -1,6 +1,6 @@
 # Jarvis for Windows
 
-No dashboard. A small glowing face sits on your screen, above every window. Its eyes blink, follow your cursor, and change with what it's doing. You talk, it talks back, looks when you ask, and does the work in your real apps. Cards float up only when there is something to show or something that needs your OK, then fade away.
+No dashboard. A small 3D face sits on your screen, above every window, in a round badge. It turns its head and eyes to follow your cursor, blinks, moves its mouth when Jarvis speaks, and changes expression with what it's doing. You talk, it talks back, looks when you ask, and does the work in your real apps. Cards float up only when there is something to show or something that needs your OK, then fade away.
 
 It runs as a normal Windows app: Start menu, desktop icon, tray icon, starts with Windows, no black cmd window. It updates itself from GitHub.
 
@@ -19,7 +19,8 @@ Quit or restart it from the tray icon (bottom right, near the clock).
 - **Drag it anywhere.** It stays where you leave it, even after a restart. Cards and the panel open beside it.
 - **Click it** to open or close the panel: Talk, Type, Notes, Look, Sleep, plus your recent conversation.
 - **It falls asleep** after 45 seconds of nothing: eyes closed, dimmed, smaller, out of your way. Say "Jarvis", clap, press Ctrl+Space or hover it to wake it. You can also say *"Jarvis, go to sleep"*.
-- Its moods: **blue** ready, **red-orange** listening (eyes grow as you talk), **purple** thinking (eyes look up), **amber** working, a moving mouth when speaking, **green ring** when looking through the camera, and a **red dot** while taking meeting notes.
+- Its moods, shown by the face and the ring colour: **blue** ready, **red-orange** listening (eyes open, brows up), **purple** thinking (looks up and away), **amber** working, talking mouth when speaking, a smile when a job is done, a worried look when it needs your OK, a **green ring** when looking through the camera, and a **red ring** while taking meeting notes.
+- The face is a real-time 3D head (the "Face Cap" model by Bannaflak, from the three.js examples) in a clay finish, drawn by your graphics card. If a PC can't do 3D, Jarvis falls back to a simple drawn face.
 
 ## Wake it
 
@@ -104,4 +105,5 @@ Logs, settings and memory are in `%APPDATA%\Jarvis\`. Look in `jarvis.log` first
 - `src/meeting.js`: transcript and who-can-command rules
 - `src/actions.js`: everything Jarvis can do on Windows
 - `src/speech.js` and `scripts/*.ps1`: wake word, dictation, voice, which apps are on a call
-- `renderer/`: the orb, cards, clap detector, meeting recorders, camera
+- `renderer/`: the face, cards, clap detector, meeting recorders, camera
+- `face3d/`: source of the 3D face; `npm run build:face` rebuilds `renderer/face3d.js` (three.js and the model bundled, so it works offline)
