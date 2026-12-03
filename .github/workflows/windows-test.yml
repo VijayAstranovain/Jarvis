@@ -1,0 +1,61 @@
+# Tests every change on a real Windows machine before it reaches your PC:
+# unit checks, setup.bat exactly as you run it (with npm skipping install scripts, like your npm),
+# then the real app opening every screen. Screenshots are attached to each run.
+name: Test on Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Unit checks
+        run: npm install --no-audit --no-fund --ignore-scripts && npm test
+      - name: setup.bat, the way you run it
+        shell: cmd
+        run: |
+          rmdir /s /q node_modules
+          set npm_config_ignore_scripts=true
+          echo.| call setup.bat
+          if not exist node_modules\electron\dist\electron.exe ( echo FAIL setup.bat did not install Electron & exit /b 1 )
+          if not exist "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Jarvis.lnk" ( echo FAIL no Start menu shortcut & exit /b 1 )
+          echo PASS setup.bat installed Electron and the shortcuts
+      - name: Jarvis started by setup.bat is running
+        shell: pwsh
+        run: |
+          Start-Sleep 10
+          $p = Get-Process electron -ErrorAction SilentlyContinue
+          if (-not $p) { Write-Output 'FAIL Jarvis is not running after setup.bat'; exit 1 }
+          Write-Output "PASS Jarvis is running ($($p.Count) processes)"
+          $p | Stop-Process -Force
+      - name: start.bat restarts cleanly
+        shell: pwsh
+        run: |
+          cmd /c start.bat
+          Start-Sleep 10
+          if (-not (Get-Process electron -ErrorAction SilentlyContinue)) { Write-Output 'FAIL start.bat did not start Jarvis'; exit 1 }
+          cmd /c start.bat
+          Start-Sleep 10
+          if (-not (Get-Process electron -ErrorAction SilentlyContinue)) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
+          Write-Output 'PASS start.bat starts Jarvis and replaces a running copy'
+          Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+      - name: The real app opens every screen
+        shell: pwsh
+        run: |
+          $log = 'test-smoke.log'
+          $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru -Wait
+          Get-Content $log
+          if ($p.ExitCode -ne 0) { Get-Content 'test-smoke.err' | Select-Object -Last 40; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: test/out/*.png

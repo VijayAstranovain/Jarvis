@@ -186,6 +186,18 @@ test('account actions that change things always ask first', () => {
   assert.ok(describe({ type: 'email_send', account: 'Sales', to: 'a@b.com', subject: 'Hi', body: 'Body text' }).includes('Body text'));
 });
 
+test('every script parses (main, preloads, renderer, inline page scripts)', () => {
+  const { execFileSync } = require('child_process');
+  const root = path.join(__dirname, '..');
+  const files = ['main.js', 'preload.js', 'accounts-preload.js', ...fs.readdirSync(path.join(root, 'src')).filter(f => f.endsWith('.js')).map(f => 'src/' + f),
+    ...fs.readdirSync(path.join(root, 'src/services')).map(f => 'src/services/' + f), ...fs.readdirSync(path.join(root, 'renderer')).filter(f => f.endsWith('.js')).map(f => 'renderer/' + f)];
+  for (const f of files) execFileSync(process.execPath, ['--check', path.join(root, f)]);
+  for (const page of fs.readdirSync(path.join(root, 'renderer')).filter(f => f.endsWith('.html'))) {
+    const html = fs.readFileSync(path.join(root, 'renderer', page), 'utf8');
+    for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(m[1]);   // throws on a syntax error
+  }
+});
+
 const asyncTests = [];
 const atest = (name, fn) => asyncTests.push([name, fn]);
 atest('hub needs a mailbox named when several could send', async () => {

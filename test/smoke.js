@@ -1,0 +1,66 @@
+// Starts the real Jarvis app, opens every screen, and checks nothing breaks.
+// Run: electron test/smoke.js   (CI runs it on a real Windows machine). Screenshots go to test/out/.
+const { app, BrowserWindow } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const out = path.join(__dirname, 'out');
+fs.mkdirSync(out, { recursive: true });
+const problems = [];
+const ok = (cond, what) => { console.log((cond ? 'PASS ' : 'FAIL ') + what); if (!cond) problems.push(what); };
+process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powershell/.test(e.message)) return; problems.push('crash: ' + e.message); console.log('FAIL crash: ' + e.stack); });
+const early = [];
+app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
+app.setPath('userData', path.join(out, 'userdata'));
+process.argv.push('--settings');
+require('../main.js');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const shot = async (w, name) => fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG());
+
+app.whenReady().then(async () => {
+  try {
+    await wait(6000);
+    const wins = BrowserWindow.getAllWindows();
+    const overlay = wins.find(w => w.webContents.getURL().endsWith('index.html'));
+    const settings = wins.find(w => w.webContents.getURL().includes('accounts.html'));
+    ok(Boolean(overlay), 'overlay window opens');
+    ok(Boolean(settings), 'settings window opens');
+    const errors = [];
+    for (const w of wins) w.webContents.on('console-message', (_e, level, msg) => { if (level >= 3) errors.push(msg); });
+
+    // Overlay: face, a long reply, the panel stays on screen.
+    const ojs = s => overlay.webContents.executeJavaScript(s);
+    ok(await ojs(`!!document.getElementById('buddy')`), 'face is on screen');
+    overlay.webContents.send('heard', 'check my pc specs');
+    overlay.webContents.send('reply', 'Shall I run: Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores; [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1)');
+    overlay.webContents.send('ask', { id: 999, title: 'NEEDS YOUR OK', text: 'Check your processor, memory and disk space\n(runs a PowerShell command)', yes: 'Allow', no: 'Skip', voice: true });
+    await wait(800);
+    const inside = await ojs(`[...document.querySelectorAll('#feed > *')].every(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; })`);
+    ok(inside, 'cards stay inside the screen');
+    await shot(overlay, 'overlay');
+
+    // Settings: every page renders.
+    const js = s => settings.webContents.executeJavaScript(s);
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+      await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
+      const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
+      ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
+      await shot(settings, 'settings-' + v);
+    }
+    // Saving settings, and keys never reaching the window.
+    await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
+    const c = await js(`window.acc.call('config')`);
+    ok(c.ok && c.data.has.groqApiKey && c.data.cfg.hotkey === 'Alt+J', 'settings save');
+    ok(!JSON.stringify(c.data).includes('gsk_smoke'), 'keys are never sent to the window');
+    await js(`window.acc.call('saveConfig', { groqApiKey: '', hotkey: 'Control+Space' })`);
+    // Accounts: bulk add, listed without the password, removed.
+    const b = await js(`window.acc.call('bulk', { text: 'smoke@example.com, abcd efgh ijkl', provider: 'gmail' })`);
+    const st = await js(`window.acc.call('state')`);
+    ok(b.ok && b.data.added === 1 && st.data.accounts.length === 1, 'bulk import adds a mailbox');
+    ok(!JSON.stringify(st.data).includes('abcdefghijkl'), 'passwords are never sent to the window');
+    ok(st.data.encrypted || process.platform !== 'win32', 'passwords are encrypted with Windows (DPAPI)');
+    await js(`window.acc.call('remove', { id: '${st.data.accounts[0] && st.data.accounts[0].id}' })`);
+    ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
+  } catch (e) { problems.push(e.message); console.log('FAIL ' + e.stack); }
+  console.log(problems.length ? `\n${problems.length} PROBLEM(S)` : '\nALL SMOKE CHECKS PASSED');
+  app.exit(problems.length ? 1 : 0);
+});

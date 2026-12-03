@@ -52,7 +52,7 @@
       return [
         `<div class="hero ${whisper ? 'good' : 'warn'}"><div><b>${whisper ? 'Jarvis hears you with Whisper' : 'Jarvis is using the basic Windows recognizer'}</b><p>${whisper
           ? 'Accurate with Indian English, Telugu, Hindi and mixed speech.'
-          : 'It often misses words, cuts you off mid-sentence and doesn’t know Telugu or Hindi. A free Groq key fixes this: it switches Jarvis to Whisper large-v3, which handles Indian accents and mixed languages well. Groq's free tier is plenty for personal use.'}</p></div>${whisper ? '' : '<button class="primary" data-help="groq">Get a free Groq key ↗</button>'}</div>`,
+          : 'It often misses words, cuts you off mid-sentence and doesn’t know Telugu or Hindi. A free Groq key fixes this: it switches Jarvis to Whisper large-v3, which handles Indian accents and mixed languages well. Groq’s free tier is plenty for personal use.'}</p></div>${whisper ? '' : '<button class="primary" data-help="groq">Get a free Groq key ↗</button>'}</div>`,
         group('Speech to text', [
           row('Groq key <span class="tag cy">free · recommended</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
           row('OpenAI key', 'Optional. Used if there’s no Groq key. Also enables the OpenAI voice.', key('openaiApiKey', 'openai')),
