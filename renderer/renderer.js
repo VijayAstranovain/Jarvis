@@ -86,7 +86,35 @@
       case 'settings': J.send('open-settings'); break;
     }
   });
-  $('typebox').onsubmit = e => { e.preventDefault(); const v = $('typed').value.trim(); $('typed').value = ''; if (v) J.send('text', v); };
+  // Paste (Ctrl+V) or drop a screenshot or photo, then ask about it — or just press Enter.
+  let attached = null;
+  const chip = $('attach');
+  function setAttached(jpegB64, url) {
+    attached = jpegB64;
+    chip.hidden = !jpegB64;
+    if (jpegB64) { chip.querySelector('img').src = url; $('typebox').hidden = false; $('typed').placeholder = 'Ask about this picture… (Enter sends)'; $('typed').focus(); }
+    else $('typed').placeholder = 'Type to Jarvis… (paste a screenshot to show me)';
+  }
+  async function toJpeg(file) {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', 0.86);
+    return { b64: url.split(',')[1], url };
+  }
+  async function takeImage(file) { if (!file || !/^image\//.test(file.type)) return false; const j = await toJpeg(file); setAttached(j.b64, j.url); openPanel && openPanel(); return true; }
+  $('typed').addEventListener('paste', async e => { const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type)); if (f) { e.preventDefault(); await takeImage(f); } });
+  addEventListener('paste', async e => { if (document.activeElement === $('typed')) return; const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type)); if (f) await takeImage(f); });
+  addEventListener('dragover', e => { if ([...e.dataTransfer.items].some(i => i.kind === 'file')) { e.preventDefault(); J.send('mouse', true); } });
+  addEventListener('drop', async e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(x => /^image\//.test(x.type)); if (f) await takeImage(f); });
+  chip.querySelector('button').onclick = () => setAttached(null);
+  $('typebox').onsubmit = e => {
+    e.preventDefault(); const v = $('typed').value.trim(); $('typed').value = '';
+    if (attached) { J.send('text', { text: v, image: attached }); setAttached(null); }
+    else if (v) J.send('text', v);
+  };
+  setAttached(null);
   $('typed').onkeydown = e => { if (e.key === 'Escape') { $('typebox').hidden = true; } };
   addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) closePanel(); });
 
@@ -344,7 +372,8 @@
   startMic();
 
   // ---------- recording one command (used when a Whisper key is set) ----------
-  J.on('record', async () => {
+  J.on('record', async opts => {
+    const followUp = Boolean(opts && opts.followUp);
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch { J.send('audio-empty'); return; }
@@ -354,7 +383,7 @@
     const check = setInterval(() => {
       const now = performance.now(), loud = level > 0.018;
       if (loud) { spoke = true; quietSince = now; }
-      if ((spoke && now - quietSince > 1300) || (!spoke && now - start > 6000) || now - start > 15000) { clearInterval(check); rec.stop(); }
+      if ((spoke && now - quietSince > 1500) || (!spoke && now - start > (followUp ? 5000 : 6000)) || now - start > 20000) { clearInterval(check); rec.stop(); }
     }, 60);
     rec.onstop = async () => {
       stream.getTracks().forEach(t => t.stop());

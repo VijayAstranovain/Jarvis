@@ -234,6 +234,50 @@ atest('hearing sends your voice to Groq Whisper when a Groq key is set', async (
   } finally { global.fetch = realFetch; }
 });
 
+atest('free cloud brain streams its answer and speaks before it finishes', async () => {
+  const brain = require('../src/brain');
+  const realFetch = global.fetch;
+  const chunks = ['TO_ME: yes\nSAY: Opening YouTube', ' for lofi.\nJSON: {"actions":[{"type":"youtube","query":"lofi"}],"remember":""}'];
+  global.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    assert.ok(body.stream && body.messages[0].role === 'system');
+    const enc = new TextEncoder();
+    const stream = new ReadableStream({ start(c) { for (const t of chunks) c.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`)); c.enqueue(enc.encode('data: [DONE]\n\n')); c.close(); } });
+    return { ok: true, body: stream };
+  };
+  try {
+    let early = null;
+    const plan = await brain.think('play lofi', { name: 'sir', brain: 'groq', groqApiKey: 'gsk_x' }, { facts: [], history: [] }, {}, { onSay: s => { early = s; } });
+    assert.equal(early, 'Opening YouTube for lofi.');
+    assert.equal(plan.actions[0].type, 'youtube');
+  } finally { global.fetch = realFetch; }
+});
+atest('Claude Code failing falls back to a free brain', async () => {
+  const brain = require('../src/brain');
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'TO_ME: yes\nSAY: Hello sir.\nJSON: {"actions":[],"remember":""}' } }] }), body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"TO_ME: yes\\nSAY: Hello sir.\\nJSON: {\\"actions\\":[]}"}}]}\n\n')); c.close(); } }) });
+  const live = { ask: async () => { throw new Error('the fast brain did not answer'); } };
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.PATH = ''; process.env.HOME = process.env.USERPROFILE = os.tmpdir();   // no Claude Code on this "PC"
+  try {
+    const plan = await brain.think('hello', { name: 'sir', brain: 'claude-code', fastBrain: true, groqApiKey: 'gsk_x', claudeModel: 'sonnet' }, { facts: [], history: [] }, {}, { live }).catch(e => ({ error: e.message }));
+    // Classic Claude Code is not installed here either, so the free brain must have answered.
+    assert.equal(plan.say, 'Hello sir.', JSON.stringify(plan));
+  } finally { global.fetch = realFetch; Object.assign(process.env, env); }
+});
+atest('OpenRouter picks a free model from today\'s list', async () => {
+  const brain = require('../src/brain');
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ data: [
+    { id: 'openai/gpt-5', pricing: { prompt: '0.00001', completion: '0.00003' } },
+    { id: 'google/gemma-3-27b-it:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text', 'image'] } },
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'] } }] }) });
+  try {
+    assert.equal(await brain.openrouterFree('k'), 'meta-llama/llama-3.3-70b-instruct:free');
+    assert.equal(await brain.openrouterFree('k', { vision: true }), 'google/gemma-3-27b-it:free');
+  } finally { global.fetch = realFetch; }
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

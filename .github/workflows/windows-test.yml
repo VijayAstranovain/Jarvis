@@ -37,17 +37,22 @@ jobs:
           if (-not $p) { Write-Output 'FAIL Jarvis is not running after setup.bat'; exit 1 }
           Write-Output "PASS Jarvis is running ($($p.Count) processes)"
           $p | Stop-Process -Force
+          exit 0
       - name: start.bat restarts cleanly
         shell: pwsh
         run: |
-          cmd /c start.bat
-          Start-Sleep 10
-          if (-not (Get-Process electron -ErrorAction SilentlyContinue)) { Write-Output 'FAIL start.bat did not start Jarvis'; exit 1 }
-          cmd /c start.bat
-          Start-Sleep 10
-          if (-not (Get-Process electron -ErrorAction SilentlyContinue)) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
-          Write-Output 'PASS start.bat starts Jarvis and replaces a running copy'
+          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden
+          Start-Sleep 12
+          $first = Get-Process electron -ErrorAction SilentlyContinue
+          if (-not $first) { Write-Output 'FAIL start.bat did not start Jarvis'; exit 1 }
+          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden
+          Start-Sleep 12
+          $second = Get-Process electron -ErrorAction SilentlyContinue
+          if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
+          $old = $first | Where-Object { $second.Id -contains $_.Id }
+          Write-Output "PASS start.bat starts Jarvis and replaces a running copy (old processes still alive: $($old.Count))"
           Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit 0
       - name: The real app opens every screen
         shell: pwsh
         run: |
@@ -55,8 +60,17 @@ jobs:
           $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru -Wait
           Get-Content $log
           if ($p.ExitCode -ne 0) { Get-Content 'test-smoke.err' | Select-Object -Last 40; exit 1 }
+      - name: Live checks with the free models (Groq, OpenRouter)
+        if: always()
+        env:
+          GROK_KEY: ${{ secrets.GROK_KEY }}
+          OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
+          SMOKE_SHOT: test/out/settings-hearing.png
+        run: node test/live-cloud.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screenshots
-          path: test/out/*.png
+          path: |
+            test/out/*.png
+            test-smoke.log

@@ -65,6 +65,7 @@
     if (v === 'voice') return [
       group('', [
         row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
+        row('Keep the conversation going', 'After he answers, he listens a few seconds for your reply, so you don’t have to say “Jarvis” again.', toggle('followUp')),
         row('Voice', 'Auto picks the best voice you have a key for, otherwise the Windows voice.', select('voiceProvider', [['auto', 'Auto'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
         row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))
       ]),
@@ -82,14 +83,21 @@
     ].join('');
 
     if (v === 'brain') return [
-      `<div class="hero ${C.brainReady ? 'good' : 'warn'}"><div><b>${C.brainReady ? 'Brain connected' : 'Brain not connected yet'}</b><p>${C.brainReady ? 'Jarvis thinks with your Claude plan through Claude Code.' : 'Jarvis needs Claude Code signed in to your Claude plan. Takes about two minutes.'}</p></div>${C.brainReady ? '' : '<button class="primary" data-do="connectBrain">Connect brain</button>'}</div>`,
+      (() => { const free = C.has.groqApiKey || C.has.openrouterApiKey; const ok = c.brain === 'claude-code' ? C.brainReady : c.brain === 'groq' ? C.has.groqApiKey : c.brain === 'openrouter' ? C.has.openrouterApiKey : true;
+        return `<div class="hero ${ok ? 'good' : 'warn'}"><div><b>${ok ? 'Brain connected' : 'Brain not connected yet'}</b><p>${c.brain !== 'claude-code' ? (ok ? 'Ready.' : 'Add the key below.') : ok ? `Jarvis thinks with your Claude plan through Claude Code.${free ? ' A free brain stands by if it ever stops answering.' : ''}` : `Connect Claude Code to your Claude plan (about two minutes)${free ? '. Until then Jarvis uses your free brain.' : ', or add a free Groq key below to talk right away.'}`}</p></div>${c.brain === 'claude-code' && !ok ? '<button class="primary" data-do="connectBrain">Connect brain</button>' : ''}</div>`; })(),
       group('', [
-        row('Think with', '', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['codex', 'Codex (your ChatGPT plan)'], ['api', 'Anthropic API key (pay per use)']])),
+        row('Think with', 'If Claude Code isn’t answering, Jarvis switches to a free brain below by himself.', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['groq', 'Groq (free, very fast)'], ['openrouter', 'OpenRouter free models'], ['codex', 'Codex (your ChatGPT plan)'], ['api', 'Anthropic API key (pay per use)']])),
         row('Fast replies', 'Keeps a quick model ready so Jarvis starts talking in about a second.', toggle('fastBrain')),
         row('Quick model', 'For everyday commands.', select('liveModel', [['haiku', 'Haiku (fastest)'], ['sonnet', 'Sonnet (smarter)']])),
         row('Deep model', 'For bigger jobs, notes and vision.', select('claudeModel', [['sonnet', 'Sonnet'], ['opus', 'Opus (smartest, slower)'], ['haiku', 'Haiku']]))
       ]),
       c.brain === 'api' ? group('Anthropic API', [row('API key', '', key('anthropicApiKey', 'anthropic'))]) : '',
+      group('Free brains', [
+        row('Groq key <span class="tag cy">free</span>', 'The same key also gives Jarvis good hearing. Answers in under a second.', key('groqApiKey', 'groq')),
+        row('Groq model', 'Leave empty for Llama 3.3 70B.', text('groqModel', 'llama-3.3-70b-versatile')),
+        row('OpenRouter key <span class="tag cy">free models</span>', 'Jarvis picks the best free model OpenRouter offers today.', key('openrouterApiKey', 'openrouter')),
+        row('OpenRouter model', 'Leave empty to choose automatically.', text('openrouterModel', 'auto (free)'))
+      ]),
       group('Conversation', [row('Fresh start', `Forget the last ${C.history} lines of conversation (facts in Memory stay).`, `<button data-do="clearHistory">Clear conversation</button>`)])
     ].join('');
 

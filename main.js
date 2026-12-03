@@ -148,7 +148,7 @@ async function wake(source) {
   setState('listening');
   log(`wake via ${source}`);
   if (speech.hasWhisper()) { send('record'); return; }
-  try { handle(await speech.listenOffline()); }
+  try { handle(await speech.listenOffline(), { voice: true }); }
   catch (e) { setState('idle'); send('error', 'I could not hear you. Check the microphone, or type instead.'); log(e.message); }
 }
 
@@ -162,7 +162,10 @@ const execute = actions.createExecutor({
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } }
 });
 
-async function handle(text, { force = false } = {}) {
+// A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
+// while he's in the middle of doing things, it waits and runs right after.
+let gen = 0, phase = 'idle', queued = null;
+async function handle(text, { force = false, image = null, voice = false } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy.
   if (voiceAsk) {
@@ -170,18 +173,36 @@ async function handle(text, { force = false } = {}) {
     if (yn !== null) { send('heard', text); decide(voiceAsk, yn); setState(busy ? 'acting' : 'idle'); return; }
     if (busy) { send('heard', text); send('error', 'Say “yes” or “no”, or tap Allow or Skip.'); setState('acting'); return; }
   }
-  if (!text) { setState(busy ? 'acting' : 'idle'); return; }
-  if (/^(stop|cancel|never ?mind|shut up)\.?$/i.test(text)) { speech.stopSpeaking(); setState('idle'); return; }
-  if (busy) { send('error', 'Still on the last thing. Say it again in a moment.'); return; }
-  busy = true;
-  send('heard', text);
-  setState('thinking');
-  let notForMe = false;
+  if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+  if (/^(stop|cancel|never ?mind|shut up|wait)\.?$/i.test(text) && !image) {
+    speech.stopSpeaking(); if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState('idle'); return;
+  }
+  if (busy) {
+    if (phase === 'thinking') { gen++; live.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); }
+    else { queued = { text, force, image, voice }; send('heard', text); send('working', 'Got it. Right after this.'); return; }
+  }
+  const my = ++gen;
+  const current = () => my === gen;
+  busy = true; phase = 'thinking';
+  send('heard', image ? (text ? `${text}  📎 picture` : '📎 picture') : text);
+  setState(image ? 'looking' : 'thinking');
+  let notForMe = false, followUp = false;
   try {
+    if (image) {
+      // A picture you pasted or dropped: Jarvis looks at it and answers your question about it.
+      const answer = await brain.see(text || 'What is this? Point out anything important or wrong.', Buffer.from(image, 'base64'), cfg, 'picture');
+      if (!current()) return;
+      memory.history.push({ role: 'user', text: (text || 'Look at this picture') + ' [picture]' }, { role: 'jarvis', text: answer });
+      store.saveMemory(memory);
+      await say(answer);
+      followUp = voice;
+      return;
+    }
     // The fast brain hands over what to say as soon as it's written, so Jarvis starts talking while it finishes the plan.
     let early = null;
     const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext() },
-      { live, log, onSay: s => { if (!early) early = { text: s, done: say(s) }; } });
+      { live, log, onSay: s => { if (current() && !early) early = { text: s, done: say(s) }; } });
+    if (!current()) return;
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
     memory.history.push({ role: 'user', text }, { role: 'jarvis', text: plan.say });
     if (plan.remember) memory.facts.push(plan.remember);
@@ -190,6 +211,7 @@ async function handle(text, { force = false } = {}) {
     const speaking = early ? early.done : say(plan.say);
     const list = actions.normalize(plan.actions);
     const results = [];
+    phase = 'acting';
     if (list.length) setState('acting');
     for (const a of list) {
       if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); continue; }
@@ -211,16 +233,23 @@ async function handle(text, { force = false } = {}) {
     }
     await speaking;
     if (results.length) await say(results.join(' ').slice(0, 600));
+    // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
+    followUp = voice || /\?\s*$/.test(plan.say);
   } catch (e) {
+    if (!current() || e.message === 'cancelled') return;
     log('brain error: ' + e.message);
     const hint = /ENOENT|not recognized|not found|cannot find/i.test(e.message)
-      ? `My brain isn't connected yet. Right-click my tray icon and choose Connect brain.`
+      ? `My brain isn't connected yet. Open Settings, Brain: connect Claude, or add a free Groq key.`
       : `Sorry ${cfg.name}, something went wrong: ${e.message}`;
     send('error', hint); speech.speak(hint);
   } finally {
-    busy = false; setState('idle');
+    if (current()) {
+      busy = false; phase = 'idle'; setState('idle');
+      if (queued) { const q = queued; queued = null; setTimeout(() => handle(q.text, q), 50); }
+      else if (followUp && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
+    }
   }
-  if (notForMe) {
+  if (notForMe && current()) {
     const ok = await ask({ title: 'Were you talking to me?', text: `“${text}”`, yes: 'Yes, do it', no: 'No' });
     if (ok) handle(text, { force: true });
   }
@@ -412,12 +441,12 @@ function restartRadar() {
 
 ipcMain.on('mouse', (_e, interactive) => { if (!win) return; win.setIgnoreMouseEvents(!interactive, { forward: true }); if (interactive) win.focus(); });
 ipcMain.on('wake', (_e, source) => wake(source || 'orb'));
-ipcMain.on('text', (_e, text) => handle(text));
+ipcMain.on('text', (_e, m) => typeof m === 'string' ? handle(m) : m && handle(String(m.text || ''), { image: typeof m.image === 'string' && m.image.length < 12e6 ? m.image : null }));
 ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) { pending.delete(id); r(Boolean(ok)); } });
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
 ipcMain.on('audio', async (_e, bytes) => {
-  try { setState('thinking'); handle(await speech.transcribe(Buffer.from(bytes))); }
+  try { setState('thinking'); handle(await speech.transcribe(Buffer.from(bytes)), { voice: true }); }
   catch (e) { setState('idle'); send('error', e.message); log(e.message); }
 });
 ipcMain.on('audio-empty', () => setState('idle'));
@@ -438,6 +467,11 @@ ipcMain.on('presence', (_e, p) => {
   say(`${h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening'}, ${cfg.name}.`);
 });
 
+// On Windows, a pinned or relaunched taskbar icon must start Jarvis, not the empty Electron engine.
+function brand(w) {
+  if (process.platform !== 'win32' || app.isPackaged) return;
+  try { w.setAppDetails({ appId: 'com.astranova.jarvis', appIconPath: path.join(__dirname, 'assets', 'icon.ico'), relaunchCommand: `"${process.execPath}" "${__dirname}"`, relaunchDisplayName: 'Jarvis' }); } catch (e) { log('setAppDetails: ' + e.message); }
+}
 // ---------------------------------------------------------------- accounts window
 // One window for Jarvis's settings and your connected accounts. view: general, voice, brain, privacy, radar, memory, email, github, azure, hostinger.
 function openAccounts(view) {
@@ -450,16 +484,18 @@ function openAccounts(view) {
     webPreferences: { preload: path.join(__dirname, 'accounts-preload.js'), contextIsolation: true, nodeIntegration: false }
   });
   accountsWin.setMenuBarVisibility(false);
+  brand(accountsWin);
   accountsWin.loadFile(path.join(__dirname, 'renderer', 'accounts.html'), view ? { query: { view } } : undefined);
   accountsWin.once('ready-to-show', () => accountsWin.show());
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken'];
+const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -471,6 +507,7 @@ const HELP = {
   hostinger: 'https://hpanel.hostinger.com/profile/api',
   groq: 'https://console.groq.com/keys',
   openai: 'https://platform.openai.com/api-keys',
+  openrouter: 'https://openrouter.ai/settings/keys',
   sarvam: 'https://dashboard.sarvam.ai/',
   elevenlabs: 'https://elevenlabs.io/app/settings/api-keys',
   anthropic: 'https://console.anthropic.com/settings/keys'
@@ -565,7 +602,7 @@ function setupAccountsIpc() {
       else if (t === 'radar') next.radar = { enabled: Boolean(v.enabled), everyMinutes: Math.max(15, Number(v.everyMinutes) || 120), watch: (Array.isArray(v.watch) ? v.watch : []).map(String).map(x => x.trim()).filter(Boolean).slice(0, 20) };
       else next[k] = String(v ?? '').slice(0, 200);
     }
-    const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name'].some(k => next[k] !== cfg[k]);
+    const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel'].some(k => next[k] !== cfg[k]);
     const wakeChanged = next.wakeWord !== cfg.wakeWord;
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();

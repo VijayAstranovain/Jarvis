@@ -49,14 +49,16 @@ function createLiveBrain({ command, getConfig, log }) {
   function start() {
     const cfg = getConfig();
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      '--tools', '""', '--no-session-persistence', '--model', cfg.liveModel || 'haiku',
-      '--system-prompt', JSON.stringify(systemPrompt(cfg))];
+      '--tools', '""', '--no-session-persistence', '--model', cfg.liveModel || 'haiku'];
+    // The instructions travel in the first message, not on the command line: on Windows the command line goes through
+    // cmd.exe, which mangles long text with quotes and | characters.
     proc = spawn(command(), args, { shell: process.platform === 'win32', windowsHide: true });
     buf = ''; turns = 0; needsHistory = true;
-    proc.stdout.on('data', onData);
-    proc.stderr.on('data', d => log('live brain: ' + String(d).trim().slice(0, 300)));
-    proc.on('error', e => { log('live brain failed: ' + e.message); fail(e); proc = null; });
-    proc.on('close', code => { log('live brain closed ' + code); fail(new Error('the brain stopped')); proc = null; });
+    const me = proc;
+    me.stdout.on('data', d => { if (proc === me) onData(d); });
+    me.stderr.on('data', d => log('live brain: ' + String(d).trim().slice(0, 300)));
+    me.on('error', e => { log('live brain failed: ' + e.message); if (proc === me) { fail(e); proc = null; } });
+    me.on('close', code => { log('live brain closed ' + code); if (proc === me) { fail(new Error('the brain stopped')); proc = null; } });
     log('live brain started (' + (cfg.liveModel || 'haiku') + ')');
   }
   function fail(e) { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); p.reject(e); } }
@@ -85,17 +87,21 @@ function createLiveBrain({ command, getConfig, log }) {
     return new Promise((resolve, reject) => {
       if (pending) return reject(new Error('busy'));
       if (!proc || turns >= 40) { if (proc) { proc.kill(); proc = null; } start(); }
-      const content = (needsHistory && history ? `Earlier conversation:\n${history}\n\n` : '') + message;
+      const intro = needsHistory ? `${systemPrompt(getConfig())}\n\n${history ? `Earlier conversation:\n${history}\n\n` : ''}` : '';
+      const content = intro + message;
       needsHistory = false; turns++;
       pending = { text: '', resolve, reject, onSay, saidEarly: false };
-      killTimer = setTimeout(() => { log('live brain timed out; restarting'); if (proc) proc.kill(); }, 60000);
+      // Nothing back in 25 s (first start included) means something is wrong: give up so the standard brain can answer.
+      killTimer = setTimeout(() => { log('live brain timed out; restarting'); const p = pending; pending = null; if (proc) { proc.kill(); proc = null; } if (p) p.reject(new Error('the fast brain did not answer')); }, 25000);
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
     });
   }
 
+  // A newer request replaces this one: forget its answer and start clean.
+  function cancel() { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); if (proc) { proc.kill(); proc = null; } p.reject(new Error('cancelled')); } }
   function warm() { if (!proc) start(); }
   function stop() { if (proc) { proc.kill(); proc = null; } }
-  return { ask, warm, stop, restart() { stop(); start(); } };
+  return { ask, warm, stop, cancel, restart() { stop(); start(); } };
 }
 
 module.exports = { createLiveBrain, parseReply, systemPrompt };

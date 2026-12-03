@@ -58,10 +58,10 @@ echo  [4/4] Adding Jarvis to the Start menu, the desktop and Windows startup...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$s=New-Object -ComObject WScript.Shell; $exe=Join-Path '%~dp0' 'node_modules\electron\dist\electron.exe';" ^
   "foreach($d in @([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Startup'))){" ^
-  "$l=$s.CreateShortcut((Join-Path $d 'Jarvis.lnk')); $l.TargetPath=$exe; $l.Arguments='\"%~dp0.\"'; $l.WorkingDirectory='%~dp0'; $l.Save()}"
+  "$l=$s.CreateShortcut((Join-Path $d 'Jarvis.lnk')); $l.TargetPath=$exe; $l.Arguments='\"%~dp0.\"'; $l.WorkingDirectory='%~dp0'; $l.IconLocation=(Join-Path '%~dp0' 'assets\icon.ico'); $l.Description='Jarvis'; $l.Save()}"
 echo        Done.
 echo.
 echo  All set. Starting Jarvis now. You can close this window; Jarvis keeps running.
 echo  If he says his brain is not connected, right-click the Jarvis tray icon and choose "Connect brain".
 start "" "node_modules\electron\dist\electron.exe" "%~dp0."
-timeout /t 8 >nul
+ping -n 8 127.0.0.1 >nul

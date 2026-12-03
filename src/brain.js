@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { catalogForPrompt } = require('./actions');
-const { parseReply } = require('./live');
+const { parseReply, systemPrompt } = require('./live');
 
 function buildPrompt(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
@@ -111,10 +111,78 @@ async function askAPI(content, cfg, maxTokens = 1024) {
   return (data.content || []).map(c => c.text || '').join('');
 }
 
+// ---- free cloud brains: Groq (very fast) and OpenRouter (free models), both OpenAI-style chat APIs
+const CLOUD = {
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', key: c => c.groqApiKey, model: c => c.groqModel || 'llama-3.3-70b-versatile', vision: 'meta-llama/llama-4-scout-17b-16e-instruct' },
+  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', key: c => c.openrouterApiKey, model: c => c.openrouterModel || '', vision: '' }
+};
+let freeModels = null;
+// OpenRouter's free line-up changes often, so pick from what it offers today.
+async function openrouterFree(key, { vision = false } = {}) {
+  if (!freeModels) {
+    const res = await fetch('https://openrouter.ai/api/v1/models', { headers: { Authorization: `Bearer ${key}` } });
+    if (!res.ok) throw new Error(`OpenRouter models ${res.status}`);
+    const all = (await res.json()).data || [];
+    freeModels = all.filter(m => /:free$/.test(m.id) && Number(m.pricing?.prompt || 0) === 0 && Number(m.pricing?.completion || 0) === 0);
+  }
+  const pool = vision ? freeModels.filter(m => (m.architecture?.input_modalities || []).includes('image')) : freeModels;
+  const prefer = vision ? [/llama-4/, /gemma-3/, /qwen.*vl/, /mistral-small/] : [/llama-3\.3-70b/, /deepseek-chat|deepseek-v3/, /llama-4/, /qwen.*(72|235|32)b/, /gemma-3-27b/, /mistral-small/];
+  for (const re of prefer) { const m = pool.find(x => re.test(x.id)); if (m) return m.id; }
+  if (!pool.length) throw new Error('OpenRouter has no free ' + (vision ? 'vision ' : '') + 'model right now');
+  return pool.sort((a, b) => (b.context_length || 0) - (a.context_length || 0))[0].id;
+}
+function cloudReady(cfg, which) { return Boolean(CLOUD[which] && CLOUD[which].key(cfg)); }
+// First free cloud brain with a key: the one chosen, else Groq, else OpenRouter.
+function cloudFor(cfg) { return [cfg.brain, 'groq', 'openrouter'].find(b => cloudReady(cfg, b)) || null; }
+
+async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutMs = 45000, vision = false } = {}) {
+  const c = CLOUD[which], key = c.key(cfg);
+  let model = vision ? c.vision : c.model(cfg);
+  if (which === 'openrouter' && (!model || vision)) model = await openrouterFree(key, { vision });
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(c.url, {
+      method: 'POST', signal: ctrl.signal,
+      headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText) })
+    });
+    if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); }
+    if (!onText) { const d = await res.json(); return String(d.choices?.[0]?.message?.content || ''); }
+    let text = '', buf = '';
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try { const delta = JSON.parse(data).choices?.[0]?.delta?.content; if (delta) { text += delta; onText(text); } } catch { /* keep-alive or partial */ }
+      }
+    }
+    return text;
+  } finally { clearTimeout(timer); }
+}
+
+// One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
+async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
+  const history = memory.history.slice(-8).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
+  let said = false;
+  const raw = await askChat(which, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
+    onText: t => { if (said || !onSay) return; const r = parseReply(t); if (r.toMe && r.say && /JSON:/i.test(t)) { said = true; onSay(r.say); } }
+  });
+  return raw;
+}
+
 async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
+  if (CLOUD[cfg.brain] && cloudReady(cfg, cfg.brain)) return askChat(cfg.brain, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 });
   if (cfg.brain === 'codex') return askCodex(prompt, { timeoutMs });
   if (cfg.brain === 'api' && cfg.anthropicApiKey) return askAPI(prompt, cfg, maxTokens);
-  return askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs });
+  try { return await askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs }); }
+  catch (e) { const backup = cloudFor(cfg); if (!backup) throw e; return askChat(backup, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 }); }
 }
 
 // What the fast brain gets with each command (its instructions are set once, when it starts).
@@ -130,7 +198,34 @@ function liveMessage(text, cfg, memory, ctx = {}) {
   return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }
 
+function planFrom(raw) {
+  const r = parseReply(raw);
+  if (r.say !== null || r.json) return {
+    say: r.say || 'Done.', addressed: r.toMe !== false,
+    actions: Array.isArray(r.json?.actions) ? r.json.actions.slice(0, 8) : [],
+    remember: typeof r.json?.remember === 'string' ? r.json.remember.trim() : ''
+  };
+  const j = extractJSON(raw);
+  if (j && (j.say || j.actions)) return { say: String(j.say || 'Done.'), addressed: j.addressed !== false, actions: Array.isArray(j.actions) ? j.actions.slice(0, 8) : [], remember: typeof j.remember === 'string' ? j.remember : '' };
+  return { say: String(raw || '').trim().slice(0, 300) || "Sorry, I didn't catch that.", addressed: true, actions: [], remember: '' };
+}
+
 async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
+  if (CLOUD[cfg.brain]) {
+    if (!cloudReady(cfg, cfg.brain)) throw new Error(`Add your ${cfg.brain === 'groq' ? 'Groq' : 'OpenRouter'} key in Settings › Brain.`);
+    return planFrom(await thinkCloud(cfg.brain, text, cfg, memory, ctx, { onSay }));
+  }
+  try { return await thinkClaude(text, cfg, memory, ctx, { live, onSay, log }); }
+  catch (e) {
+    // Claude Code not set up or not answering: a free cloud brain keeps Jarvis talking.
+    const backup = cloudFor(cfg);
+    if (!backup || e.message === 'cancelled') throw e;
+    log(`brain fell back to ${backup}: ${e.message}`);
+    return planFrom(await thinkCloud(backup, text, cfg, memory, ctx, { onSay }));
+  }
+}
+
+async function thinkClaude(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
   if (live && cfg.brain === 'claude-code' && cfg.fastBrain !== false) {
     try {
       const history = memory.history.slice(-8).map(h => `${h.role === 'user' ? cfg.name : 'Jarvis'}: ${h.text}`).join('\n');
@@ -142,17 +237,10 @@ async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {
         remember: typeof r.json?.remember === 'string' ? r.json.remember.trim() : ''
       };
       if (raw.trim()) return { say: raw.trim().slice(0, 300), addressed: true, actions: [], remember: '' };
-    } catch (e) { log('fast brain unavailable, using the standard one: ' + e.message); }
+    } catch (e) { if (e.message === 'cancelled') throw e; log('fast brain unavailable, using the standard one: ' + e.message); }
   }
-  const raw = await complete(buildPrompt(text, cfg, memory, ctx), cfg);
-  const plan = extractJSON(raw);
-  if (!plan) return { say: String(raw || '').trim().slice(0, 300) || "Sorry, I didn't catch that.", addressed: true, actions: [], remember: '' };
-  return {
-    say: String(plan.say || '').trim() || 'Done.',
-    addressed: plan.addressed !== false,
-    actions: Array.isArray(plan.actions) ? plan.actions.slice(0, 8) : [],
-    remember: typeof plan.remember === 'string' ? plan.remember.trim() : ''
-  };
+  // Claude Code missing: complete() hands this to a free brain, which may answer in either format.
+  return planFrom(await complete(buildPrompt(text, cfg, memory, ctx), cfg));
 }
 
 // Turn raw account data (mail, GitHub, Azure, hosting) into a short spoken briefing.
@@ -171,17 +259,21 @@ async function see(question, jpeg, cfg, what = 'camera') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-look-'));
   const file = path.join(dir, 'look.jpg');
   fs.writeFileSync(file, jpeg);
-  const ask = `This image is ${what === 'screen' ? "a screenshot of the user's screen" : "a photo from the user's webcam, so the user is probably in it"}.
+  const ask = `This image is ${what === 'screen' ? "a screenshot of the user's screen" : what === 'picture' ? 'a picture the user shared with you (often a screenshot)' : "a photo from the user's webcam, so the user is probably in it"}.
 Answer ${cfg.name}'s question in one to three short spoken sentences, no markdown. If text is visible and relevant, read it out accurately.
 Question: ${question || 'What do you see?'}`;
   try {
+    const cloudSee = which => askChat(which, cfg, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') } }] }], { vision: true, maxTokens: 400, timeoutMs: 60000 }).then(t => t.trim());
+    if (CLOUD[cfg.brain]) return cloudSee(cfg.brain);
     if (cfg.brain === 'api' && cfg.anthropicApiKey) {
       return (await askAPI([{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } }, { type: 'text', text: ask }], cfg, 400)).trim();
     }
     if (cfg.brain === 'codex') return String(await askCodex(ask, { image: file })).trim();
-    const out = await askClaudeCode(`Use the Read tool to open the image file "look.jpg" in the current folder.\n\n${ask}`, cfg,
-      ['--allowedTools', 'Read', '--max-turns', '4'], { cwd: dir, timeoutMs: 90000 });
-    return String(out).trim();
+    try {
+      const out = await askClaudeCode(`Use the Read tool to open the image file "look.jpg" in the current folder.\n\n${ask}`, cfg,
+        ['--allowedTools', 'Read', '--max-turns', '4'], { cwd: dir, timeoutMs: 90000 });
+      return String(out).trim();
+    } catch (e) { const backup = cloudFor(cfg); if (!backup) throw e; return cloudSee(backup); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -228,4 +320,4 @@ async function deepTask(task, cfg, workDir) {
   return String(raw).trim().slice(0, 600);
 }
 
-module.exports = { liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

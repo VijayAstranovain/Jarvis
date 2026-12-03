@@ -111,12 +111,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
   }
 
   // Whisper transcription (Groq or OpenAI). Handles English, Telugu, Hindi and mixed speech.
-  async function transcribe(buffer) {
+  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm' } = {}) {
     const cfg = getConfig();
     const groq = Boolean(cfg.groqApiKey) && cfg.transcription !== 'openai';
     const url = groq ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions';
     const form = new FormData();
-    form.append('file', new Blob([buffer], { type: 'audio/webm' }), 'speech.webm');
+    form.append('file', new Blob([buffer], { type }), name);
     form.append('model', groq ? 'whisper-large-v3' : 'whisper-1');
     if (cfg.language && cfg.language !== 'auto') form.append('language', cfg.language);
     const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${groq ? cfg.groqApiKey : cfg.openaiApiKey}` }, body: form });

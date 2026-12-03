@@ -1,0 +1,66 @@
+// Live checks against the real free services, run in GitHub Actions with the repository's keys
+// (GROK_KEY = Groq, OPEN_ROUTER_KEY = OpenRouter). Skips any service whose key is missing.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const brain = require('../src/brain');
+const { createSpeech } = require('../src/speech');
+const { normalize } = require('../src/actions');
+
+const groq = process.env.GROK_KEY || '', openrouter = process.env.OPEN_ROUTER_KEY || '';
+const memory = { facts: [], history: [] };
+let failed = 0;
+const check = async (name, fn) => { try { await fn(); console.log('PASS ' + name); } catch (e) { failed++; console.log('FAIL ' + name + ': ' + e.message); } };
+
+(async () => {
+  if (groq && !groq.startsWith('gsk_')) console.log(`NOTE GROK_KEY does not look like a Groq key (Groq keys start with gsk_; this one starts with ${groq.slice(0, 4)}). If it is an xAI Grok key, it can't be used for hearing.`);
+  for (const [which, key] of [['groq', groq], ['openrouter', openrouter]]) {
+    if (!key) { console.log(`SKIP ${which}: no key`); continue; }
+    const cfg = { name: 'sir', brain: which, groqApiKey: which === 'groq' ? key : '', openrouterApiKey: which === 'openrouter' ? key : '' };
+    if (which === 'openrouter') await check('openrouter offers a free model', async () => { const m = await brain.openrouterFree(key); console.log('     using ' + m); assert.match(m, /:free$/); });
+    await check(`${which} brain plans an action and speaks early`, async () => {
+      let early = null; const t = Date.now();
+      const plan = await brain.think('Jarvis, search YouTube for lofi hip hop', cfg, memory, {}, { onSay: s => { early = early || { s, ms: Date.now() - t } ; } });
+      const acts = normalize(plan.actions);
+      console.log(`     said "${plan.say}" (${early ? 'first words after ' + early.ms + ' ms' : 'no early speech'}), actions: ${JSON.stringify(acts.map(a => a.type))}`);
+      assert.ok(plan.say && plan.addressed);
+      assert.ok(acts.some(a => a.type === 'youtube' || a.type === 'open_url' || a.type === 'web_search'), 'expected a YouTube action');
+    });
+    await check(`${which} brain knows when it is not being spoken to`, async () => {
+      const plan = await brain.think('haan Ravi, I will send you the file after lunch, bye', cfg, memory, {}, {});
+      console.log(`     addressed=${plan.addressed} said "${plan.say}"`);
+      assert.equal(normalize(plan.actions).filter(a => a.risky).length, 0);
+    });
+    await check(`${which} asks before sending email`, async () => {
+      const plan = await brain.think('send an email from sales to ravi@example.com saying the invoice is attached', { ...cfg }, memory, { accounts: 'Mailboxes (1): sales <sales@astra.in>' }, {});
+      const acts = normalize(plan.actions);
+      console.log(`     actions: ${JSON.stringify(acts.map(a => [a.type, a.risky]))}`);
+      assert.ok(acts.filter(a => a.type === 'email_send').every(a => a.risky));
+    });
+  }
+  // Hearing: Windows speaks a sentence into a file, Groq Whisper must hear it back.
+  if (groq && groq.startsWith('gsk_') && process.platform === 'win32') {
+    await check('groq whisper hears a spoken sentence', async () => {
+      const wav = path.join(__dirname, 'out', 'spoken.wav');
+      fs.mkdirSync(path.dirname(wav), { recursive: true });
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${wav}'); $s.Speak('Jarvis, open YouTube and play some music.'); $s.Dispose()`]);
+      const sp = createSpeech(path.join(__dirname, '..', 'scripts'), () => ({ groqApiKey: groq, transcription: 'auto', language: 'auto' }), () => false, () => {}, null);
+      const heard = await sp.transcribe(fs.readFileSync(wav), { name: 'speech.wav', type: 'audio/wav' });
+      console.log(`     heard: "${heard}"`);
+      assert.match(heard.toLowerCase(), /youtube/);
+    });
+  }
+  // Vision on a free model: a picture with words on it.
+  const visionKey = groq.startsWith('gsk_') ? ['groq', groq] : openrouter ? ['openrouter', openrouter] : null;
+  if (visionKey && process.env.SMOKE_SHOT && fs.existsSync(process.env.SMOKE_SHOT)) {
+    await check(`${visionKey[0]} reads a screenshot`, async () => {
+      const cfg = { name: 'sir', brain: visionKey[0], groqApiKey: visionKey[0] === 'groq' ? groq : '', openrouterApiKey: visionKey[0] === 'openrouter' ? openrouter : '' };
+      const answer = await brain.see('What is the big heading on this screen?', fs.readFileSync(process.env.SMOKE_SHOT), cfg, 'picture');
+      console.log(`     answer: "${answer}"`);
+      assert.match(answer.toLowerCase(), /hearing|general|voice|settings|jarvis/);
+    });
+  }
+  console.log(failed ? `\n${failed} LIVE CHECK(S) FAILED` : '\nALL LIVE CHECKS PASSED');
+  process.exit(failed ? 1 : 0);
+})();

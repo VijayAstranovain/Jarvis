@@ -83,3 +83,9 @@ button:hover{filter:brightness(1.15)}
 .pfoot button{padding:4px 10px;font-size:12px}
 :focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.card,.card.out{animation:none}.step.running i{animation:none}#buddy{transition:none}}
+
+/* a pasted or dropped picture, waiting to be sent */
+#attach{position:relative;margin-bottom:8px;width:max-content;max-width:100%}
+#attach[hidden]{display:none}
+#attach img{display:block;max-height:120px;max-width:100%;border-radius:10px;border:1px solid var(--edge)}
+#attach button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;padding:0;border-radius:50%;background:var(--panel);font-size:12px;display:grid;place-items:center}
