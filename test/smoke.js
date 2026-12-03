@@ -13,6 +13,7 @@ const ok = (cond, what) => { say((cond ? 'PASS ' : 'FAIL ') + what); if (!cond) 
 process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powershell/.test(e.message)) return; problems.push('crash: ' + e.message); say('FAIL crash: ' + e.stack); });
 const early = [];
 app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
+process.env.JARVIS_SMOKE = '1';   // the test copy runs beside any other Jarvis
 app.setPath('userData', path.join(out, 'userdata'));
 process.argv.push('--settings');
 require('../main.js');

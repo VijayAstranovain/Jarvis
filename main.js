@@ -16,7 +16,7 @@ const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
-if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 // Turns on Chromium's built-in face detector (Windows face analysis) for "Watch for me".
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
 // Lets the overlay play Jarvis's voice without a click first.

@@ -47,13 +47,16 @@ jobs:
           $second = Get-Process electron -ErrorAction SilentlyContinue
           if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
           $old = $first | Where-Object { $second.Id -contains $_.Id }
-          Write-Output "PASS start.bat starts Jarvis and replaces a running copy (old processes still alive: $($old.Count))"
+          if ($old.Count -gt 0) { Write-Output "FAIL start.bat left the old Jarvis running ($($old.Count) processes)"; exit 1 }
+          Write-Output 'PASS start.bat starts Jarvis and replaces a running copy'
           Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
           Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force
           exit 0
       - name: The real app opens every screen
         shell: pwsh
         run: |
+          Get-Process electron, powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep 3
           $log = 'test-smoke.log'
           $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru
           # Wait for the app itself only (helper PowerShell windows it started may linger), at most 7 minutes.
