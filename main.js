@@ -549,6 +549,8 @@ app.whenReady().then(() => {
   if (app.isPackaged && !fs.existsSync(firstRun)) { app.setLoginItemSettings({ openAtLogin: true }); fs.writeFileSync(firstRun, ''); }
   createWindow();
   createTray();
+  if (process.argv.includes('--accounts')) setTimeout(openAccounts, 800);
+  screen.on('display-metrics-changed', () => { if (!win) return; const { workArea } = screen.getPrimaryDisplay(); win.setBounds(workArea); });
   registerHotkey();
   startWakeWord();
   restartRadar();
@@ -556,7 +558,7 @@ app.whenReady().then(() => {
   setInterval(pollCalls, 10000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
 });
-app.on('second-instance', () => wake('relaunch'));
-screen.on('display-metrics-changed', () => { if (!win) return; const { workArea } = screen.getPrimaryDisplay(); win.setBounds(workArea); });
+// "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
+app.on('second-instance', (_e, argv) => argv.includes('--accounts') ? openAccounts() : wake('relaunch'));
 app.on('will-quit', () => { live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());
