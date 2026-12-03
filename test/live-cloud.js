@@ -54,8 +54,8 @@ const check = async (name, fn) => { try { await fn(); console.log('PASS ' + name
   // Vision on a free model: a picture with words on it.
   const visionKey = groq.startsWith('gsk_') ? ['groq', groq] : openrouter ? ['openrouter', openrouter] : null;
   if (visionKey && process.env.SMOKE_SHOT && fs.existsSync(process.env.SMOKE_SHOT)) {
-    await check(`${visionKey[0]} reads a screenshot`, async () => {
-      const cfg = { name: 'sir', brain: visionKey[0], groqApiKey: visionKey[0] === 'groq' ? groq : '', openrouterApiKey: visionKey[0] === 'openrouter' ? openrouter : '' };
+    await check(`free models read a screenshot`, async () => {
+      const cfg = { name: 'sir', brain: visionKey[0], groqApiKey: groq.startsWith('gsk_') ? groq : '', openrouterApiKey: openrouter };
       const answer = await brain.see('What is the big heading on this screen?', fs.readFileSync(process.env.SMOKE_SHOT), cfg, 'picture');
       console.log(`     answer: "${answer}"`);
       assert.match(answer.toLowerCase(), /hearing|general|voice|settings|jarvis/);

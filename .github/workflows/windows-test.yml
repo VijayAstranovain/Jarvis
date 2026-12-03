@@ -36,14 +36,15 @@ jobs:
           taskkill /f /im powershell.exe >nul 2>&1
           exit /b 0
       - name: start.bat restarts cleanly
+        timeout-minutes: 12
         shell: pwsh
         run: |
-          # -Wait: start.bat returns once it has closed the old copy and started the new one.
-          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -Wait
+          # Wait for start.bat itself (not for Jarvis, which it leaves running).
+          (Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -PassThru).WaitForExit(300000) | Out-Null
           Start-Sleep 12
           $first = Get-Process electron -ErrorAction SilentlyContinue
           if (-not $first) { Write-Output 'FAIL start.bat did not start Jarvis'; exit 1 }
-          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -Wait
+          (Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -PassThru).WaitForExit(300000) | Out-Null
           Start-Sleep 12
           $second = Get-Process electron -ErrorAction SilentlyContinue
           Get-Content (Join-Path $env:TEMP 'jarvis-start.log') -ErrorAction SilentlyContinue

@@ -287,7 +287,14 @@ async function see(question, jpeg, cfg, what = 'camera') {
 Answer ${cfg.name}'s question in one to three short spoken sentences, no markdown. If text is visible and relevant, read it out accurately.
 Question: ${question || 'What do you see?'}`;
   try {
-    const cloudSee = which => askChat(which, cfg, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') } }] }], { vision: true, maxTokens: 400, timeoutMs: 60000 }).then(t => t.trim());
+    const cloudSeeOne = which => askChat(which, cfg, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') } }] }], { vision: true, maxTokens: 400, timeoutMs: 60000 }).then(t => t.trim());
+    // A free service may have no vision model today: try the other one before giving up.
+    const cloudSee = async which => {
+      const order = [which, ...['groq', 'openrouter'].filter(w => w !== which && cloudReady(cfg, w))];
+      let last;
+      for (const w of order) { try { return await cloudSeeOne(w); } catch (e) { last = e; } }
+      throw last;
+    };
     if (CLOUD[cfg.brain]) return cloudSee(cfg.brain);
     if (cfg.brain === 'api' && cfg.anthropicApiKey) {
       return (await askAPI([{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } }, { type: 'text', text: ask }], cfg, 400)).trim();
