@@ -1,52 +1,95 @@
 # Jarvis build plan
 
-The queue that scheduled build runs work through, top to bottom. Each run picks up the first unchecked item.
-Source of the skills list: the "Jarvis Skills Plan" doc (https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF).
+The queue the scheduled build runs work through, top to bottom. Each run picks up the first unchecked item.
+Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: issue #50 · One issue (card) per item, labelled P0/P1/P2.
 
-Rules for every item:
+## Schedule
+
+| When (12:31 PM IST runs) | Priority | Work |
+| --- | --- | --- |
+| Sun 6 Dec | P0 | First: board and cards up to date (see Tracking). Then fixes 1–4 |
+| Mon 7 Dec | P0 | Fixes 5–8 |
+| Tue 8 Dec | P0 | Self-update without interrupting; interrupt Jarvis while he speaks |
+| Wed 9 – Sat 12 Dec | P1 | Video calls (43), skills 14–19, website security auditor (41), cyber guard (40) |
+| Sun 13 – Sat 19 Dec | P2 | Smart home (50, 44–47), then the rest in the order below |
+
+## Tracking (do this at the start of every run)
+
+- Every item has an issue (card) in this repo, labelled P0, P1 or P2. Issue #50 holds the checklist and shows % done.
+- Starting an item: comment "Started" on its issue and assign it to VijayAstranovain (In progress).
+- Work on a branch `item/<issue number>-<short-name>`, open a pull request whose body says `Closes #<n>` with a short before/after table and the test results (In review).
+- The "Test on Windows" check runs on the pull request. When it is green, merge it (squash). The issue closes (Done); tick it in #50 and here.
+- If something can't be finished, leave the pull request open with a comment saying what is missing; never leave main broken.
+- If a GitHub Projects board for Jarvis exists and is reachable, keep it in sync (GitHub's built-in project automation adds new and updated issues and pull requests and moves them to Done when they close).
+
+## Rules
+
 - Build it, add unit tests (`npm test`) and, for anything on screen, a check in `test/smoke.js`.
-- Push to `main`; the "Test on Windows" GitHub Action must pass (setup.bat, start.bat, the real app, live Groq/OpenRouter checks). Fix until green.
-- Anything that sends, posts, pays, deletes, restarts or changes an account is a risky action: it always asks first (tap or spoken yes).
-- Secrets only in the user's local settings, never in the repo. Never scan or test systems the user doesn't own or have permission for.
-- Bump the version (patch) for each finished item so the installed app updates itself.
-- Tick the item here with the date and a one-line note, and update the skill's Status in the doc if the docs connector is available.
+- Anything that sends, posts, pays, deletes, restarts, locks/unlocks or changes an account or a device is a risky action: it always asks first (tap or spoken yes).
+- Secrets only in the user's local settings, never in the repo. Never scan or test systems the user doesn't own or have permission for (the home Wi-Fi scan is the user's own network).
+- Bump the patch version in package.json in each item's pull request so the installed app updates itself.
+- Tick the item here with the date and a one-line note, and update the skill's Status in the plan doc if the docs connector is available.
+- Each run ends with a short plain-English summary for Vijay: what was built, what passed on Windows, one or two things to try, anything that needs him.
 
-## Foundation (Sun 6 Dec)
-- [ ] F1. Self-update end to end: after "Test on Windows" passes on main, build and publish the Windows installer automatically (release workflow triggered by the test workflow, version from package.json, skip if that version is already released). Installed app checks every 2 h, downloads quietly, installs only when idle and not on a call.
-- [ ] F2. "Hey Jarvis" heard by Groq Whisper (unfinished work on branch `wip/smart-wake`): "Hey Jarvis, are you online?" works in one go; Settings switch; offline Windows fallback uses en-IN.
-- [ ] F3. Interrupt him while he speaks: mic stays open during speech; when the user starts talking he stops and listens (echo-cancelled, ignore his own voice).
 
-## Skills, in order
-- [ ] 14. Browser operator: works inside websites in its own Chrome/Edge window (Playwright via CDP), shows each step, stops for OK before submit, pay or post.
-- [ ] 15. Calendar keeper: Google Calendar read and book (OAuth in Accounts), warns before meetings, spoken morning briefing.
-- [ ] 16. Social media manager: YouTube and Facebook stats, comments to answer, scheduled posts, a content calendar.
-- [ ] 17. WhatsApp follow-ups: drafts and sends follow-ups to leads and clients after OK.
-- [ ] 18. File clerk: finds, renames and sorts files and downloads (moves, never deletes without OK).
-- [ ] 19. Screen operator: clicks and types in any desktop app by looking at the screen, step by step with OK.
-- [ ] 41. Website security auditor: checks only what any visitor can see (SSL and expiry, security headers, visible CMS/plugin versions, SPF/DMARC, mixed content), writes a polite report to send as an offer.
-- [ ] 40. Cyber security guard: the user's own PCs, accounts, servers, domains (logins, leaked passwords via haveibeenpwned range API, updates, open ports on own servers, SSL/domain expiry).
-- [ ] 20. Accountant's helper: invoices and GST mails into a monthly sheet.
-- [ ] 21. Sales lead finder: connects to Astra Intelligence for leads and tracks replies.
-- [ ] 27. Coder in your own projects: opens repos, makes changes with Claude Code, runs them, opens a pull request.
-- [ ] 28. Project manager: tasks across clients, deadlines, weekly status.
-- [ ] 29. Customer support agent: answers client email and WhatsApp from notes, hands hard ones over.
-- [ ] 30. Copywriter: posts, ad copy, brochures, website text in the user's style.
-- [ ] 31. Designer's helper: social images, thumbnails, banners.
-- [ ] 32. Data analyst: reads sheets and reports, answers questions, makes charts.
-- [ ] 33. HR and recruiter: screens CVs, schedules interviews, drafts offer letters.
-- [ ] 34. Document and contract reader: flags risky clauses (not legal advice).
-- [ ] 35. Shipping clerk: tracks parcels and courier bookings.
-- [ ] 36. Tutor: explains anything on screen step by step.
-- [ ] 37. Home controller: smart plugs (lights, fan, AC, TV).
-- [ ] 38. Bookkeeper: bills, renewals, subscriptions; reminders before due dates.
-- [ ] 39. Phone messenger: talk to Jarvis from the phone over Telegram or WhatsApp.
-- [ ] 12. Market analyst polish: radar with real sources, holdings, quiet unless big.
-- [ ] 13. Personal memory polish.
-- [ ] 22. Meeting stand-in: joins a call, announces itself as the assistant, simple points only, hands back for money, promises, decisions.
-- [ ] 23. Phone caller on a real number (Twilio), announces itself as an assistant.
-- [ ] 24. Video editor: cuts, captions, exports shorts.
-- [ ] 25. Travel and shopping: searches and books, always stops before paying.
-- [ ] 26. Phone companion app.
+## P0
+
+- [ ] #1 Fix 1: Cut reply lag (Sun 6 Dec). Jarvis takes too long to answer. Measure each step (hearing, thinking, first spoken word) and get the first word out in under ~1.5 s: stream the reply, speak the first sentence while the rest is prepared, keep the fast brain warm.
+- [ ] #2 Fix 2: Male/female voice choice works (Sun 6 Dec). Choosing a male or female voice in Settings › Voice doesn't change anything. Make each voice provider (Sarvam, ElevenLabs, OpenAI, Windows) honour the choice, with a Preview button.
+- [ ] #3 Fix 3: Auto language: English stays English (Sun 6 Dec). On Auto, English speech is transcribed in mixed scripts/languages. Keep English as English: detect the language per utterance, fall back to the last language used, never translate the transcript.
+- [ ] #4 Fix 4: Better replies, and always confirm after doing a task (Sun 6 Dec). Replies rated ~2/10. Short, natural, useful answers; after every action say what was done (or what failed).
+- [ ] #5 Fix 5: Know who is speaking (Mon 7 Dec). Recognise Vijay, Janu (his wife) and guests by voice; answer each by name; stop calling everyone 'sir'. Personal actions (mail, accounts) only for Vijay's voice. Voice samples enrolled once in Settings.
+- [ ] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
+- [ ] #7 Fix 7: Hide transcripts; fewer windows; just act (Mon 7 Dec). No transcript or chat history on screen by default. Only the face, plus a card when he needs an OK. Optional 'show conversation' in Settings.
+- [ ] #8 Fix 8: Wake by click, clap or 'Hey Jarvis' (Mon 7 Dec). 'Hey Jarvis, open camera, let's have a video call' works in one go. Name detection with Groq Whisper (unfinished work on branch wip/smart-wake), offline fallback, clap and click. Unfinished work for this is on branch `wip/smart-wake`: build on it.
+- [ ] #9 F1: Self-update without interrupting (Tue 8 Dec). After 'Test on Windows' passes on main, build and publish the installer automatically. Installed Jarvis checks every 2 h, downloads quietly, installs only when idle and not on a call.
+- [ ] #10 F3: Interrupt Jarvis while he speaks (Tue 8 Dec). Mic stays open while he talks; when the user starts speaking he stops and listens (echo-cancelled so he ignores his own voice).
+
+## P1
+
+- [ ] #11 Skill 43: Video calls on command. 'Open camera, start a WhatsApp/Meet call with Janu': opens the camera and the call app; asks before calling anyone.
+- [ ] #12 Skill 14: Browser operator. Works inside websites in his own browser window: logs in, fills forms, clicks through; shows each step; stops for OK before submit, pay or post.
+- [ ] #13 Skill 15: Calendar keeper and morning briefing. Google Calendar read and book (sign-in once in Accounts), warns before meetings, spoken morning briefing.
+- [ ] #14 Skill 16: Social media manager. YouTube and Facebook: stats, comments to answer, scheduled posts, content calendar.
+- [ ] #15 Skill 17: WhatsApp follow-ups. Drafts and sends follow-ups to leads and clients after OK.
+- [ ] #16 Skill 18: File clerk. Finds, renames and sorts files and downloads; never deletes without OK.
+- [ ] #17 Skill 19: Screen operator. Clicks and types in any desktop app by looking at the screen, step by step with OK.
+- [ ] #18 Skill 41: Website security auditor. Checks only what any visitor can see (SSL and expiry, security headers, visible CMS/plugin versions, SPF/DMARC, mixed content) and writes a polite report to send as an offer. Never breaks in.
+- [ ] #19 Skill 40: Cyber security guard. Vijay's own PCs, accounts, servers and domains: suspicious logins, leaked passwords, updates, open ports on own servers, SSL/domain expiry. Fixes only after OK.
+
+## P2
+
+- [ ] #20 Skill 50: Auto-discover home devices. Scan the home Wi-Fi, list every device by IP (fridge, TV, washing machine, phones), identify the brand, connect directly where possible, one-time brand login where needed.
+- [ ] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds).
+- [ ] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK).
+- [ ] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away.
+- [ ] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions.
+- [ ] #25 Skill 20: Accountant's helper. Invoices and GST mails into a monthly sheet.
+- [ ] #26 Skill 21: Sales lead finder. Connects to Astra Intelligence for leads and tracks replies.
+- [ ] #27 Skill 27: Coder in your own projects. Opens repos, makes changes with Claude Code, runs them, opens a pull request.
+- [ ] #28 Skill 28: Project manager. Tasks across clients, deadlines, weekly status.
+- [ ] #29 Skill 29: Customer support agent. Answers client email and WhatsApp from notes; hands hard ones to Vijay.
+- [ ] #30 Skill 30: Copywriter. Posts, ad copy, brochures, website text in Vijay's style.
+- [ ] #31 Skill 31: Designer's helper. Social images, thumbnails, banners.
+- [ ] #32 Skill 32: Data analyst. Reads sheets and reports, answers questions, makes charts.
+- [ ] #33 Skill 33: HR and recruiter. Screens CVs, schedules interviews, drafts offer letters.
+- [ ] #34 Skill 34: Document and contract reader. Flags risky clauses (not legal advice).
+- [ ] #35 Skill 35: Shipping clerk. Tracks parcels and courier bookings.
+- [ ] #36 Skill 36: Tutor. Explains anything on screen, step by step.
+- [ ] #37 Skill 37: Home controller (smart plugs). Covered by #44 where possible; simple smart-plug control.
+- [ ] #38 Skill 38: Bookkeeper. Bills, renewals, subscriptions; reminders before due dates.
+- [ ] #39 Skill 39: Phone messenger. Talk to Jarvis from the phone over Telegram or WhatsApp.
+- [ ] #40 Skill 42: Home and family. Reminders per person, shared shopping list, music.
+- [ ] #41 Skill 48: Personal. Bills, travel bookings, calendar.
+- [ ] #42 Skill 49: Learning. Explain, quiz, teach the kids.
+- [ ] #43 Skill 12: Market analyst polish. Radar with real sources and holdings; quiet unless something big.
+- [ ] #44 Skill 13: Personal memory polish. Better memory of facts; view and delete in Settings.
+- [ ] #45 Skill 22: Meeting stand-in. Joins a call, announces itself as Vijay's assistant, simple points only, hands back for money, promises, decisions.
+- [ ] #46 Skill 23: Phone caller. Real number (Twilio); announces itself as an assistant.
+- [ ] #47 Skill 24: Video editor. Cuts, captions, exports shorts.
+- [ ] #48 Skill 25: Travel and shopping. Searches and books; always stops before paying.
+- [ ] #49 Skill 26: Phone companion app. Same Jarvis on the phone, talking to the PC.
 
 ## Done
+
 (nothing yet)
