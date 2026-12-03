@@ -33,10 +33,10 @@ const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis'
 
 // ---------------------------------------------------------------- window
 function createWindow() {
+  // One clear, click-through layer over the whole screen, so the face can be dragged anywhere.
   const { workArea } = screen.getPrimaryDisplay();
-  const width = 440;
   win = new BrowserWindow({
-    x: workArea.x + workArea.width - width, y: workArea.y, width, height: workArea.height,
+    x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height,
     frame: false, transparent: true, resizable: false, movable: false, skipTaskbar: true,
     alwaysOnTop: true, focusable: true, hasShadow: false, show: false,
     icon: path.join(__dirname, 'assets', 'icon-256.png'),
@@ -112,6 +112,7 @@ const execute = actions.createExecutor({
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
+  nap: () => send('nap'),
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } }
 });
 
@@ -354,6 +355,8 @@ ipcMain.on('audio', async (_e, bytes) => {
 ipcMain.on('audio-empty', () => setState('idle'));
 ipcMain.on('segment', (_e, s) => { if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
 ipcMain.on('meeting-stop', () => stopMeeting().then(say));
+ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
+ipcMain.on('open-settings', () => shell.openPath(store.configPath));
 ipcMain.on('notice', (_e, msg) => log('overlay: ' + msg));
 
 // ---------------------------------------------------------------- lifecycle
@@ -377,5 +380,6 @@ app.whenReady().then(() => {
   setInterval(pollCalls, 10000);
 });
 app.on('second-instance', () => wake('relaunch'));
+screen.on('display-metrics-changed', () => { if (!win) return; const { workArea } = screen.getPrimaryDisplay(); win.setBounds(workArea); });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

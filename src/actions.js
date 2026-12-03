@@ -32,6 +32,7 @@ const CATALOG = {
   look:        { risky: false, fields: '{"source": "camera | screen", "question": "what to find out"} takes one webcam photo or screenshot and answers' },
   meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
+  nap:         { risky: false, fields: '{} close your eyes and get out of the way until woken (when told to sleep, go away, be quiet)' },
   meeting_mark:  { risky: false, fields: '{"text": "..."} highlight a point in the current meeting notes' },
   run_command: { risky: true,  fields: '{"command": "a PowerShell command"} always asks first' },
   deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
@@ -69,6 +70,7 @@ function describe(a) {
     case 'meeting_start': return `Take notes${a.title ? `: ${a.title}` : ''}`;
     case 'meeting_stop': return 'Stop notes and write them up';
     case 'meeting_mark': return `Highlight: ${a.text}`;
+    case 'nap': return 'Go to sleep';
     case 'run_command': return `Run: ${a.command}`;
     case 'deep_task': return `Big job: ${a.task}`;
     case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
@@ -109,7 +111,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap }) {
   return async function execute(a) {
     switch (a.type) {
       case 'open_app': {
@@ -165,6 +167,7 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting }) {
       case 'look': return look(a.source === 'screen' ? 'screen' : 'camera', String(a.question || ''));
       case 'meeting_start': meeting.start(String(a.title || '')); return null;
       case 'meeting_stop': return meeting.stop();
+      case 'nap': nap(); return null;
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
       case 'deep_task': return deepTask(String(a.task || ''), docsDir('work'));

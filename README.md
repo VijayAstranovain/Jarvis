@@ -1,6 +1,6 @@
 # Jarvis for Windows
 
-No dashboard. A glowing orb sits in the bottom-right corner of your screen, above every window. You talk, it talks back, looks when you ask, and does the work in your real apps. Cards float up only when there is something to show or something that needs your OK, then fade away.
+No dashboard. A small glowing face sits on your screen, above every window. Its eyes blink, follow your cursor, and change with what it's doing. You talk, it talks back, looks when you ask, and does the work in your real apps. Cards float up only when there is something to show or something that needs your OK, then fade away.
 
 It runs as a normal Windows app: Start menu, desktop icon, tray icon, starts with Windows, no black cmd window. It updates itself from GitHub.
 
@@ -14,6 +14,13 @@ It runs as a normal Windows app: Start menu, desktop icon, tray icon, starts wit
 
 Quit or restart it from the tray icon (bottom right, near the clock).
 
+## The face
+
+- **Drag it anywhere.** It stays where you leave it, even after a restart. Cards and the panel open beside it.
+- **Click it** to open or close the panel: Talk, Type, Notes, Look, Sleep, plus your recent conversation.
+- **It falls asleep** after 45 seconds of nothing: eyes closed, dimmed, smaller, out of your way. Say "Jarvis", clap, press Ctrl+Space or hover it to wake it. You can also say *"Jarvis, go to sleep"*.
+- Its moods: **blue** ready, **red-orange** listening (eyes grow as you talk), **purple** thinking (eyes look up), **amber** working, a moving mouth when speaking, **green ring** when looking through the camera, and a **red dot** while taking meeting notes.
+
 ## Wake it
 
 | How | What happens |
@@ -21,7 +28,7 @@ Quit or restart it from the tray icon (bottom right, near the clock).
 | Say **"Jarvis"** (or "Hey Jarvis") | Offline wake word, built into Windows |
 | **Clap twice** | Double clap within about half a second |
 | **Ctrl + Space** | Works from any app |
-| Click the orb | Hover it for the ⌨ button to type instead |
+| Click the face › Talk | Or Type, if you'd rather not speak |
 
 Say **"stop"** to cut it off mid-sentence.
 

@@ -1,37 +1,116 @@
-// The overlay: orb, floating cards, claps, voice recording, meeting capture and the camera.
+// The overlay: a living face you can drag anywhere, cards beside it, claps, voice, meetings and the camera.
 (() => {
   const $ = id => document.getElementById(id);
   const J = window.jarvis;
-  const feed = $('feed');
+  const feed = $('feed'), buddy = $('buddy'), panel = $('panel');
   let state = 'idle', level = 0, cfg = { clap: true, clapSensitivity: 0.55 }, mode = { meeting: false, quiet: false, call: '' };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
-  // ---------- click-through: only cards and the orb catch the mouse ----------
-  let over = false;
+  // ---------- sleep: dims and closes its eyes when nothing is happening ----------
+  const SLEEP_AFTER = 45000;
+  let lastActive = Date.now(), asleep = false;
+  function wakeUp() { lastActive = Date.now(); if (asleep) { asleep = false; document.body.classList.remove('asleep'); showLabel(); } }
+  function goSleep() { asleep = true; document.body.classList.add('asleep'); closePanel(); showLabel(); }
+  setInterval(() => {
+    if (!asleep && state === 'idle' && panel.hidden && !asks.size && !mode.meeting && Date.now() - lastActive > SLEEP_AFTER) goSleep();
+  }, 1000);
+
+  // ---------- where the face lives: drag it anywhere, it stays there ----------
+  const SIZE = 112, MARGIN = 16;
+  let pos = store.get('jarvis-pos', null); // fractions of the screen, so it survives resolution changes
+  function clampXY(x, y) { return [Math.min(Math.max(x, MARGIN), innerWidth - SIZE - MARGIN), Math.min(Math.max(y, MARGIN), innerHeight - SIZE - 24)]; }
+  function place(x, y) {
+    [x, y] = clampXY(x, y);
+    buddy.style.left = x + 'px'; buddy.style.top = y + 'px';
+    const cx = x + SIZE / 2, cy = y + SIZE / 2, right = cx > innerWidth / 2, below = cy > innerHeight / 2;
+    feed.classList.toggle('left', !right);
+    const P = 24; // the feed's padding
+    feed.style.left = right ? 'auto' : (x - P) + 'px';
+    feed.style.right = right ? (innerWidth - x - SIZE - P) + 'px' : 'auto';
+    feed.style.alignItems = right ? 'flex-end' : 'flex-start';
+    if (below) { feed.style.flexDirection = 'column-reverse'; feed.style.top = 'auto'; feed.style.bottom = (innerHeight - y + 8 - P) + 'px'; feed.style.maxHeight = (y + P - 8) + 'px'; }
+    else { feed.style.flexDirection = 'column'; feed.style.bottom = 'auto'; feed.style.top = (y + SIZE + 22 - P) + 'px'; feed.style.maxHeight = (innerHeight - y - SIZE - 22 + P) + 'px'; }
+  }
+  const home = () => pos ? [pos.fx * innerWidth, pos.fy * innerHeight] : [innerWidth - SIZE - 24, innerHeight - SIZE - 36];
+  place(...home());
+  addEventListener('resize', () => place(...home()));
+
+  let drag = null;
+  buddy.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    buddy.setPointerCapture(e.pointerId);
+    drag = { sx: e.clientX, sy: e.clientY, ox: buddy.offsetLeft, oy: buddy.offsetTop, moved: false };
+  });
+  buddy.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true; buddy.classList.add('drag'); wakeUp();
+    place(drag.ox + dx, drag.oy + dy);
+  });
+  buddy.addEventListener('pointerup', () => {
+    if (!drag) return;
+    const moved = drag.moved; drag = null; buddy.classList.remove('drag');
+    if (moved) { pos = { fx: buddy.offsetLeft / innerWidth, fy: buddy.offsetTop / innerHeight }; store.set('jarvis-pos', pos); }
+    else togglePanel();
+  });
+  buddy.addEventListener('mouseenter', wakeUp);
+
+  // ---------- click-through: only the face and cards catch the mouse ----------
+  let over = false, mouse = { x: -1, y: -1, t: 0 };
   const setHit = v => { if (v !== over) { over = v; J.send('mouse', v); } };
-  document.addEventListener('mousemove', e => setHit(!!e.target.closest('.hit, .card')));
-  document.addEventListener('mouseleave', () => setHit(false));
+  document.addEventListener('mousemove', e => { mouse = { x: e.clientX, y: e.clientY, t: performance.now() }; setHit(!!drag || !!e.target.closest('.hit, .card')); });
+  document.addEventListener('mouseleave', () => { if (!drag) setHit(false); });
+
+  // ---------- the panel ----------
+  const history = [];
+  function addHistory(who, text) {
+    history.push({ who, text }); if (history.length > 8) history.shift();
+    $('hist').innerHTML = history.map(h => `<div class="h ${h.who === 'Jarvis' ? 'j' : ''}"><b>${esc(h.who)}</b><span>${esc(h.text)}</span></div>`).join('');
+    $('hist').scrollTop = 1e6;
+  }
+  function openPanel() { wakeUp(); panel.hidden = false; }
+  function closePanel() { panel.hidden = true; $('typebox').hidden = true; }
+  function togglePanel() { panel.hidden ? openPanel() : closePanel(); }
+  panel.addEventListener('click', e => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    wakeUp();
+    switch (b.dataset.do) {
+      case 'talk': J.send('wake', 'panel'); break;
+      case 'type': $('typebox').hidden = false; $('typed').focus(); break;
+      case 'notes': J.send('meeting-toggle'); break;
+      case 'look': J.send('text', 'Look through the camera and tell me what you see.'); break;
+      case 'sleep': goSleep(); break;
+      case 'settings': J.send('open-settings'); break;
+    }
+  });
+  $('typebox').onsubmit = e => { e.preventDefault(); const v = $('typed').value.trim(); $('typed').value = ''; if (v) J.send('text', v); };
+  $('typed').onkeydown = e => { if (e.key === 'Escape') { $('typebox').hidden = true; } };
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) closePanel(); });
 
   // ---------- cards ----------
   function card(cls, html, ttl = 12000) {
+    wakeUp();
     const el = document.createElement('div');
     el.className = 'card ' + cls;
     el.innerHTML = html;
-    feed.prepend(el);
+    panel.after(el);
     const removable = [...feed.children].filter(c => !c.classList.contains('pin'));
-    while (removable.length > 7) removable.pop().remove();
+    while (removable.length > 6) removable.pop().remove();
     if (ttl) setTimeout(() => dismiss(el), ttl);
     return el;
   }
   function dismiss(el) { if (!el || !el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 360); }
 
   let stepsCard = null;
-  J.on('heard', t => { stepsCard = null; card('heard', esc(t), 10000); });
-  J.on('reply', t => card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000));
+  J.on('heard', t => { stepsCard = null; addHistory('You', t); if (panel.hidden) card('heard', esc(t), 10000); });
+  J.on('reply', t => { addHistory('Jarvis', t); if (!panel.hidden) return; card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
   J.on('working', t => card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000));
-  J.on('error', t => card('error', esc(t), 9000));
+  J.on('error', t => { addHistory('Jarvis', t); card('error', esc(t), 9000); });
   J.on('alert', a => card('alert ' + (a.level === 'amber' ? 'amber' : ''), `<b>${esc(a.title)}</b><span>${esc(a.detail || '')}</span>`, 30000));
+  J.on('nap', () => setTimeout(goSleep, 2500));
   J.on('step', s => {
     if (!stepsCard || !stepsCard.isConnected) stepsCard = card('steps', '', 16000);
     let row = [...stepsCard.children].find(r => r.dataset.label === s.label && !/done|failed|skipped/.test(r.className));
@@ -51,58 +130,113 @@
   });
   J.on('ask-closed', id => { dismiss(asks.get(id)); asks.delete(id); });
 
-  // ---------- state + orb ----------
-  const LABEL = { idle: 'READY', listening: 'LISTENING', thinking: 'THINKING', acting: 'WORKING', speaking: 'SPEAKING', looking: 'LOOKING' };
-  const showLabel = () => { $('label').textContent = state === 'idle' ? (mode.meeting ? 'TAKING NOTES' : mode.quiet ? 'QUIET · ON CALL' : 'READY') : LABEL[state] || ''; };
-  J.on('state', s => { state = s.state; showLabel(); });
+  // ---------- state ----------
+  const LABEL = { listening: 'LISTENING', thinking: 'THINKING', acting: 'WORKING', speaking: 'SPEAKING', looking: 'LOOKING' };
+  const PSTATE = { idle: 'Ready', listening: 'Listening…', thinking: 'Thinking…', acting: 'Working…', speaking: 'Speaking', looking: 'Looking…' };
+  function showLabel() {
+    $('label').textContent = asleep ? '' : state !== 'idle' ? LABEL[state] || '' : mode.meeting ? 'TAKING NOTES' : mode.quiet ? 'QUIET · ON CALL' : '';
+    $('pstate').textContent = mode.meeting ? 'Taking notes' : mode.quiet && state === 'idle' ? `Quiet · on a ${mode.call} call` : PSTATE[state] || '';
+    $('notesLbl').textContent = mode.meeting ? 'Stop notes' : 'Notes';
+    panel.querySelector('[data-do=notes]').classList.toggle('on', mode.meeting);
+  }
+  J.on('state', s => { state = s.state; if (state !== 'idle') wakeUp(); else lastActive = Date.now(); showLabel(); });
   J.on('config', c => { cfg = { ...cfg, ...c }; if (clap) clap.sensitivity = cfg.clapSensitivity; });
-  J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); showLabel(); });
+  J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); if (m.meeting) wakeUp(); showLabel(); });
 
-  const cv = $('orb'), cx = cv.getContext('2d');
-  const COL = { idle: [89, 200, 255], listening: [255, 97, 87], thinking: [170, 140, 255], acting: [255, 184, 74], speaking: [89, 200, 255], looking: [67, 217, 150], notes: [140, 160, 190] };
-  let col = [89, 200, 255], energy = 0.2;
-  function draw(t) {
-    const T = still ? 0 : t / 1000;
-    const key = state === 'idle' && mode.meeting ? 'notes' : state;
-    const target = { idle: 0.18, notes: 0.1 + level * 3, listening: 0.55 + level * 4, thinking: 0.6, acting: 0.65, speaking: 0.75, looking: 0.9 }[key] ?? 0.2;
-    energy += (Math.min(1.2, target) - energy) * 0.08;
-    const k = COL[key] || COL.idle; col = col.map((c, i) => c + (k[i] - c) * 0.08);
-    const [r, g, b] = col.map(Math.round), x = 100, y = 96, R = 34;
-    cx.clearRect(0, 0, 200, 200);
-    const halo = cx.createRadialGradient(x, y, R * 0.4, x, y, R * 2.6);
-    halo.addColorStop(0, `rgba(${r},${g},${b},${0.22 + energy * 0.2})`); halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    cx.fillStyle = halo; cx.beginPath(); cx.arc(x, y, R * 2.6, 0, 7); cx.fill();
-    cx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 5; i++) {
-      const a = T * (0.5 + i * 0.13) + i * 1.25, d = R * (0.12 + energy * 0.25);
-      const bx = x + Math.cos(a) * d, by = y + Math.sin(a * 1.3) * d, br = R * (0.75 + 0.1 * Math.sin(T * 2 + i));
-      const gg = cx.createRadialGradient(bx, by, 0, bx, by, br);
-      gg.addColorStop(0, `rgba(${r},${g},${b},${0.35 + energy * 0.2})`); gg.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      cx.fillStyle = gg; cx.beginPath(); cx.arc(bx, by, br, 0, 7); cx.fill();
+  // ---------- the face ----------
+  // A dark glass head with two glowing eyes. They blink, glance around, follow your cursor,
+  // and change shape with what Jarvis is doing. Closed and dim when asleep.
+  const cv = $('face'), g = cv.getContext('2d');
+  const COL = { idle: [89, 200, 255], listening: [255, 120, 100], thinking: [170, 140, 255], acting: [255, 184, 74], speaking: [89, 200, 255], looking: [67, 217, 150], notes: [150, 175, 205], sleep: [110, 135, 165] };
+  let col = COL.idle.slice(), energy = 0.2, open = 1, blinkAt = performance.now() + 3000, look = { x: 0, y: 0 }, lookTarget = { x: 0, y: 0 }, glanceAt = 0, mouthOpen = 0;
+  const lerp = (a, b, k) => a + (b - a) * k;
+  function eye(x, y, w, h, r, [cr, cg, cb]) {
+    g.save();
+    g.shadowColor = `rgba(${cr},${cg},${cb},.9)`; g.shadowBlur = 16;
+    g.fillStyle = `rgb(${Math.min(255, cr + 70)},${Math.min(255, cg + 50)},${Math.min(255, cb + 30)})`;
+    g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, Math.max(h, 2), Math.min(r, h / 2)); g.fill();
+    g.restore();
+  }
+  function draw(now) {
+    const T = still ? 0 : now / 1000;
+    const key = asleep ? 'sleep' : state === 'idle' && mode.meeting ? 'notes' : state;
+    const target = { sleep: 0.05, idle: 0.2, notes: 0.15 + level * 3, listening: 0.6 + level * 4, thinking: 0.55, acting: 0.6, speaking: 0.7, looking: 0.8 }[key] ?? 0.2;
+    energy = lerp(energy, Math.min(1.2, target), 0.08);
+    col = col.map((c, i) => lerp(c, COL[key][i], 0.08));
+    const [r, gg, b] = col.map(Math.round), C = 120, R = 78;
+    g.clearRect(0, 0, 240, 240);
+
+    // glow around the head
+    const halo = g.createRadialGradient(C, C, R * 0.7, C, C, R * 1.5);
+    halo.addColorStop(0, `rgba(${r},${gg},${b},${0.25 + energy * 0.25})`); halo.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    g.fillStyle = halo; g.beginPath(); g.arc(C, C, R * 1.5, 0, 7); g.fill();
+
+    // the head: dark glass with a soft highlight
+    const head = g.createRadialGradient(C - 22, C - 30, 6, C, C, R);
+    head.addColorStop(0, '#2a3a52'); head.addColorStop(0.55, '#121b29'); head.addColorStop(1, '#070b12');
+    g.fillStyle = head; g.beginPath(); g.arc(C, C, R, 0, 7); g.fill();
+    g.strokeStyle = `rgba(${r},${gg},${b},${0.45 + energy * 0.35})`; g.lineWidth = 2.5; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.ellipse(C - 18, C - 44, 34, 14, -0.35, 0, 7); g.fill();
+
+    // where the eyes look: at your cursor if it moved lately, otherwise little glances
+    const bx = buddy.offsetLeft + SIZE / 2, by = buddy.offsetTop + SIZE / 2;
+    if (asleep) lookTarget = { x: 0, y: 4 };
+    else if (state === 'thinking') lookTarget = { x: 9 + Math.sin(T * 1.3) * 3, y: -9 };
+    else if (state === 'looking') lookTarget = { x: 0, y: 0 };
+    else if (mouse.t && now - mouse.t < 4000) {
+      const dx = mouse.x - bx, dy = mouse.y - by, d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
+      lookTarget = { x: dx / d * 12 * k, y: dy / d * 8 * k };
+    } else if (now > glanceAt) {
+      lookTarget = Math.random() < 0.45 ? { x: 0, y: 0 } : { x: (Math.random() - 0.5) * 20, y: (Math.random() - 0.5) * 10 };
+      glanceAt = now + 1600 + Math.random() * 2800;
     }
-    const core = cx.createRadialGradient(x - 7, y - 8, 0, x, y, R * 0.6);
-    core.addColorStop(0, 'rgba(255,255,255,.95)'); core.addColorStop(0.4, `rgba(${r},${g},${b},.6)`); core.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    cx.fillStyle = core; cx.beginPath(); cx.arc(x, y, R * 0.6, 0, 7); cx.fill();
-    cx.globalCompositeOperation = 'source-over';
-    cx.strokeStyle = `rgba(${r},${g},${b},.45)`; cx.lineWidth = 1.2; cx.beginPath();
-    for (let i = 0; i <= 90; i++) {
-      const a = i / 90 * Math.PI * 2, w = Math.sin(a * 6 + T * 3) * energy * 3 + Math.sin(a * 3 - T * 2) * energy * 2;
-      const px = x + Math.cos(a) * (R * 1.25 + w), py = y + Math.sin(a) * (R * 1.25 + w);
-      i ? cx.lineTo(px, py) : cx.moveTo(px, py);
+    look.x = lerp(look.x, lookTarget.x, 0.12); look.y = lerp(look.y, lookTarget.y, 0.12);
+
+    // blinking
+    if (!still && now > blinkAt) { blinkAt = now + 2400 + Math.random() * 3800; open = 0; }
+    open = lerp(open, 1, 0.22);
+    const lid = asleep ? 0 : open;
+
+    // eye shape per state
+    let w = 20, h = 34;
+    if (state === 'listening') { w = 23; h = 38 + level * 60; }
+    else if (state === 'acting') { w = 22; h = 22; }
+    else if (state === 'looking') { w = 26; h = 40; }
+    else if (key === 'notes') { h = 20; }
+    const ex = 27, ey = C - 6 + look.y;
+    if (lid < 0.08 || asleep) {
+      // closed: soft curves
+      g.strokeStyle = `rgba(${r},${gg},${b},.9)`; g.lineWidth = 4; g.lineCap = 'round';
+      for (const sx of [-1, 1]) { g.beginPath(); g.arc(C + sx * ex + look.x, ey, 11, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); }
+    } else {
+      for (const sx of [-1, 1]) eye(C + sx * ex + look.x, ey, w, h * lid, 10, [r, gg, b]);
     }
-    cx.closePath(); cx.stroke();
-    if (state === 'looking') { // a clear ring while the camera or screen is being read
-      cx.strokeStyle = 'rgba(67,217,150,.95)'; cx.lineWidth = 3; cx.beginPath(); cx.arc(x, y, R * 1.55, 0, 7); cx.stroke();
+
+    // mouth: a gentle smile at rest, moves while speaking
+    const targetMouth = state === 'speaking' ? 0.35 + Math.abs(Math.sin(T * 9) * Math.sin(T * 3.7)) * 0.9 : 0;
+    mouthOpen = lerp(mouthOpen, targetMouth, 0.3);
+    const my = C + 34 + look.y * 0.4, mx = C + look.x * 0.6;
+    g.strokeStyle = `rgba(${r},${gg},${b},${asleep ? 0.35 : 0.75})`; g.fillStyle = `rgba(${r},${gg},${b},.75)`; g.lineWidth = 3.5; g.lineCap = 'round';
+    if (mouthOpen > 0.08) { g.beginPath(); g.ellipse(mx, my, 13, 2 + mouthOpen * 8, 0, 0, 7); g.fill(); }
+    else if (state === 'thinking') { g.beginPath(); g.moveTo(mx - 8, my); g.lineTo(mx + 8, my - 2); g.stroke(); }
+    else { g.beginPath(); g.arc(mx, my - 12, 15, 0.28 * Math.PI, 0.72 * Math.PI); g.stroke(); }
+
+    // extras: busy ring, camera ring, notes dot, sleep Zz
+    if (state === 'acting' || state === 'thinking') {
+      g.strokeStyle = `rgba(${r},${gg},${b},.95)`; g.lineWidth = 3.5;
+      g.beginPath(); g.arc(C, C, R + 7, T * 3, T * 3 + 1.1); g.stroke();
+    }
+    if (state === 'looking') { g.strokeStyle = 'rgba(67,217,150,.95)'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, R + 8, 0, 7); g.stroke(); }
+    if (mode.meeting && !asleep) { g.fillStyle = `rgba(255,97,87,${0.6 + 0.4 * Math.sin(T * 3)})`; g.beginPath(); g.arc(C + 52, C - 54, 7, 0, 7); g.fill(); }
+    if (asleep) {
+      g.fillStyle = `rgba(${r},${gg},${b},.8)`; g.font = '600 20px Segoe UI, sans-serif';
+      for (let i = 0; i < 2; i++) { const p = ((T * 0.35 + i * 0.5) % 1); g.globalAlpha = Math.sin(p * Math.PI); g.fillText('z', C + 40 + p * 20, C - 40 - p * 34); }
+      g.globalAlpha = 1;
     }
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
-
-  // ---------- inputs ----------
-  $('orbwrap').onclick = () => J.send('wake', 'orb');
-  $('kbd').onclick = () => { $('typebox').hidden = false; $('typed').focus(); };
-  $('typebox').onsubmit = e => { e.preventDefault(); const v = $('typed').value.trim(); $('typed').value = ''; $('typebox').hidden = true; if (v) J.send('text', v); };
-  $('typed').onkeydown = e => { if (e.key === 'Escape') $('typebox').hidden = true; };
+  showLabel();
 
   // ---------- always-on microphone: claps + level meter ----------
   let clap = null;
