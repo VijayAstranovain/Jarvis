@@ -36,6 +36,7 @@ Rules:
 - Use actions to actually do what was asked. Prefer the fewest actions that get it done.
 - Never send, post, pay, buy, delete, or shut down by yourself. Draft it and let the user press send, or mark the action "risky": true so the user is asked first.
 - Use "look" only when the user asks you to look, see, read or check something with the camera or on the screen.
+- Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
 - For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). To send or reply, write the complete message in "body"; the user approves it first.
 - If the user tells you a lasting fact about themselves, put it in "remember" (short). Otherwise "".

@@ -11,7 +11,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,9 +57,15 @@ jobs:
         shell: pwsh
         run: |
           $log = 'test-smoke.log'
-          $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru -Wait
+          $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru
+          # Wait for the app itself only (helper PowerShell windows it started may linger), at most 4 minutes.
+          Wait-Process -Id $p.Id -Timeout 240 -ErrorAction SilentlyContinue
+          if (-not $p.HasExited) { Write-Output 'FAIL the app did not finish its checks in 4 minutes'; Stop-Process -Id $p.Id -Force }
           Get-Content $log
-          if ($p.ExitCode -ne 0) { Get-Content 'test-smoke.err' | Select-Object -Last 40; exit 1 }
+          Get-Content 'test-smoke.err' -ErrorAction SilentlyContinue | Select-String -Pattern 'Error|FAIL' | Select-Object -Last 20
+          Get-Process electron, powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not (Select-String -Path $log -Pattern 'ALL SMOKE CHECKS PASSED' -Quiet)) { exit 1 }
+          exit 0
       - name: Live checks with the free models (Groq, OpenRouter)
         if: always()
         env:
