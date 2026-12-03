@@ -20,7 +20,9 @@ for /f "delims=" %%v in ('node -v') do echo        Found Node %%v
 for /f "usebackq delims=" %%v in (`node -p "require('./package.json').version"`) do echo        Installing Jarvis %%v
 echo.
 echo  [2/4] Installing Jarvis's parts (a minute the first time)...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\close-old.ps1" "%~dp0." >nul 2>nul
+rem Close the Jarvis running from this folder (its id is in .jarvis.pid), with all its helper processes.
+if exist "%~dp0.jarvis.pid" for /f "usebackq delims=" %%p in ("%~dp0.jarvis.pid") do taskkill /F /T /FI "PID eq %%p" /FI "IMAGENAME eq electron.exe" >nul 2>&1
+if exist "%~dp0.jarvis.pid" del "%~dp0.jarvis.pid" >nul 2>&1
 call npm install --no-audit --no-fund --loglevel=error --progress=true
 if errorlevel 1 ( echo        Install failed. Send a screenshot of this window to Claude. & pause & exit /b 1 )
 echo        Done.

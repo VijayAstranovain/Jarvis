@@ -47,7 +47,6 @@ jobs:
           (Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -PassThru).WaitForExit(300000) | Out-Null
           Start-Sleep 12
           $second = Get-Process electron -ErrorAction SilentlyContinue
-          Get-Content (Join-Path $env:TEMP 'jarvis-start.log') -ErrorAction SilentlyContinue
           if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
           $old = $first | Where-Object { $second.Id -contains $_.Id }
           if ($old.Count -gt 0) { Write-Output "FAIL start.bat left the old Jarvis running ($($old.Count) processes)"; exit 1 }

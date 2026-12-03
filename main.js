@@ -627,7 +627,10 @@ function setupAccountsIpc() {
 }
 
 // ---------------------------------------------------------------- lifecycle
+// Running from the source folder: note this process's id, so start.bat can close exactly this Jarvis next time.
+const pidFile = path.join(__dirname, '.jarvis.pid');
 app.whenReady().then(() => {
+  if (!app.isPackaged && !process.env.JARVIS_SMOKE) { try { fs.writeFileSync(pidFile, String(process.pid)); } catch (e) { log('pid file: ' + e.message); } }
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'display-capture'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'display-capture');
   // Lets meeting mode hear the other people on a call: Windows "loopback" audio of whatever plays through the speakers.
@@ -656,5 +659,6 @@ app.on('second-instance', (_e, argv) => {
   if (argv.includes('--replace')) { log('replaced by a newer start'); app.relaunch({ args: [__dirname] }); app.exit(0); return; }
   argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
 });
-app.on('will-quit', () => { live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
+app.on('will-quit', () => {
+  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

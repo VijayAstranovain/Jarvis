@@ -5,3 +5,4 @@ config.json
 memory.json
 accounts.json
 test/out/
+.jarvis.pid
