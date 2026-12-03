@@ -43,6 +43,26 @@ Everything happens on this PC. Video is never sent anywhere or saved. A **green 
 
 Say **"stop"** to cut it off mid-sentence.
 
+## Fast brain
+
+Jarvis keeps one Claude Code session running in the background (on your own Claude sign-in), so there's no start-up wait for each command. It starts **speaking as soon as its answer is written**, while it finishes planning the actions. In tests, short commands start speaking in about 1 to 3 seconds.
+
+- `"fastBrain": true` (default) and `"liveModel": "haiku"`, the quickest. Use `"sonnet"` for smarter but slower replies.
+- If the fast session ever fails, Jarvis quietly falls back to the standard brain.
+
+## A natural voice (English, Telugu, Hindi)
+
+Out of the box Jarvis uses the Windows voice. Add one key to config.json for a natural one. **His mouth then moves to the real voice.**
+
+| `"voiceProvider"` | Sounds like | Key |
+| --- | --- | --- |
+| `"sarvam"` | Indian voices: English, **Telugu, Hindi** and mixed. Picks the language from what he says | `"sarvamApiKey"` from dashboard.sarvam.ai. Voice: `"sarvamSpeaker"` (default `shubh`) |
+| `"elevenlabs"` | Very natural English. Default voice "George", a calm British butler | `"elevenlabsApiKey"`; pick another with `"elevenlabsVoiceId"` |
+| `"openai"` | Natural English (`"openaiVoice"`, default `onyx`) | `"openaiApiKey"`, the same key used for hearing |
+| `"auto"` (default) | Uses the first of Sarvam or ElevenLabs you've added a key for, otherwise Windows | |
+
+These voice services charge per use. If a voice call fails, Jarvis falls back to the Windows voice for that sentence.
+
 ## Meeting mode: silent notes on any call
 
 Say **"Jarvis, take notes"**. When Jarvis notices a WhatsApp, Teams, Zoom, Meet or Phone Link call, it also offers to start notes itself.

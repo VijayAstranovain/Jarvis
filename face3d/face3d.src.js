@@ -68,7 +68,7 @@ export function create(canvas, { onReady, onError } = {}) {
   const pivot = new THREE.Group(); scene.add(pivot);
 
   let head = null, dict = null, infl = null, eyes = [];
-  let mood = 'ready', pokeUntil = 0, gazeTarget = null, rimColor = new THREE.Color(0x59c8ff), running = true;
+  let mood = 'ready', pokeUntil = 0, gazeTarget = null, talkLevel = 0, talkAt = 0, rimColor = new THREE.Color(0x59c8ff), running = true;
   const current = {}, gaze = { x: 0, y: 0 };
   let glance = { x: 0, y: 0 }, glanceAt = 0, blinkAt = performance.now() + 1500, blink = 0, frameNo = 0;
 
@@ -124,7 +124,12 @@ export function create(canvas, { onReady, onError } = {}) {
     const target = { ...SHAPES[m] };
     if (gaze.y > 0) { target.eyeLookDown_L = gaze.y * .5; target.eyeLookDown_R = gaze.y * .5; } else { target.eyeLookUp_L = -gaze.y * .6; target.eyeLookUp_R = -gaze.y * .6; }
     if (m !== 'sleeping') { target.eyeBlink_L = Math.max(target.eyeBlink_L || 0, lid); target.eyeBlink_R = Math.max(target.eyeBlink_R || 0, lid); }
-    if (m === 'speaking') {
+    if (m === 'speaking' && now - talkAt < 250) {
+      // real lip-sync: the jaw follows the loudness of the voice that's playing
+      const o = Math.min(1, talkLevel * 7);
+      target.jawOpen = .03 + o * .5; target.mouthLowerDown_L = target.mouthLowerDown_R = o * .35;
+      target.mouthFunnel = Math.max(0, Math.sin(t * 2.3)) * .2 * o;
+    } else if (m === 'speaking') {
       const o = Math.abs(Math.sin(t * 10.5) * Math.sin(t * 3.7));
       target.jawOpen = .05 + o * .42; target.mouthFunnel = Math.max(0, Math.sin(t * 2.3)) * .3; target.mouthLowerDown_L = target.mouthLowerDown_R = o * .3;
     }
@@ -141,6 +146,7 @@ export function create(canvas, { onReady, onError } = {}) {
   return {
     setMood(m) { if (SHAPES[m]) mood = m; },
     poke() { pokeUntil = performance.now() + 800; },
+    talk(level) { talkLevel = talkLevel * .4 + level * .6; talkAt = performance.now(); },
     lookAt(x, y) { gazeTarget = x == null ? null : { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) }; },
     setRim(hex) { rimColor = new THREE.Color(hex); },
     dispose() { running = false; ro.disconnect(); renderer.dispose(); }

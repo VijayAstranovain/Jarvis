@@ -10,10 +10,13 @@ const brain = require('./src/brain');
 const actions = require('./src/actions');
 const { createSpeech } = require('./src/speech');
 const { createMeeting, isStopNotes } = require('./src/meeting');
+const { createLiveBrain } = require('./src/live');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 // Turns on Chromium's built-in face detector (Windows face analysis) for "Watch for me".
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
+// Lets the overlay play Jarvis's voice without a click first.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.setAppUserModelId('com.astranova.jarvis');
 
 const REPO = { owner: 'VijayAstranovain', repo: 'jarvis' };
@@ -30,7 +33,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const log = msg => { try { fs.appendFileSync(path.join(store.dir, 'jarvis.log'), `${new Date().toISOString()} ${msg}\n`); } catch {} };
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 const quiet = () => Boolean(meeting) || (cfg.quietOnCalls && onCall.length > 0);
-const speech = createSpeech(scriptsDir, () => cfg, quiet, log);
+// Natural voices play in the overlay so the face can move its mouth to the real audio.
+const player = {
+  play(audio) {
+    const id = nextId++;
+    send('play', { id, mime: audio.mime, bytes: new Uint8Array(audio.bytes) });
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { pending.delete(id); resolve(); }, 120000);
+      pending.set(id, () => { clearTimeout(timer); resolve(); });
+    });
+  },
+  stop() { send('stop-audio'); }
+};
+const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player);
+const live = createLiveBrain({ command: brain.claudeCommand, getConfig: () => cfg, log });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
 // ---------------------------------------------------------------- window
@@ -68,7 +84,7 @@ function trayMenu() {
     { type: 'separator' },
     { label: 'Meeting notes folder', click: () => shell.openPath(docs('meetings')) },
     { label: 'Settings (config.json)', click: () => shell.openPath(store.configPath) },
-    { label: 'Reload settings', click: () => { cfg = store.load(); registerHotkey(); restartRadar(); setupUpdates(); pushConfig(); pushMode(); } },
+    { label: 'Reload settings', click: () => { cfg = store.load(); live.stop(); registerHotkey(); restartRadar(); setupUpdates(); pushConfig(); pushMode(); } },
     { label: 'What Jarvis remembers', click: () => { store.saveMemory(memory); shell.openPath(store.memoryPath); } },
     { label: 'Connect brain (Claude Code)', click: connectBrain },
     { label: 'Check for updates', click: () => checkUpdates(true), enabled: app.isPackaged },
@@ -129,13 +145,16 @@ async function handle(text, { force = false } = {}) {
   setState('thinking');
   let notForMe = false;
   try {
-    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '' });
-    if (!plan.addressed && !force) { notForMe = true; return; }
+    // The fast brain hands over what to say as soon as it's written, so Jarvis starts talking while it finishes the plan.
+    let early = null;
+    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '' },
+      { live, log, onSay: s => { if (!early) early = { text: s, done: say(s) }; } });
+    if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
     memory.history.push({ role: 'user', text }, { role: 'jarvis', text: plan.say });
     if (plan.remember) memory.facts.push(plan.remember);
     store.saveMemory(memory);
 
-    const speaking = say(plan.say);
+    const speaking = early ? early.done : say(plan.say);
     const list = actions.normalize(plan.actions);
     const results = [];
     if (list.length) setState('acting');
@@ -361,6 +380,7 @@ ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
 ipcMain.on('open-settings', () => shell.openPath(store.configPath));
 ipcMain.on('notice', (_e, msg) => log('overlay: ' + msg));
+ipcMain.on('played', (_e, id) => { const r = pending.get(id); if (r) { pending.delete(id); r(); } });
 // You sat back down after a while away: a short greeting, unless you're on a call or it's quiet time.
 let lastGreet = 0;
 ipcMain.on('presence', (_e, p) => {
@@ -391,8 +411,9 @@ app.whenReady().then(() => {
   restartRadar();
   setupUpdates();
   setInterval(pollCalls, 10000);
+  if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
 });
 app.on('second-instance', () => wake('relaunch'));
 screen.on('display-metrics-changed', () => { if (!win) return; const { workArea } = screen.getPrimaryDisplay(); win.setBounds(workArea); });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
+app.on('will-quit', () => { live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

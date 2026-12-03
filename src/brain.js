@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { catalogForPrompt } = require('./actions');
+const { parseReply } = require('./live');
 
 function buildPrompt(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
@@ -113,7 +114,31 @@ async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
   return askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs });
 }
 
-async function think(text, cfg, memory, ctx) {
+// What the fast brain gets with each command (its instructions are set once, when it starts).
+function liveMessage(text, cfg, memory, ctx = {}) {
+  const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
+  const facts = memory.facts.length ? memory.facts.map(f => '- ' + f).join('\n') : '- (nothing yet)';
+  const situation = [
+    ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
+    ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : ''
+  ].filter(Boolean).join('\n');
+  return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${cfg.name} said: "${text.replace(/"/g, "'")}"`;
+}
+
+async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
+  if (live && cfg.brain === 'claude-code' && cfg.fastBrain !== false) {
+    try {
+      const history = memory.history.slice(-8).map(h => `${h.role === 'user' ? cfg.name : 'Jarvis'}: ${h.text}`).join('\n');
+      const raw = await live.ask(liveMessage(text, cfg, memory, ctx), { onSay, history });
+      const r = parseReply(raw);
+      if (r.say !== null || r.json) return {
+        say: r.say || 'Done.', addressed: r.toMe !== false,
+        actions: Array.isArray(r.json?.actions) ? r.json.actions.slice(0, 8) : [],
+        remember: typeof r.json?.remember === 'string' ? r.json.remember.trim() : ''
+      };
+      if (raw.trim()) return { say: raw.trim().slice(0, 300), addressed: true, actions: [], remember: '' };
+    } catch (e) { log('fast brain unavailable, using the standard one: ' + e.message); }
+  }
   const raw = await complete(buildPrompt(text, cfg, memory, ctx), cfg);
   const plan = extractJSON(raw);
   if (!plan) return { say: String(raw || '').trim().slice(0, 300) || "Sorry, I didn't catch that.", addressed: true, actions: [], remember: '' };
@@ -187,4 +212,4 @@ async function deepTask(task, cfg, workDir) {
   return String(raw).trim().slice(0, 600);
 }
 
-module.exports = { think, see, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { liveMessage, think, see, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

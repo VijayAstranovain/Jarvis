@@ -1,6 +1,7 @@
 // Voice in and out: wake word, listening, transcription, speaking, and call detection.
 const { spawn, execFile } = require('child_process');
 const path = require('path');
+const { synthesize } = require('./voice');
 
 function psFile(scriptsDir, name, env) {
   return spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, name)],
@@ -34,21 +35,36 @@ function callAppsFrom(lines) {
   return [...apps];
 }
 
-function createSpeech(scriptsDir, getConfig, isQuiet, log) {
-  let speaker = null, wake = null, live = null;
+function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
+  let speaker = null, wake = null, live = null, speakId = 0;
 
-  function speak(text) {
-    stopSpeaking();
+  function windowsVoice(text) {
     return new Promise(resolve => {
       const cfg = getConfig();
-      if (!cfg.speakReplies || !text || isQuiet()) return resolve();
       speaker = psFile(scriptsDir, 'speak.ps1', cfg.voice ? { JARVIS_VOICE: cfg.voice } : {});
       speaker.on('close', () => { speaker = null; resolve(); });
       speaker.on('error', () => resolve());
       speaker.stdin.end(text, 'utf8');
     });
   }
-  function stopSpeaking() { if (speaker) { speaker.kill(); speaker = null; } }
+
+  // Natural voice when one is set up (played in the overlay, which moves the mouth to it); Windows voice otherwise.
+  async function speak(text) {
+    stopSpeaking();
+    const cfg = getConfig();
+    if (!cfg.speakReplies || !text || isQuiet()) return;
+    const id = ++speakId;
+    if (player) {
+      try {
+        const audio = await synthesize(text, cfg);
+        if (id !== speakId) return;                       // something newer started meanwhile
+        if (audio) { await player.play(audio); return; }
+      } catch (e) { log('natural voice failed, using the Windows voice: ' + e.message); }
+      if (id !== speakId) return;
+    }
+    await windowsVoice(text);
+  }
+  function stopSpeaking() { speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
 
   function startWake(onWake) {
     stopWake();

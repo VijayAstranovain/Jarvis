@@ -123,4 +123,24 @@ test('movement on the left of the camera means you are on its right', () => {
 });
 test('a still picture means no movement', () => { const a = new Uint8Array(60).fill(90); assert.equal(motionCentroid(a, a.slice(), 10, 6).amount, 0); });
 
+// ---- fast brain + natural voice
+const { parseReply } = require('../src/live');
+const { pickProvider, languageOf } = require('../src/voice');
+test('reads a streamed reply in parts', () => {
+  assert.deepEqual(parseReply('TO_ME: yes\nSAY: Opening Chrome, sir.\n').say, 'Opening Chrome, sir.');
+  const r = parseReply('TO_ME: yes\nSAY: Opening Chrome, sir.\nJSON: {"actions":[{"type":"open_app","name":"chrome"}],"remember":""}');
+  assert.ok(r.done && r.toMe && r.json.actions[0].name === 'chrome');
+  assert.equal(parseReply('TO_ME: no\nSAY: \nJSON: {"actions":[]}').toMe, false);
+});
+test('voice picks the provider you have a key for', () => {
+  assert.equal(pickProvider({}), null);
+  assert.equal(pickProvider({ sarvamApiKey: 'k' }), 'sarvam');
+  assert.equal(pickProvider({ voiceProvider: 'windows', sarvamApiKey: 'k' }), null);
+  assert.equal(pickProvider({ voiceProvider: 'openai', openaiApiKey: 'k' }), 'openai');
+  assert.equal(pickProvider({ voiceProvider: 'elevenlabs' }), null);
+});
+test('voice language follows the script you speak in', () => {
+  assert.equal(languageOf('సరే సార్'), 'te-IN'); assert.equal(languageOf('ठीक है सर'), 'hi-IN'); assert.equal(languageOf('Okay sir'), 'en-IN');
+});
+
 console.log(`\n${passed} checks passed`);

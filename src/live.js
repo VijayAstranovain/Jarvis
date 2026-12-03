@@ -1,0 +1,100 @@
+// The fast brain: one Claude Code session that stays running between commands, so there is no
+// start-up wait, and that streams its answer so Jarvis can start speaking before it has finished thinking.
+// Uses your own Claude Code sign-in (Claude Code's documented "stream-json" headless mode).
+const { spawn } = require('child_process');
+const { catalogForPrompt } = require('./actions');
+
+const FORMAT = `Answer in exactly this shape, three lines, nothing before or after:
+TO_ME: yes or no  (no = these words were probably said to other people, not to you)
+SAY: what you say out loud: one or two short spoken sentences, no markdown, in the language the user spoke
+JSON: {"actions":[{"type":"...","risky":false, ...fields}],"remember":""}`;
+
+function systemPrompt(cfg) {
+  return `You are Jarvis, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
+You are calm, quick and a little witty, like a trusted butler.
+
+You can act on the computer with these actions:
+${catalogForPrompt()}
+
+Rules:
+- Use actions to actually do what was asked, with as few as needed.
+- Never send, post, pay, buy, delete, or shut down by yourself. Draft it for the user to send, or set "risky": true so they are asked first.
+- Use "look" only when asked to look, see, read or check something with the camera or on the screen.
+- Use "deep_task" for real multi-step work (research, writing files, coding).
+- "remember": a short lasting fact the user just told you about themselves, otherwise "".
+- If you are unsure what they want, ask one short question in SAY and return no actions.
+
+${FORMAT}`;
+}
+
+// Pull TO_ME / SAY / JSON out of streamed text as soon as each line is complete.
+function parseReply(text) {
+  const out = { toMe: null, say: null, json: null, done: false };
+  const to = text.match(/TO_ME:\s*(yes|no)/i);
+  if (to) out.toMe = to[1].toLowerCase() === 'yes';
+  const say = text.match(/SAY:\s*([\s\S]*?)\n\s*JSON:/i) || text.match(/SAY:\s*(.+)\n/);
+  if (say) out.say = say[1].trim();
+  const j = text.indexOf('JSON:');
+  if (j >= 0) {
+    const raw = text.slice(j + 5).trim(), end = raw.lastIndexOf('}');
+    if (end > 0) { try { out.json = JSON.parse(raw.slice(raw.indexOf('{'), end + 1)); out.done = true; } catch { /* still streaming */ } }
+  }
+  return out;
+}
+
+function createLiveBrain({ command, getConfig, log }) {
+  let proc = null, buf = '', pending = null, turns = 0, needsHistory = true, killTimer = null;
+
+  function start() {
+    const cfg = getConfig();
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+      '--tools', '""', '--no-session-persistence', '--model', cfg.liveModel || 'haiku',
+      '--system-prompt', JSON.stringify(systemPrompt(cfg))];
+    proc = spawn(command(), args, { shell: process.platform === 'win32', windowsHide: true });
+    buf = ''; turns = 0; needsHistory = true;
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', d => log('live brain: ' + String(d).trim().slice(0, 300)));
+    proc.on('error', e => { log('live brain failed: ' + e.message); fail(e); proc = null; });
+    proc.on('close', code => { log('live brain closed ' + code); fail(new Error('the brain stopped')); proc = null; });
+    log('live brain started (' + (cfg.liveModel || 'haiku') + ')');
+  }
+  function fail(e) { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); p.reject(e); } }
+
+  function onData(d) {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line || !pending) continue;
+      let m; try { m = JSON.parse(line); } catch { continue; }
+      if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta') {
+        pending.text += m.event.delta.text;
+        const r = parseReply(pending.text);
+        if (!pending.saidEarly && r.toMe !== null && r.say && /JSON:/i.test(pending.text)) { pending.saidEarly = true; pending.onSay && r.toMe && pending.onSay(r.say); }
+      } else if (m.type === 'result') {
+        const p = pending; pending = null; clearTimeout(killTimer);
+        const text = p.text || (typeof m.result === 'string' ? m.result : '');
+        if (m.subtype !== 'success' && !text) { p.reject(new Error(m.subtype || 'brain error')); continue; }
+        p.resolve(text);
+      }
+    }
+  }
+
+  function ask(message, { onSay, history = '' } = {}) {
+    return new Promise((resolve, reject) => {
+      if (pending) return reject(new Error('busy'));
+      if (!proc || turns >= 40) { if (proc) { proc.kill(); proc = null; } start(); }
+      const content = (needsHistory && history ? `Earlier conversation:\n${history}\n\n` : '') + message;
+      needsHistory = false; turns++;
+      pending = { text: '', resolve, reject, onSay, saidEarly: false };
+      killTimer = setTimeout(() => { log('live brain timed out; restarting'); if (proc) proc.kill(); }, 60000);
+      proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
+    });
+  }
+
+  function warm() { if (!proc) start(); }
+  function stop() { if (proc) { proc.kill(); proc = null; } }
+  return { ask, warm, stop, restart() { stop(); start(); } };
+}
+
+module.exports = { createLiveBrain, parseReply, systemPrompt };

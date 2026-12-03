@@ -142,6 +142,32 @@
   J.on('state', s => { state = s.state; if (state !== 'idle') wakeUp(); else lastActive = Date.now(); showLabel(); });
   J.on('config', c => { cfg = { ...cfg, ...c }; if (clap) clap.sensitivity = cfg.clapSensitivity; cfg.presence ? watcher.start() : watcher.stop(); });
 
+  // ---------- Jarvis's natural voice: play it, and move the 3D mouth with its loudness ----------
+  let audioCtx = null, voiceSrc = null, voiceId = null;
+  function endVoice() { if (voiceId != null) { J.send('played', voiceId); voiceId = null; } voiceSrc = null; }
+  J.on('play', async ({ id, bytes }) => {
+    if (voiceSrc) { try { voiceSrc.stop(); } catch {} endVoice(); }
+    voiceId = id;
+    try {
+      audioCtx = audioCtx || new AudioContext();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const buffer = await audioCtx.decodeAudioData(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+      if (voiceId !== id) return;
+      const src = audioCtx.createBufferSource(), an = audioCtx.createAnalyser();
+      an.fftSize = 512; src.buffer = buffer; src.connect(an); an.connect(audioCtx.destination);
+      const samples = new Float32Array(an.fftSize);
+      const meter = setInterval(() => {
+        an.getFloatTimeDomainData(samples);
+        let sum = 0; for (const v of samples) sum += v * v;
+        if (face3d) face3d.talk(Math.sqrt(sum / samples.length));
+      }, 30);
+      src.onended = () => { clearInterval(meter); if (voiceId === id) endVoice(); };
+      voiceSrc = src; src.start();
+    } catch (e) { J.send('notice', 'voice playback failed: ' + e.message); endVoice(); }
+  });
+  J.on('stop-audio', () => { if (voiceSrc) { try { voiceSrc.stop(); } catch {} } endVoice(); });
+
   // ---------- "Watch for me": look at you, wake when you sit down, doze when you leave (camera, on this PC only) ----------
   let seen = { t: 0, x: 0, y: 0 }, present = false, awaySince = Date.now();
   const watcher = window.JarvisPresence.create({
