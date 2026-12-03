@@ -3,32 +3,63 @@ rem Runs Jarvis from source, for before the installer exists. Normal use: instal
 title Jarvis setup
 cd /d "%~dp0"
 echo.
-echo  === Jarvis setup ===
+echo  ===================================
+echo            J A R V I S   setup
+echo  ===================================
 echo.
+echo  [1/4] Checking Node.js...
 where node >nul 2>nul
 if errorlevel 1 (
-  echo  Node.js is not installed. Opening the download page...
-  echo  Install the LTS version, then run setup.bat again.
+  echo        Node.js is not installed. Opening the download page...
+  echo        Install the LTS version, then run setup.bat again.
   start https://nodejs.org/en/download
   pause
   exit /b 1
 )
-echo  Installing Jarvis...
-call npm install --no-audit --no-fund
-if errorlevel 1 ( echo  Install failed. & pause & exit /b 1 )
-rem Newer npm skips install scripts, which is where Electron downloads itself. Do that step directly.
-if not exist "node_modules\electron\dist\electron.exe" (
-  echo  Downloading the Electron runtime, about 100 MB...
-  call node node_modules\electron\install.js
+for /f "delims=" %%v in ('node -v') do echo        Found Node %%v
+echo.
+echo  [2/4] Installing Jarvis's parts (a minute the first time)...
+call npm install --no-audit --no-fund --loglevel=error --progress=true
+if errorlevel 1 ( echo        Install failed. Send a screenshot of this window to Claude. & pause & exit /b 1 )
+echo        Done.
+echo.
+echo  [3/4] Getting the Electron runtime (about 100 MB)...
+if exist "node_modules\electron\dist\electron.exe" (
+  echo        Already here.
+  goto shortcuts
 )
-if not exist "node_modules\electron\dist\electron.exe" ( echo  Could not download Electron. Check the internet connection and run setup.bat again. & pause & exit /b 1 )
-echo  Adding Jarvis to the Start menu, the desktop and Windows startup...
+for /f "delims=" %%v in ('node -p "require('./node_modules/electron/package.json').version"') do set EV=%%v
+set ARCH=x64
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set ARCH=arm64
+set ZIP=%TEMP%\electron-v%EV%-win32-%ARCH%.zip
+where curl >nul 2>nul
+if errorlevel 1 goto viaelectron
+echo        Downloading Electron %EV%, progress below:
+curl.exe -L -# --fail -o "%ZIP%" "https://github.com/electron/electron/releases/download/v%EV%/electron-v%EV%-win32-%ARCH%.zip"
+if errorlevel 1 goto viaelectron
+echo        Unpacking...
+if not exist "node_modules\electron\dist" mkdir "node_modules\electron\dist"
+tar -xf "%ZIP%" -C "node_modules\electron\dist"
+if errorlevel 1 goto viaelectron
+<nul set /p ="electron.exe" > "node_modules\electron\path.txt"
+del "%ZIP%" >nul 2>nul
+goto checked
+:viaelectron
+echo        Using Electron's own downloader (no progress bar, please wait)...
+call node node_modules\electron\install.js
+:checked
+if not exist "node_modules\electron\dist\electron.exe" ( echo        Could not download Electron. Check the internet connection and run setup.bat again. & pause & exit /b 1 )
+echo        Done.
+:shortcuts
+echo.
+echo  [4/4] Adding Jarvis to the Start menu, the desktop and Windows startup...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$s=New-Object -ComObject WScript.Shell; $exe=Join-Path '%~dp0' 'node_modules\electron\dist\electron.exe';" ^
   "foreach($d in @([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Startup'))){" ^
   "$l=$s.CreateShortcut((Join-Path $d 'Jarvis.lnk')); $l.TargetPath=$exe; $l.Arguments='\"%~dp0.\"'; $l.WorkingDirectory='%~dp0'; $l.Save()}"
+echo        Done.
 echo.
-echo  Done. Starting Jarvis. You can close this window; Jarvis keeps running.
-echo  If it says its brain is not connected, right-click the Jarvis tray icon and choose "Connect brain".
+echo  All set. Starting Jarvis now. You can close this window; Jarvis keeps running.
+echo  If he says his brain is not connected, right-click the Jarvis tray icon and choose "Connect brain".
 start "" "node_modules\electron\dist\electron.exe" "%~dp0."
-timeout /t 5 >nul
+timeout /t 8 >nul
