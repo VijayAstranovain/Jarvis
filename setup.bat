@@ -17,7 +17,7 @@ if errorlevel 1 (
   exit /b 1
 )
 for /f "delims=" %%v in ('node -v') do echo        Found Node %%v
-for /f "delims=" %%v in ('node -p "require(''./package.json'').version"') do echo        Installing Jarvis %%v
+for /f "usebackq delims=" %%v in (`node -p "require('./package.json').version"`) do echo        Installing Jarvis %%v
 echo.
 echo  [2/4] Installing Jarvis's parts (a minute the first time)...
 powershell -NoProfile -Command "Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\node_modules\electron\dist\electron.exe' } | Stop-Process -Force" >nul 2>nul
