@@ -20,21 +20,26 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // A screenshot never blocks the checks (a machine with no visible desktop may not paint).
 const shot = async (w, name) => { try { const img = await Promise.race([w.webContents.capturePage(), wait(5000).then(() => null)]); if (img) fs.writeFileSync(path.join(out, name + '.png'), img.toPNG()); else say('NOTE no screenshot for ' + name); } catch (e) { say('NOTE screenshot failed: ' + e.message); } };
 
-setTimeout(() => { say('FAIL the checks took over 3 minutes'); app.exit(1); }, 180000);
+setTimeout(() => { say('FAIL the checks took over 6 minutes'); app.exit(1); }, 360000);
 app.whenReady().then(async () => {
   say('NOTE app ready');
   try {
-    await wait(6000);
-    const wins = BrowserWindow.getAllWindows();
-    const overlay = wins.find(w => w.webContents.getURL().endsWith('index.html'));
-    const settings = wins.find(w => w.webContents.getURL().includes('accounts.html'));
+    // A slow machine (GitHub's, drawing the 3D face without a graphics card) needs longer: wait up to a minute.
+    let overlay, settings, wins = [];
+    for (let t = 0; t < 60 && !(overlay && settings && !settings.webContents.isLoading()); t++) {
+      await wait(1000);
+      wins = BrowserWindow.getAllWindows();
+      overlay = wins.find(w => w.webContents.getURL().endsWith('index.html'));
+      settings = wins.find(w => w.webContents.getURL().includes('accounts.html'));
+    }
+    if (settings) for (let t = 0; t < 30; t++) { if (await settings.webContents.executeJavaScript(`!!document.querySelector('#nav [data-v]')`).catch(() => false)) break; await wait(1000); }
     ok(Boolean(overlay), 'overlay window opens');
     ok(Boolean(settings), 'settings window opens');
     const errors = [];
     for (const w of wins) w.webContents.on('console-message', (_e, level, msg) => { if (level >= 3) errors.push(msg); });
 
     // Overlay: face, a long reply, the panel stays on screen.
-    const ojs = s => Promise.race([overlay.webContents.executeJavaScript(s), wait(15000).then(() => { throw new Error('the overlay stopped answering'); })]);
+    const ojs = s => Promise.race([overlay.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the overlay stopped answering'); })]);
     ok(await ojs(`!!document.getElementById('buddy')`), 'face is on screen');
     overlay.webContents.send('heard', 'check my pc specs');
     overlay.webContents.send('reply', 'Shall I run: Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores; [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1)');
@@ -47,7 +52,7 @@ app.whenReady().then(async () => {
     say(`NOTE settings window: loading=${settings.webContents.isLoading()} visible=${settings.isVisible()} crashed=${settings.webContents.isCrashed()} url=${settings.webContents.getURL().split('/').pop()}`);
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
-    const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(15000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
+    const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
     for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
