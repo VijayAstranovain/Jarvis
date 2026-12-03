@@ -29,7 +29,9 @@ function create(dir) {
     fs.writeFileSync(memoryPath, JSON.stringify(trimmed, null, 2));
   }
 
-  return { dir, configPath, memoryPath, load, loadMemory, saveMemory };
+  function save(cfg) { fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2)); }
+
+  return { dir, configPath, memoryPath, load, save, loadMemory, saveMemory };
 }
 
 module.exports = { create };

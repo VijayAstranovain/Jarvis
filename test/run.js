@@ -113,4 +113,14 @@ test('prompt carries call and meeting context', () => {
   assert.ok(p.includes('WhatsApp call') && p.includes('price is 40 lakh') && p.includes('"addressed"'));
 });
 
+// ---- watch for me
+const { motionCentroid } = require('../renderer/presence');
+test('movement on the left of the camera means you are on its right', () => {
+  const w = 10, h = 6, a = new Uint8Array(w * h), b = new Uint8Array(w * h);
+  for (let y = 2; y < 4; y++) for (let x = 0; x < 2; x++) b[y * w + x] = 200;
+  const m = motionCentroid(a, b, w, h);
+  assert.ok(m.amount > 0 && m.x > .7 && Math.abs(m.y) < .3, JSON.stringify(m));
+});
+test('a still picture means no movement', () => { const a = new Uint8Array(60).fill(90); assert.equal(motionCentroid(a, a.slice(), 10, 6).amount, 0); });
+
 console.log(`\n${passed} checks passed`);

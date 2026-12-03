@@ -12,6 +12,8 @@ const { createSpeech } = require('./src/speech');
 const { createMeeting, isStopNotes } = require('./src/meeting');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+// Turns on Chromium's built-in face detector (Windows face analysis) for "Watch for me".
+app.commandLine.appendSwitch('enable-experimental-web-platform-features');
 app.setAppUserModelId('com.astranova.jarvis');
 
 const REPO = { owner: 'VijayAstranovain', repo: 'jarvis' };
@@ -52,7 +54,7 @@ function createWindow() {
     setTimeout(() => { say(`Online, ${cfg.name}.`); checkBrain(); }, 600);
   });
 }
-const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name });
+const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, presence: Boolean(cfg.presence && cfg.camera !== false) });
 const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '' }); if (tray) tray.setContextMenu(trayMenu()); };
 
 function trayMenu() {
@@ -61,6 +63,7 @@ function trayMenu() {
     { label: `Talk to Jarvis (${cfg.hotkey})`, click: () => wake('menu') },
     meeting ? { label: 'Stop notes and write them up', click: () => stopMeeting().then(say) }
             : { label: 'Take meeting notes', click: () => startMeeting('Meeting') },
+    { label: 'Watch for me (camera stays on, nothing leaves this PC)', type: 'checkbox', checked: Boolean(cfg.presence), click: i => { cfg.presence = i.checked; store.save(cfg); pushConfig(); } },
     { label: wakeMuted ? 'Turn wake word on' : 'Mute wake word', click: () => { wakeMuted = !wakeMuted; wakeMuted ? speech.stopWake() : startWakeWord(); pushMode(); } },
     { type: 'separator' },
     { label: 'Meeting notes folder', click: () => shell.openPath(docs('meetings')) },
@@ -358,6 +361,16 @@ ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
 ipcMain.on('open-settings', () => shell.openPath(store.configPath));
 ipcMain.on('notice', (_e, msg) => log('overlay: ' + msg));
+// You sat back down after a while away: a short greeting, unless you're on a call or it's quiet time.
+let lastGreet = 0;
+ipcMain.on('presence', (_e, p) => {
+  if (!p || !p.present) { log('presence: away'); return; }
+  log(`presence: back after ${Math.round((p.awayMs || 0) / 60000)} min`);
+  if (cfg.greetOnReturn === false || quiet() || busy || (p.awayMs || 0) < 10 * 60000 || Date.now() - lastGreet < 30 * 60000) return;
+  lastGreet = Date.now();
+  const h = new Date().getHours();
+  say(`${h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening'}, ${cfg.name}.`);
+});
 
 // ---------------------------------------------------------------- lifecycle
 app.whenReady().then(() => {

@@ -22,6 +22,16 @@ Quit or restart it from the tray icon (bottom right, near the clock).
 - Its moods, shown by the face and the ring colour: **blue** ready, **red-orange** listening (eyes open, brows up), **purple** thinking (looks up and away), **amber** working, talking mouth when speaking, a smile when a job is done, a worried look when it needs your OK, a **green ring** when looking through the camera, and a **red ring** while taking meeting notes.
 - The face is a real-time 3D head (the "Face Cap" model by Bannaflak, from the three.js examples) in a clay finish, drawn by your graphics card. If a PC can't do 3D, Jarvis falls back to a simple drawn face.
 
+## Watch for me: he looks at you
+
+With **Watch for me** on (tray menu, or `"presence": true`), Jarvis uses your webcam to:
+
+- **look at you**: his head and eyes follow your face as you move around (your mouse still takes over whenever you use it)
+- **wake up when you sit down**, and greet you if you've been away more than 10 minutes (`"greetOnReturn"`). He stays quiet on calls.
+- **doze off when you leave**: about a minute after your face is gone
+
+Everything happens on this PC. Video is never sent anywhere or saved. A **green dot** on his badge means the camera is on. It uses the face detector built into Windows; on a PC without one he follows movement instead, and waits longer before deciding you've left. Turn it off from the tray, or with `"camera": false` to disable the camera completely.
+
 ## Wake it
 
 | How | What happens |

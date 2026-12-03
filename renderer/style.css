@@ -10,6 +10,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:14px/
 #badge{position:relative;width:132px;height:132px;border-radius:50%;overflow:hidden;background:radial-gradient(70% 70% at 50% 40%,#1d2c48,#090f1c 75%);box-shadow:0 0 0 2.5px var(--ring),0 0 26px color-mix(in srgb,var(--ring) 55%,transparent),0 10px 30px rgba(0,0,0,.5);transition:box-shadow .4s}
 #face3d{position:absolute;inset:0;width:100%;height:100%;display:block}
 body.asleep #buddy{--ring:#5b6f8c}
+#buddy.watching::after{content:"";position:absolute;top:8px;right:12px;width:12px;height:12px;border-radius:50%;background:#43d996;border:2px solid #090f1c;box-shadow:0 0 8px #43d996}
 #label{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:-6px;font-size:10px;font-weight:600;letter-spacing:.1em;color:var(--cy);background:var(--panel);border:1px solid var(--edge);border-radius:999px;padding:2px 9px;white-space:nowrap;pointer-events:none}
 #label:empty{display:none}
 body.asleep #buddy{transform:scale(.72);opacity:.55}

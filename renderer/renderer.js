@@ -14,7 +14,7 @@
   function wakeUp() { lastActive = Date.now(); if (asleep) { asleep = false; document.body.classList.remove('asleep'); showLabel(); } }
   function goSleep() { asleep = true; document.body.classList.add('asleep'); closePanel(); showLabel(); }
   setInterval(() => {
-    if (!asleep && state === 'idle' && panel.hidden && !asks.size && !mode.meeting && Date.now() - lastActive > SLEEP_AFTER) goSleep();
+    if (!asleep && state === 'idle' && panel.hidden && !asks.size && !mode.meeting && !personHere() && Date.now() - lastActive > SLEEP_AFTER) goSleep();
   }, 1000);
 
   // ---------- where the face lives: drag it anywhere, it stays there ----------
@@ -140,7 +140,32 @@
     panel.querySelector('[data-do=notes]').classList.toggle('on', mode.meeting);
   }
   J.on('state', s => { state = s.state; if (state !== 'idle') wakeUp(); else lastActive = Date.now(); showLabel(); });
-  J.on('config', c => { cfg = { ...cfg, ...c }; if (clap) clap.sensitivity = cfg.clapSensitivity; });
+  J.on('config', c => { cfg = { ...cfg, ...c }; if (clap) clap.sensitivity = cfg.clapSensitivity; cfg.presence ? watcher.start() : watcher.stop(); });
+
+  // ---------- "Watch for me": look at you, wake when you sit down, doze when you leave (camera, on this PC only) ----------
+  let seen = { t: 0, x: 0, y: 0 }, present = false, awaySince = Date.now();
+  const watcher = window.JarvisPresence.create({
+    onSeen: s => {
+      if (!s.face && !s.motion) return;
+      const now = Date.now();
+      seen = { t: now, x: s.x, y: s.y };
+      if (!present) { present = true; J.send('presence', { present: true, awayMs: now - awaySince }); wakeUp(); }
+    },
+    onState: st => {
+      buddy.classList.toggle('watching', Boolean(st.on));
+      buddy.title = st.on ? `Watching for you (${st.mode === 'face' ? 'face' : 'movement'}) · click to open · drag to move` : 'Click to open · drag to move';
+      if (st.error) card('error', `${st.error}, so “Watch for me” is off.`, 9000);
+    }
+  });
+  function personHere() { return cfg.presence && Date.now() - seen.t < 20000; }
+  setInterval(() => {
+    if (!present) return;
+    const gone = watcher.mode === 'face' ? 60000 : 300000;   // movement is patchier than a face, so wait longer
+    if (Date.now() - seen.t > gone) {
+      present = false; awaySince = seen.t; J.send('presence', { present: false });
+      if (panel.hidden && !asks.size && !mode.meeting && state === 'idle') goSleep();
+    }
+  }, 2000);
   J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); if (m.meeting) wakeUp(); showLabel(); });
 
   // ---------- the face ----------
@@ -172,7 +197,9 @@
     if (prevState === 'acting' && state === 'idle') happyUntil = Date.now() + 1800;
     prevState = state;
     const bx = buddy.offsetLeft + SIZE / 2, by = buddy.offsetTop + SIZE / 2;
-    if (!asleep && mouse.t && performance.now() - mouse.t < 4000) face3d.lookAt((mouse.x - bx) / 500, (mouse.y - by) / 400);
+    if (!asleep && mouse.t && performance.now() - mouse.t < 1500) face3d.lookAt((mouse.x - bx) / 500, (mouse.y - by) / 400);
+    else if (!asleep && Date.now() - seen.t < 1500) face3d.lookAt(seen.x, seen.y * .8);   // look at you, through the camera
+    else if (!asleep && mouse.t && performance.now() - mouse.t < 4000) face3d.lookAt((mouse.x - bx) / 500, (mouse.y - by) / 400);
     else face3d.lookAt(null);
     updateFace();
   }, 50);
