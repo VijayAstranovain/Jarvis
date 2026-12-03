@@ -1,0 +1,182 @@
+// Everything Jarvis can physically do on Windows, and which of those always ask first.
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const APPS = {
+  chrome: 'chrome', browser: 'chrome', edge: 'msedge', firefox: 'firefox',
+  notepad: 'notepad', calculator: 'calc', calc: 'calc', explorer: 'explorer', files: 'explorer',
+  'file explorer': 'explorer', paint: 'mspaint', terminal: 'wt', cmd: 'cmd', powershell: 'powershell',
+  'vs code': 'code', vscode: 'code', code: 'code', word: 'winword', excel: 'excel', powerpoint: 'powerpnt',
+  outlook: 'outlook', teams: 'msteams:', spotify: 'spotify:', whatsapp: 'whatsapp:', settings: 'ms-settings:',
+  'task manager': 'taskmgr', camera: 'microsoft.windows.camera:', photos: 'ms-photos:', store: 'ms-windows-store:'
+};
+
+// type -> { risky: always ask?, fields: description for the brain }
+const CATALOG = {
+  open_app:    { risky: false, fields: '{"name": "chrome | vs code | whatsapp | spotify | settings | any installed app"}' },
+  open_url:    { risky: false, fields: '{"url": "https://..."}' },
+  web_search:  { risky: false, fields: '{"query": "..."}' },
+  youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
+  email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
+  whatsapp_draft: { risky: false, fields: '{"phone": "91XXXXXXXXXX", "text": ""} opens a WhatsApp draft; the user presses send' },
+  type_text:   { risky: false, fields: '{"text": "..."} types into the focused window' },
+  keys:        { risky: false, fields: '{"combo": "ctrl+s | alt+tab | win+d | enter"}' },
+  media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down"}' },
+  open_path:   { risky: false, fields: '{"path": "C:\\\\Users\\\\...\\\\file or folder"}' },
+  note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
+  reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
+  lock:        { risky: false, fields: '{} locks the PC' },
+  screenshot:  { risky: false, fields: '{} saves a screenshot to Pictures\\\\Jarvis' },
+  look:        { risky: false, fields: '{"source": "camera | screen", "question": "what to find out"} takes one webcam photo or screenshot and answers' },
+  meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
+  meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
+  meeting_mark:  { risky: false, fields: '{"text": "..."} highlight a point in the current meeting notes' },
+  run_command: { risky: true,  fields: '{"command": "a PowerShell command"} always asks first' },
+  deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
+  shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"} always asks first' }
+};
+
+function catalogForPrompt() {
+  return Object.entries(CATALOG).map(([k, v]) => `- ${k} ${v.fields}`).join('\n');
+}
+
+// Enforce: unknown actions dropped; always-risky actions stay risky whatever the brain said.
+function normalize(actions) {
+  return (actions || [])
+    .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
+    .map(a => ({ ...a, risky: CATALOG[a.type].risky || a.risky === true }));
+}
+
+function describe(a) {
+  switch (a.type) {
+    case 'open_app': return `Open ${a.name}`;
+    case 'open_url': return `Open ${a.url}`;
+    case 'web_search': return `Search the web for “${a.query}”`;
+    case 'youtube': return `Search YouTube for “${a.query}”`;
+    case 'email_draft': return `Draft an email to ${a.to || 'someone'}`;
+    case 'whatsapp_draft': return `Draft a WhatsApp message`;
+    case 'type_text': return `Type “${String(a.text).slice(0, 40)}”`;
+    case 'keys': return `Press ${a.combo}`;
+    case 'media': return `Media: ${a.cmd}`;
+    case 'open_path': return `Open ${a.path}`;
+    case 'note': return `Save note “${a.title}”`;
+    case 'reminder': return `Remind you in ${a.minutes} min`;
+    case 'lock': return 'Lock the PC';
+    case 'screenshot': return 'Take a screenshot';
+    case 'look': return a.source === 'screen' ? 'Look at your screen' : 'Look through the camera';
+    case 'meeting_start': return `Take notes${a.title ? `: ${a.title}` : ''}`;
+    case 'meeting_stop': return 'Stop notes and write them up';
+    case 'meeting_mark': return `Highlight: ${a.text}`;
+    case 'run_command': return `Run: ${a.command}`;
+    case 'deep_task': return `Big job: ${a.task}`;
+    case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
+    default: return a.type;
+  }
+}
+
+// --- helpers ---------------------------------------------------------------
+function ps(script, timeout = 30000) {
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, timeout, maxBuffer: 1024 * 1024 },
+      (err, stdout, stderr) => err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout.trim()));
+  });
+}
+const psq = s => `'${String(s).replace(/'/g, "''")}'`;
+
+// SendKeys needs + ^ % ~ ( ) { } [ ] wrapped in braces.
+function sendKeysEscape(text) {
+  return String(text).replace(/[+^%~(){}[\]]/g, c => `{${c}}`).replace(/\r?\n/g, '{ENTER}');
+}
+const KEYNAMES = { enter: '{ENTER}', tab: '{TAB}', esc: '{ESC}', escape: '{ESC}', backspace: '{BACKSPACE}', delete: '{DELETE}',
+  up: '{UP}', down: '{DOWN}', left: '{LEFT}', right: '{RIGHT}', home: '{HOME}', end: '{END}', space: ' ',
+  f1: '{F1}', f2: '{F2}', f3: '{F3}', f4: '{F4}', f5: '{F5}', f11: '{F11}', f12: '{F12}' };
+function comboToSendKeys(combo) {
+  const parts = String(combo).toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
+  let mods = '', key = '';
+  for (const p of parts) {
+    if (p === 'ctrl' || p === 'control') mods += '^';
+    else if (p === 'alt') mods += '%';
+    else if (p === 'shift') mods += '+';
+    else key = KEYNAMES[p] || (p.length === 1 ? sendKeysEscape(p) : `{${p.toUpperCase()}}`);
+  }
+  return mods + key;
+}
+const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_down: 174, volume_up: 175 };
+
+function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
+
+// --- executor --------------------------------------------------------------
+function createExecutor({ openExternal, schedule, deepTask, look, meeting }) {
+  return async function execute(a) {
+    switch (a.type) {
+      case 'open_app': {
+        const name = String(a.name || '').toLowerCase().trim();
+        const target = APPS[name] || a.name;
+        if (/:$/.test(target)) { await openExternal(target); return null; }
+        await ps(`Start-Process ${psq(target)}`).catch(async () => {
+          // Fall back to the Start menu search for apps we don't know by name.
+          await ps(`$s=New-Object -ComObject WScript.Shell; $s.SendKeys('^{ESC}'); Start-Sleep -Milliseconds 600; $s.SendKeys(${psq(sendKeysEscape(a.name))}); Start-Sleep -Milliseconds 900; $s.SendKeys('{ENTER}')`);
+        });
+        return null;
+      }
+      case 'open_url': {
+        const url = String(a.url || '');
+        if (!/^https?:\/\//i.test(url)) throw new Error('Only web links can be opened');
+        await openExternal(url); return null;
+      }
+      case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;
+      case 'youtube': await openExternal('https://www.youtube.com/results?search_query=' + encodeURIComponent(a.query || '')); return null;
+      case 'email_draft': {
+        const q = new URLSearchParams({ view: 'cm', fs: '1', to: a.to || '', su: a.subject || '', body: a.body || '' });
+        await openExternal('https://mail.google.com/mail/?' + q.toString()); return null;
+      }
+      case 'whatsapp_draft': {
+        const phone = String(a.phone || '').replace(/\D/g, '');
+        await openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(a.text || '')}`); return null;
+      }
+      case 'type_text': await ps(`Start-Sleep -Milliseconds 400; (New-Object -ComObject WScript.Shell).SendKeys(${psq(sendKeysEscape(a.text || ''))})`); return null;
+      case 'keys': {
+        if (/win\s*\+\s*d/i.test(a.combo)) { await ps('(New-Object -ComObject Shell.Application).ToggleDesktop()'); return null; }
+        await ps(`Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).SendKeys(${psq(comboToSendKeys(a.combo))})`); return null;
+      }
+      case 'media': {
+        const code = MEDIA[a.cmd]; if (!code) throw new Error('Unknown media command');
+        const times = /volume/.test(a.cmd) ? 5 : 1;
+        await ps(`$s=New-Object -ComObject WScript.Shell; 1..${times} | % { $s.SendKeys([char]${code}) }`); return null;
+      }
+      case 'open_path': await ps(`Invoke-Item ${psq(a.path)}`); return null;
+      case 'note': {
+        const safe = String(a.title || 'note').replace(/[^\w\- ]+/g, '').slice(0, 60) || 'note';
+        const file = path.join(docsDir('notes'), `${new Date().toISOString().slice(0, 10)} ${safe}.md`);
+        fs.appendFileSync(file, `# ${a.title || 'Note'}\n\n${a.text || ''}\n\n`);
+        return `Saved to ${file}`;
+      }
+      case 'reminder': { schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder')); return null; }
+      case 'lock': await ps('rundll32.exe user32.dll,LockWorkStation'); return null;
+      case 'screenshot': {
+        const file = path.join(os.homedir(), 'Pictures', 'Jarvis', `shot-${Date.now()}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save(${psq(file)})`);
+        return `Screenshot saved to ${file}`;
+      }
+      case 'look': return look(a.source === 'screen' ? 'screen' : 'camera', String(a.question || ''));
+      case 'meeting_start': meeting.start(String(a.title || '')); return null;
+      case 'meeting_stop': return meeting.stop();
+      case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
+      case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
+      case 'deep_task': return deepTask(String(a.task || ''), docsDir('work'));
+      case 'shutdown': {
+        const mode = a.mode || 'shutdown';
+        if (mode === 'sleep') await ps('rundll32.exe powrprof.dll,SetSuspendState 0,1,0');
+        else await ps(mode === 'restart' ? 'shutdown /r /t 30' : 'shutdown /s /t 30');
+        return mode === 'sleep' ? null : 'Shutting down in 30 seconds. Say "cancel shutdown" to stop it.';
+      }
+      default: throw new Error('Unknown action');
+    }
+  };
+}
+
+module.exports = { CATALOG, catalogForPrompt, normalize, describe, createExecutor, sendKeysEscape, comboToSendKeys };

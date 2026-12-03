@@ -1,0 +1,35 @@
+// Loads and saves Jarvis settings and memory in the user's AppData folder.
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = require('../config.example.json');
+
+function create(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const configPath = path.join(dir, 'config.json');
+  const memoryPath = path.join(dir, 'memory.json');
+
+  function readJSON(p, fallback) {
+    try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
+  }
+
+  function load() {
+    if (!fs.existsSync(configPath)) fs.writeFileSync(configPath, JSON.stringify(DEFAULTS, null, 2));
+    const user = readJSON(configPath, {});
+    return { ...DEFAULTS, ...user, radar: { ...DEFAULTS.radar, ...(user.radar || {}) } };
+  }
+
+  function loadMemory() {
+    const m = readJSON(memoryPath, {});
+    return { facts: Array.isArray(m.facts) ? m.facts : [], history: Array.isArray(m.history) ? m.history : [] };
+  }
+
+  function saveMemory(m) {
+    const trimmed = { facts: m.facts.slice(-60), history: m.history.slice(-12) };
+    fs.writeFileSync(memoryPath, JSON.stringify(trimmed, null, 2));
+  }
+
+  return { dir, configPath, memoryPath, load, loadMemory, saveMemory };
+}
+
+module.exports = { create };

@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; img-src 'self' data:">
+<title>Jarvis</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="feed" aria-live="polite"></div>
+  <div id="dock">
+    <form id="typebox" class="hit" hidden>
+      <input id="typed" placeholder="Type to Jarvis…" autocomplete="off">
+    </form>
+    <button id="kbd" class="hit chip" title="Type instead" aria-label="Type instead">⌨</button>
+    <div id="orbwrap" class="hit" title="Click to talk · double clap · say “Jarvis”">
+      <canvas id="orb" width="200" height="200"></canvas>
+      <div id="label">Ready</div>
+    </div>
+  </div>
+  <script src="clap.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

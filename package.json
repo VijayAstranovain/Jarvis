@@ -1,0 +1,38 @@
+{
+  "name": "jarvis-os",
+  "productName": "Jarvis",
+  "version": "0.2.0",
+  "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
+  "author": "Astranova",
+  "main": "main.js",
+  "repository": "https://github.com/VijayAstranovain/jarvis",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js",
+    "build": "electron-builder --win nsis --publish never",
+    "release": "electron-builder --win nsis --publish always"
+  },
+  "build": {
+    "appId": "com.astranova.jarvis",
+    "productName": "Jarvis",
+    "files": ["**/*", "!test/**", "!dist/**", "!.github/**", "!*.bat", "!README.md"],
+    "extraResources": [{ "from": "scripts", "to": "scripts" }],
+    "win": { "target": "nsis", "icon": "assets/icon-256.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Jarvis",
+      "runAfterFinish": true
+    },
+    "publish": [{ "provider": "github", "owner": "VijayAstranovain", "repo": "jarvis", "private": true, "releaseType": "release" }]
+  },
+  "dependencies": {
+    "electron-updater": "6.3.9"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  }
+}

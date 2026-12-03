@@ -1,0 +1,32 @@
+{
+  "name": "sir",
+  "brain": "claude-code",
+  "claudeModel": "sonnet",
+  "anthropicApiKey": "",
+  "transcription": "auto",
+  "openaiApiKey": "",
+  "groqApiKey": "",
+  "language": "auto",
+  "wakeWord": true,
+  "clap": true,
+  "clapSensitivity": 0.55,
+  "hotkey": "Control+Space",
+  "voice": "",
+  "speakReplies": true,
+  "askBeforeRisky": true,
+  "camera": true,
+  "detectCalls": true,
+  "quietOnCalls": true,
+  "offerNotesOnCalls": true,
+  "captureCallAudio": true,
+  "updateToken": "",
+  "radar": {
+    "enabled": false,
+    "everyMinutes": 120,
+    "watch": [
+      "Hyderabad real estate news",
+      "AI agents news",
+      "NIFTY 50 and my holdings: INFY, TCS"
+    ]
+  }
+}

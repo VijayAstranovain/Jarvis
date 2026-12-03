@@ -1,0 +1,117 @@
+// Voice in and out: wake word, listening, transcription, speaking, and call detection.
+const { spawn, execFile } = require('child_process');
+const path = require('path');
+
+function psFile(scriptsDir, name, env) {
+  return spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, name)],
+    { windowsHide: true, env: { ...process.env, ...env } });
+}
+
+function lineReader(proc, onLine) {
+  let buf = '';
+  proc.stdout.on('data', d => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) onLine(line); }
+  });
+}
+
+// Friendly names for apps that hold the microphone. Jarvis's own processes are ignored.
+const CALL_APPS = [
+  [/whatsapp/i, 'WhatsApp'], [/teams/i, 'Teams'], [/zoom/i, 'Zoom'], [/skype/i, 'Skype'], [/discord/i, 'Discord'],
+  [/slack/i, 'Slack'], [/webex/i, 'Webex'], [/telegram/i, 'Telegram'], [/phoneexperiencehost|yourphone|phonelink/i, 'Phone Link'],
+  [/chrome|msedge|firefox|brave|opera/i, 'browser']
+];
+const OWN = /electron\.exe$|jarvis|powershell|pwsh|python|audiodg|voiceaccess|soundrecorder/i;
+function callAppsFrom(lines) {
+  const apps = new Set();
+  for (const raw of lines) {
+    const name = String(raw).trim();
+    if (!name || OWN.test(name)) continue;
+    const hit = CALL_APPS.find(([re]) => re.test(name));
+    apps.add(hit ? hit[1] : path.basename(name.replace(/#/g, '\\')).replace(/\.exe$/i, ''));
+  }
+  return [...apps];
+}
+
+function createSpeech(scriptsDir, getConfig, isQuiet, log) {
+  let speaker = null, wake = null, live = null;
+
+  function speak(text) {
+    stopSpeaking();
+    return new Promise(resolve => {
+      const cfg = getConfig();
+      if (!cfg.speakReplies || !text || isQuiet()) return resolve();
+      speaker = psFile(scriptsDir, 'speak.ps1', cfg.voice ? { JARVIS_VOICE: cfg.voice } : {});
+      speaker.on('close', () => { speaker = null; resolve(); });
+      speaker.on('error', () => resolve());
+      speaker.stdin.end(text, 'utf8');
+    });
+  }
+  function stopSpeaking() { if (speaker) { speaker.kill(); speaker = null; } }
+
+  function startWake(onWake) {
+    stopWake();
+    let restarts = 0;
+    const launch = () => {
+      wake = psFile(scriptsDir, 'wake.ps1');
+      lineReader(wake, line => {
+        if (line.startsWith('WAKE')) onWake();
+        else if (line.startsWith('ERROR')) log('Wake word unavailable: ' + line.slice(6));
+      });
+      wake.on('close', code => { if (wake && code !== null && restarts++ < 5) setTimeout(launch, 3000); });
+    };
+    launch();
+  }
+  function stopWake() { if (wake) { const w = wake; wake = null; w.kill(); } }
+
+  // Meeting notes without a Whisper key: continuous Windows dictation from the mic.
+  function startLiveDictation(onLine) {
+    stopLiveDictation();
+    live = psFile(scriptsDir, 'dictate-live.ps1');
+    lineReader(live, line => {
+      if (line.startsWith('LINE ')) onLine(line.slice(5));
+      else if (line.startsWith('ERROR')) log('Live dictation failed: ' + line.slice(6));
+    });
+  }
+  function stopLiveDictation() { if (live) { const l = live; live = null; l.kill(); } }
+
+  // Offline fallback: Windows dictation for one sentence.
+  function listenOffline() {
+    return new Promise((resolve, reject) => {
+      const p = psFile(scriptsDir, 'listen.ps1');
+      let out = '', err = '';
+      p.stdout.on('data', d => { out += d; });
+      p.stderr.on('data', d => { err += d; });
+      p.on('close', code => code === 0 ? resolve(out.trim()) : reject(new Error(err.trim() || 'Could not listen')));
+    });
+  }
+
+  // Whisper transcription (Groq or OpenAI). Handles English, Telugu, Hindi and mixed speech.
+  async function transcribe(buffer) {
+    const cfg = getConfig();
+    const groq = Boolean(cfg.groqApiKey) && cfg.transcription !== 'openai';
+    const url = groq ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions';
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: 'audio/webm' }), 'speech.webm');
+    form.append('model', groq ? 'whisper-large-v3' : 'whisper-1');
+    if (cfg.language && cfg.language !== 'auto') form.append('language', cfg.language);
+    const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${groq ? cfg.groqApiKey : cfg.openaiApiKey}` }, body: form });
+    if (!res.ok) throw new Error(`Transcription failed (${res.status})`);
+    const data = await res.json();
+    return String(data.text || '').trim();
+  }
+  const hasWhisper = () => { const c = getConfig(); return Boolean(c.groqApiKey || c.openaiApiKey) && c.transcription !== 'windows'; };
+
+  // Which call apps are holding the microphone right now?
+  function micUsers() {
+    return new Promise(resolve => {
+      execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, 'mic-users.ps1')],
+        { windowsHide: true, timeout: 15000 }, (err, stdout) => resolve(err ? [] : callAppsFrom(stdout.split(/\r?\n/))));
+    });
+  }
+
+  return { speak, stopSpeaking, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, micUsers };
+}
+
+module.exports = { createSpeech, callAppsFrom };
