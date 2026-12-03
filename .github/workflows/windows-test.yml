@@ -38,21 +38,20 @@ jobs:
       - name: start.bat restarts cleanly
         shell: pwsh
         run: |
-          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden
+          # -Wait: start.bat returns once it has closed the old copy and started the new one.
+          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -Wait
           Start-Sleep 12
           $first = Get-Process electron -ErrorAction SilentlyContinue
           if (-not $first) { Write-Output 'FAIL start.bat did not start Jarvis'; exit 1 }
-          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden
+          Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WindowStyle Hidden -Wait
           Start-Sleep 12
           $second = Get-Process electron -ErrorAction SilentlyContinue
-          if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
-          Start-Sleep 3
-          $second = Get-Process electron -ErrorAction SilentlyContinue
-          $old = $first | Where-Object { $second.Id -contains $_.Id }
           Get-Content (Join-Path $env:TEMP 'jarvis-start.log') -ErrorAction SilentlyContinue
+          if (-not $second) { Write-Output 'FAIL second start.bat left Jarvis stopped'; exit 1 }
+          $old = $first | Where-Object { $second.Id -contains $_.Id }
           if ($old.Count -gt 0) { Write-Output "FAIL start.bat left the old Jarvis running ($($old.Count) processes)"; exit 1 }
-          Write-Output 'PASS start.bat starts Jarvis and replaces a running copy'
-          Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Output 'PASS start.bat closes the old Jarvis and starts the new one'
+          & taskkill.exe /F /T /IM electron.exe *> $null
           Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force
           exit 0
       - name: The real app opens every screen

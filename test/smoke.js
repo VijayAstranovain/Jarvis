@@ -18,7 +18,15 @@ const early = [];
 app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
 process.env.JARVIS_SMOKE = '1';
 // CI machines have no graphics card: draw in software, and say what each window is doing.
-if (process.env.CI) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('enable-unsafe-swiftshader'); }
+if (process.env.CI) {
+  // GitHub's Windows machines run as a background service: the sandboxed network service crashes there,
+  // so pages never load. Run it inside the main process instead (test machine only, never on your PC).
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  app.commandLine.appendSwitch('no-sandbox');
+  app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess,NetworkServiceInProcess2');
+  app.commandLine.appendSwitch('disable-features', 'NetworkServiceSandbox,RendererCodeIntegrity');
+}
 app.on('browser-window-created', (_e, w) => { const wc = w.webContents; wc.on('did-start-loading', () => say('NOTE loading ' + (wc.getURL() || 'a page'))); wc.on('did-finish-load', () => say('NOTE loaded ' + wc.getURL().split('/').pop())); wc.on('did-fail-load', (_ev, code, desc, url) => say(`NOTE failed to load ${url}: ${code} ${desc}`)); wc.on('unresponsive', () => say('NOTE a window stopped responding')); });   // the test copy runs beside any other Jarvis
 app.setPath('userData', path.join(out, 'userdata'));
 process.argv.push('--settings');
