@@ -45,7 +45,7 @@ const CATALOG = {
   azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""} always asks first' },
   hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
   hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456} always asks first' },
-  run_command: { risky: true,  fields: '{"command": "a PowerShell command"} always asks first' },
+  run_command: { risky: true,  fields: '{"command": "a PowerShell command", "summary": "what it does in a few plain words, e.g. check your processor, memory and disk space"} always asks first' },
   deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
   shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"} always asks first' }
 };
@@ -93,7 +93,7 @@ function describe(a) {
     case 'azure_do': return `Azure: ${String(a.kind || '').replace('_', ' ')} ${a.name} (${a.group})${a.account ? ` in ${a.account}` : ''}`;
     case 'hosting_overview': return 'Check Hostinger';
     case 'hosting_do': return `Hostinger: ${String(a.kind || '').replace('_', ' ')} #${a.id}`;
-    case 'run_command': return `Run: ${a.command}`;
+    case 'run_command': return a.summary ? `${String(a.summary).charAt(0).toUpperCase() + String(a.summary).slice(1)}\n(runs a PowerShell command)` : `Run a PowerShell command:\n${String(a.command).slice(0, 300)}`;
     case 'deep_task': return `Big job: ${a.task}`;
     case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
     default: return a.type;

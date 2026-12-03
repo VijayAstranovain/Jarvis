@@ -195,7 +195,7 @@ async function handle(text, { force = false } = {}) {
       if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); continue; }
       if (a.risky && cfg.askBeforeRisky !== false) {
         await speaking;   // finish the sentence before asking
-        const first = actions.describe(a).split('\n')[0];
+        const first = actions.describe(a).split("\n")[0].replace(/:$/, "");
         const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a), yes: 'Allow', no: 'Skip', ttl: 180000, voice: `Shall I ${first.charAt(0).toLowerCase() + first.slice(1)}? Yes or no.` });
         if (!ok) { send('step', { label: actions.describe(a), status: 'skipped' }); continue; }
       }

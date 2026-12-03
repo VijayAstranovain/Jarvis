@@ -18,7 +18,8 @@ body.quiet #label{color:var(--dim)}
 
 /* cards gather beside the face, wherever it is */
 #feed{position:absolute;width:408px;padding:24px;display:flex;gap:10px;overflow:hidden;pointer-events:none} /* padding leaves room for the card shadows */
-#feed>*{pointer-events:auto}
+#feed>*{pointer-events:auto;max-width:100%;min-width:0;overflow-wrap:anywhere}
+#feed>.panel{align-self:stretch}
 .card{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:12px 14px;box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.06);animation:in .28s cubic-bezier(.2,.8,.2,1);transition:opacity .4s}
 .card.out{animation:out .35s ease forwards}
 @keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
@@ -74,7 +75,8 @@ button:hover{filter:brightness(1.15)}
 #typebox input:focus{border-color:var(--cy)}
 #hist{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto;font-size:13px}
 #hist p{margin:0;color:var(--dim)}
-#hist .h{display:grid;grid-template-columns:48px 1fr;gap:6px}
+#hist .h{display:grid;grid-template-columns:48px minmax(0,1fr);gap:6px}
+#hist .h span{overflow-wrap:anywhere}
 #hist .h b{font-weight:600;font-size:11px;letter-spacing:.04em;color:var(--dim);padding-top:1px}
 #hist .h.j b{color:var(--cy)}
 .pfoot{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--dim)}
