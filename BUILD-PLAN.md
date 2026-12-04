@@ -7,11 +7,11 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 | When (12:31 PM IST runs) | Priority | Work |
 | --- | --- | --- |
-| Sun 6 Dec | P0 | First: board and cards up to date (see Tracking). Then fixes 1–4 |
+| Sun 6 Dec | P0 | First: board and cards up to date (see Tracking). Then #51 connect Hermes behind Jarvis. Then fixes 1–4 (whatever fits; the rest moves to Monday) |
 | Mon 7 Dec | P0 | Fixes 5–8 |
 | Tue 8 Dec | P0 | Self-update without interrupting; interrupt Jarvis while he speaks |
 | Wed 9 – Sat 12 Dec | P1 | Video calls (43), skills 14–19, website security auditor (41), cyber guard (40) |
-| Sun 13 – Sat 19 Dec | P2 | Smart home (50, 44–47), then the rest in the order below |
+| Sun 13 – Sat 19 Dec | P2 | Smart home (50, 44–47) built on Hermes's Home Assistant link, then the rest in the order below |
 
 ## Tracking (do this at the start of every run)
 
@@ -34,6 +34,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 ## P0
 
+- [ ] #51 H1: Connect Hermes behind Jarvis (Sun 6 Dec, first). Hermes Agent (Nous Research, MIT, native Windows) takes over memory, learned skills, scheduled jobs (morning briefing, reminders), phone messaging (WhatsApp, Telegram) and the Home Assistant link. Jarvis stays the face, voice and Windows layer; Claude Code stays the main brain. Details on the issue.
 - [ ] #1 Fix 1: Cut reply lag (Sun 6 Dec). Jarvis takes too long to answer. Measure each step (hearing, thinking, first spoken word) and get the first word out in under ~1.5 s: stream the reply, speak the first sentence while the rest is prepared, keep the fast brain warm.
 - [ ] #2 Fix 2: Male/female voice choice works (Sun 6 Dec). Choosing a male or female voice in Settings › Voice doesn't change anything. Make each voice provider (Sarvam, ElevenLabs, OpenAI, Windows) honour the choice, with a Preview button.
 - [ ] #3 Fix 3: Auto language: English stays English (Sun 6 Dec). On Auto, English speech is transcribed in mixed scripts/languages. Keep English as English: detect the language per utterance, fall back to the last language used, never translate the transcript.
@@ -49,7 +50,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 - [ ] #11 Skill 43: Video calls on command. 'Open camera, start a WhatsApp/Meet call with Janu': opens the camera and the call app; asks before calling anyone.
 - [ ] #12 Skill 14: Browser operator. Works inside websites in his own browser window: logs in, fills forms, clicks through; shows each step; stops for OK before submit, pay or post.
-- [ ] #13 Skill 15: Calendar keeper and morning briefing. Google Calendar read and book (sign-in once in Accounts), warns before meetings, spoken morning briefing.
+- [ ] #13 Skill 15: Calendar keeper and morning briefing. Google Calendar read and book (sign-in once in Accounts), warns before meetings, spoken morning briefing. **Via Hermes (#51):** Morning briefing and reminders run as Hermes scheduled jobs; Jarvis adds Google Calendar.
 - [ ] #14 Skill 16: Social media manager. YouTube and Facebook: stats, comments to answer, scheduled posts, content calendar.
 - [ ] #15 Skill 17: WhatsApp follow-ups. Drafts and sends follow-ups to leads and clients after OK.
 - [ ] #16 Skill 18: File clerk. Finds, renames and sorts files and downloads; never deletes without OK.
@@ -60,10 +61,10 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 ## P2
 
 - [ ] #20 Skill 50: Auto-discover home devices. Scan the home Wi-Fi, list every device by IP (fridge, TV, washing machine, phones), identify the brand, connect directly where possible, one-time brand login where needed.
-- [ ] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds).
-- [ ] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK).
-- [ ] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away.
-- [ ] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions.
+- [ ] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds). **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [ ] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK). **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [ ] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away. **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [ ] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions. **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #25 Skill 20: Accountant's helper. Invoices and GST mails into a monthly sheet.
 - [ ] #26 Skill 21: Sales lead finder. Connects to Astra Intelligence for leads and tracks replies.
 - [ ] #27 Skill 27: Coder in your own projects. Opens repos, makes changes with Claude Code, runs them, opens a pull request.
@@ -78,12 +79,12 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [ ] #36 Skill 36: Tutor. Explains anything on screen, step by step.
 - [ ] #37 Skill 37: Home controller (smart plugs). Covered by #44 where possible; simple smart-plug control.
 - [ ] #38 Skill 38: Bookkeeper. Bills, renewals, subscriptions; reminders before due dates.
-- [ ] #39 Skill 39: Phone messenger. Talk to Jarvis from the phone over Telegram or WhatsApp.
-- [ ] #40 Skill 42: Home and family. Reminders per person, shared shopping list, music.
+- [ ] #39 Skill 39: Phone messenger. Talk to Jarvis from the phone over Telegram or WhatsApp. **Via Hermes (#51):** Covered by Hermes's messaging gateway: set up and test, don't build from scratch.
+- [ ] #40 Skill 42: Home and family. Reminders per person, shared shopping list, music. **Via Hermes (#51):** Use Hermes memory and scheduled jobs.
 - [ ] #41 Skill 48: Personal. Bills, travel bookings, calendar.
 - [ ] #42 Skill 49: Learning. Explain, quiz, teach the kids.
 - [ ] #43 Skill 12: Market analyst polish. Radar with real sources and holdings; quiet unless something big.
-- [ ] #44 Skill 13: Personal memory polish. Better memory of facts; view and delete in Settings.
+- [ ] #44 Skill 13: Personal memory polish. Better memory of facts; view and delete in Settings. **Via Hermes (#51):** Covered by Hermes memory: connect and show it in Settings › Memory.
 - [ ] #45 Skill 22: Meeting stand-in. Joins a call, announces itself as Vijay's assistant, simple points only, hands back for money, promises, decisions.
 - [ ] #46 Skill 23: Phone caller. Real number (Twilio); announces itself as an assistant.
 - [ ] #47 Skill 24: Video editor. Cuts, captions, exports shorts.
