@@ -36,6 +36,10 @@
   "offerNotesOnCalls": true,
   "captureCallAudio": true,
   "updateToken": "",
+  "hermes": true,
+  "hermesAutoStart": true,
+  "hermesUrl": "http://127.0.0.1:8642",
+  "hermesApiKey": "",
   "radar": {
     "enabled": false,
     "everyMinutes": 120,

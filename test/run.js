@@ -278,6 +278,73 @@ atest('OpenRouter picks a free model from today\'s list', async () => {
   } finally { global.fetch = realFetch; }
 });
 
+// ---- Hermes, the back office (#51)
+const { createHermes, mergeEnv, changesSomething } = require('../src/hermes');
+test('Hermes requests that change things ask first; questions do not', () => {
+  const [a, b, c, d] = normalize([{ type: 'hermes', request: 'Send Janu a WhatsApp saying I am late' }, { type: 'hermes', request: 'What did I ask you to remember about the GST filing?' },
+    { type: 'hermes', request: 'Unlock the front door' }, { type: 'hermes', request: 'Turn off the hall lights', risky: false }]);
+  assert.deepEqual([a.risky, b.risky, c.risky, d.risky], [true, false, true, true]);
+  assert.ok(changesSomething('reply to the plumber') && !changesSomething('what is on my morning briefing'));
+  assert.ok(describe({ type: 'hermes', request: 'brief me' }).includes('brief me'));
+});
+test('Hermes setup keeps the user\'s own .env lines and turns on the local API server', () => {
+  const out = mergeEnv('# mine\nOPENROUTER_API_KEY=sk-or-mine\nAPI_SERVER_ENABLED=false\n', { API_SERVER_ENABLED: 'true', API_SERVER_KEY: 'k1', API_SERVER_HOST: '127.0.0.1', OPENROUTER_API_KEY: 'sk-or-jarvis', GROQ_API_KEY: 'gsk' });
+  assert.ok(out.includes('# mine') && out.includes('OPENROUTER_API_KEY=sk-or-mine') && !out.includes('sk-or-jarvis'));
+  assert.ok(out.includes('API_SERVER_ENABLED=true') && !out.includes('API_SERVER_ENABLED=false') && out.includes('API_SERVER_KEY=k1') && out.includes('GROQ_API_KEY=gsk'));
+});
+test('the prompts tell the brain what Hermes is for', () => {
+  const { systemPrompt } = require('../src/live');
+  assert.ok(systemPrompt({ name: 'sir' }).includes('"hermes"') && buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }).includes('"hermes"'));
+});
+atest('Jarvis talks to a (fake) Hermes: key, session and spoken answer', async () => {
+  const http = require('http');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = ''; req.on('data', d => body += d);
+    req.on('end', () => {
+      seen.push({ url: req.url, auth: req.headers.authorization, session: req.headers['x-hermes-session-id'], body });
+      if (req.url === '/health') { res.end('{"status":"ok"}'); return; }
+      if (req.headers.authorization !== 'Bearer jv-test') { res.statusCode = 401; res.end('{}'); return; }
+      const msg = JSON.parse(body).messages.at(-1).content;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: `Done: ${msg}` } }] }));
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hermes-'));
+  let cfg = { name: 'sir', hermesUrl: `http://127.0.0.1:${server.address().port}`, hermesApiKey: 'jv-test', openrouterApiKey: 'sk-or-x' };
+  try {
+    const h = createHermes({ getConfig: () => cfg, home });
+    assert.equal((await h.status()).running, true);
+    assert.equal(await h.ask('brief me'), 'Done: brief me');
+    const call = seen.find(x => x.url === '/v1/chat/completions');
+    assert.equal(call.session, 'jarvis-desktop'); assert.equal(JSON.parse(call.body).model, 'hermes-agent');
+    // Through the action, the way the brain uses it.
+    const exec = require('../src/actions').createExecutor({ hermes: h });
+    assert.equal(await exec({ type: 'hermes', request: 'what is on today?' }), 'Done: what is on today?');
+    // Setup writes Hermes's own settings on this PC (never into the repo).
+    h.configure();
+    const env = fs.readFileSync(path.join(home, '.hermes', '.env'), 'utf8');
+    assert.ok(env.includes('API_SERVER_KEY=jv-test') && env.includes('OPENROUTER_API_KEY=sk-or-x'));
+    // A wrong key is explained plainly; turned off means off.
+    cfg = { ...cfg, hermesApiKey: 'wrong' };
+    await assert.rejects(h.ask('hi'), /refused Jarvis's key/);
+    cfg = { ...cfg, hermes: false };
+    await assert.rejects(h.ask('hi'), /turned off/);
+  } finally { server.close(); }
+});
+atest('Hermes not installed: a clear message, no crash', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-nohermes-'));
+  const env = { PATH: process.env.PATH }; process.env.PATH = '';
+  try {
+    const h = createHermes({ getConfig: () => ({ hermesUrl: 'http://127.0.0.1:9', hermesApiKey: 'k' }), home });
+    assert.equal((await h.status()).installed, false);
+    await assert.rejects(h.ask('hi'), /isn't installed yet/);
+    let made = null; createHermes({ getConfig: () => ({}), saveSecret: k => { made = k; }, home }).configure();
+    assert.match(made, /^jv-[0-9a-f]{48}$/);
+  } finally { Object.assign(process.env, env); }
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

@@ -14,6 +14,7 @@ const { createLiveBrain } = require('./src/live');
 const accountsLib = require('./src/accounts');
 const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
+const { createHermes } = require('./src/hermes');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -59,6 +60,8 @@ const vault = {
 const accounts = accountsLib.createStore(store.dir, vault);
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
 let accountsWin = null, voiceAsk = null;
+// Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
+const hermes = createHermes({ getConfig: () => cfg, saveSecret: k => { cfg.hermesApiKey = k; store.save(cfg); }, log });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
 // ---------------------------------------------------------------- window
@@ -156,6 +159,7 @@ const execute = actions.createExecutor({
   openExternal: url => shell.openExternal(url),
   hub, openAccounts: () => openAccounts('email'),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
+  hermes,
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
   nap: () => send('nap'),
@@ -491,13 +495,13 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken'];
+const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -612,6 +616,7 @@ function setupAccountsIpc() {
     if (wakeChanged) { speech.stopWake(); startWakeWord(); }
     if ('radar' in patch) restartRadar();
     if ('updateToken' in patch) setupUpdates();
+    if (patch.hermes === false) hermes.stop();
     pushConfig(); pushMode();
     return true;
   });
@@ -623,6 +628,10 @@ function setupAccountsIpc() {
     const paths = { config: store.configPath, folder: store.dir, notes: docs('notes'), meetings: docs('meetings'), work: docs('work') };
     if (paths[what]) shell.openPath(paths[what]);
   });
+  h('hermesStatus', () => hermes.status());
+  h('hermesInstall', () => { hermes.install(); return true; });
+  h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
+  h('hermesTest', async () => ({ answer: await hermes.ask('Say hello to Jarvis in one short sentence.', { timeoutMs: 60000 }) }));
   h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
 }
 
@@ -651,6 +660,8 @@ app.whenReady().then(() => {
   restartRadar();
   setupUpdates();
   setInterval(pollCalls, 10000);
+  // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
+  if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
@@ -660,5 +671,5 @@ app.on('second-instance', (_e, argv) => {
   argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
 });
 app.on('will-quit', () => {
-  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
+  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); hermes.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

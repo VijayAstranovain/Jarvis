@@ -13,6 +13,7 @@
     brain: { nav: 'Brain', icon: ic('<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V4.5A2.5 2.5 0 0 0 9 4ZM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/>'), title: 'Brain', intro: 'What Jarvis thinks with. Your existing Claude plan works; nothing extra to pay.' },
     privacy: { nav: 'Privacy & calls', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/>'), title: 'Privacy & calls', intro: 'Camera, calls, and what needs your OK.' },
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
+    hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
   };
 
@@ -125,6 +126,19 @@
       `<div class="srow col"><div class="stext"><div class="stitle">What to watch</div><div class="sdesc">One per line: markets, competitors, topics, places.</div></div><textarea class="f" data-radar="watch" rows="6">${esc(c.radar.watch.join('\n'))}</textarea></div>`
     ]);
 
+    if (v === 'hermes') return [
+      `<div class="hero" id="hermes-hero"><div><b>Checking Hermes…</b><p>One moment.</p></div></div>`,
+      group('', [
+        row('Use Hermes', 'Jarvis hands it requests about routines, reminders, phone messages, the home and long-term memory.', toggle('hermes')),
+        row('Start with Jarvis', 'Runs quietly in the background on this PC only.', toggle('hermesAutoStart')),
+        row('Set up', 'Installs Hermes with its official Windows installer, in a window you can watch.', `<div class="btns"><button data-hermes="hermesInstall">Install</button><button data-hermes="hermesStart">Start</button><button data-hermes="hermesTest">Test</button></div>`)
+      ]),
+      group('Safety', [
+        row('Asks you first', 'Anything Hermes would send, post, pay, unlock or switch waits for your tap or spoken yes. Hermes’s own command approval stays on.', status(true, 'Always on')),
+        row('Brain', 'Hermes uses your OpenRouter or Groq key from Brain, or the model you pick with “hermes model”. Keys stay on this PC.', status(C.has.openrouterApiKey || C.has.groqApiKey, C.has.openrouterApiKey || C.has.groqApiKey ? 'Key shared' : 'Add a free key in Brain'))
+      ])
+    ].join('');
+
     if (v === 'memory') return C.facts.length
       ? group(`${C.facts.length} thing${C.facts.length === 1 ? '' : 's'} Jarvis remembers`, C.facts.map((f, i) => row(esc(f), '', `<button class="ghost" data-forget="${i}">Forget</button>`)))
       : `<div class="hero"><div><b>Nothing yet</b><p>Tell him things like “Jarvis, remember I prefer meetings after 11.”</p></div></div>`;
@@ -134,6 +148,16 @@
   async function save(patch, msg = 'Saved') {
     try { await call('saveConfig', patch); Object.assign(C.cfg, patch); if ('startWithWindows' in patch) C.startWithWindows = patch.startWithWindows; window.toast && window.toast(msg); }
     catch (e) { window.toast && window.toast(e.message); }
+  }
+
+  async function hermesHero(main) {
+    const el = main.querySelector('#hermes-hero'); if (!el) return;
+    let s; try { s = await call('hermesStatus'); } catch (e) { s = { installed: false, running: false, error: e.message }; }
+    const [cls, title, text] = s.running ? ['good', 'Hermes is running', `Connected on this PC (${esc(s.url)}).`]
+      : s.installed ? ['warn', 'Hermes is installed but not running', 'Choose Start, or turn on “Start with Jarvis”.']
+      : ['warn', 'Hermes isn’t installed yet', 'Choose Install. Afterwards, type “hermes model” in the window to pick its brain.'];
+    el.className = 'hero ' + cls; el.id = 'hermes-hero';
+    el.innerHTML = `<div><b>${title}</b><p>${text}</p></div>`;
   }
 
   function wire(v, main, rerender) {
@@ -151,6 +175,13 @@
       try { await call(d); window.toast && window.toast({ connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checking for updates…' }[d]); if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
+    q('[data-hermes]').forEach(b => b.onclick = async () => {
+      const d = b.dataset.hermes; b.disabled = true;
+      window.toast && window.toast({ hermesInstall: 'The Hermes installer opened in a new window.', hermesStart: 'Starting Hermes…', hermesTest: 'Asking Hermes…' }[d]);
+      try { const r = await call(d); if (d === 'hermesTest') window.toast && window.toast('Hermes: ' + r.answer); else hermesHero(main); }
+      catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; }
+    });
+    if (v === 'hermes') hermesHero(main);
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });
     const radar = () => { const r = { ...C.cfg.radar }; q('[data-radar]').forEach(el => { const k = el.dataset.radar; r[k] = k === 'enabled' ? el.classList.contains('on') : k === 'watch' ? el.value.split('\n') : Number(el.value); }); return r; };
     q('.sw[data-radar]').forEach(b => b.onclick = async () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); await save({ radar: radar() }); C.cfg.radar = radar(); });
