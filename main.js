@@ -15,6 +15,7 @@ const accountsLib = require('./src/accounts');
 const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
 const { createHermes } = require('./src/hermes');
+const { createLagTimer } = require('./src/lag');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -37,6 +38,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const log = msg => { try { fs.appendFileSync(path.join(store.dir, 'jarvis.log'), `${new Date().toISOString()} ${msg}\n`); } catch {} };
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+// How long each step of a reply takes (hearing, thinking, first word), written to jarvis.log.
+const lag = createLagTimer(log);
 const quiet = () => Boolean(meeting) || (cfg.quietOnCalls && onCall.length > 0);
 // Natural voices play in the overlay so the face can move its mouth to the real audio.
 const player = {
@@ -140,7 +143,9 @@ function listenForAnswer() {
 
 // ---------------------------------------------------------------- talking
 function setState(s) { send('state', { state: s }); }
-async function say(text) { if (!text) return; send('reply', text); if (!quiet()) setState('speaking'); await speech.speak(text); if (!busy) setState('idle'); }
+async function say(text) { if (!text) return; send('reply', text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy) setState('idle'); }
+// Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
+function speakPart(text) { if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
 
 async function wake(source) {
   if (voiceAsk) { speech.stopSpeaking(); listenForAnswer(); return; }   // answering "Shall I…?"
@@ -149,9 +154,10 @@ async function wake(source) {
   if (meeting && source === 'wake-word') { if (speech.hasWhisper()) send('meeting-flush'); return; }
   speech.stopSpeaking();
   setState('listening');
+  lag.start('wake');
   log(`wake via ${source}`);
   if (speech.hasWhisper()) { send('record'); return; }
-  try { handle(await speech.listenOffline(), { voice: true }); }
+  try { const t = await speech.listenOffline(); lag.mark('stopped'); handle(t, { voice: true }); }
   catch (e) { setState('idle'); send('error', 'I could not hear you. Check the microphone, or type instead.'); log(e.message); }
 }
 
@@ -188,6 +194,7 @@ async function handle(text, { force = false, image = null, voice = false } = {})
   const my = ++gen;
   const current = () => my === gen;
   busy = true; phase = 'thinking';
+  lag.mark('heard');
   send('heard', image ? (text ? `${text}  📎 picture` : '📎 picture') : text);
   setState(image ? 'looking' : 'thinking');
   let notForMe = false, followUp = false;
@@ -202,11 +209,19 @@ async function handle(text, { force = false, image = null, voice = false } = {})
       followUp = voice;
       return;
     }
-    // The fast brain hands over what to say as soon as it's written, so Jarvis starts talking while it finishes the plan.
+    // The brain hands over each sentence as soon as it's written, so Jarvis starts talking while it finishes the plan.
     let early = null;
+    const onSay = s => {
+      if (!current()) return;
+      if (!early) { const ep = speech.epoch(); early = { ep, done: speakPart(s) }; return; }
+      const ep = early.ep;
+      early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
+    };
     const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext() },
-      { live, log, onSay: s => { if (current() && !early) early = { text: s, done: say(s) }; } });
+      { live, log, onSay });
+    lag.mark('planned');
     if (!current()) return;
+    if (early && plan.addressed) send('reply', plan.say);
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
     memory.history.push({ role: 'user', text }, { role: 'jarvis', text: plan.say });
     if (plan.remember) memory.facts.push(plan.remember);
@@ -236,6 +251,7 @@ async function handle(text, { force = false, image = null, voice = false } = {})
       }
     }
     await speaking;
+    lag.report();
     if (results.length) await say(results.join(' ').slice(0, 600));
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
     followUp = voice || /\?\s*$/.test(plan.say);
@@ -450,7 +466,7 @@ ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) {
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
 ipcMain.on('audio', async (_e, bytes) => {
-  try { setState('thinking'); handle(await speech.transcribe(Buffer.from(bytes)), { voice: true }); }
+  try { lag.mark('stopped'); setState('thinking'); handle(await speech.transcribe(Buffer.from(bytes)), { voice: true }); }
   catch (e) { setState('idle'); send('error', e.message); log(e.message); }
 });
 ipcMain.on('audio-empty', () => setState('idle'));
@@ -612,7 +628,7 @@ function setupAccountsIpc() {
     const wakeChanged = next.wakeWord !== cfg.wakeWord;
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();
-    if (brainChanged) live.stop();
+    if (brainChanged) { live.stop(); if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); }   // ready again before you speak
     if (wakeChanged) { speech.stopWake(); startWakeWord(); }
     if ('radar' in patch) restartRadar();
     if ('updateToken' in patch) setupUpdates();

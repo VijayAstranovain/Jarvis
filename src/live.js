@@ -3,6 +3,7 @@
 // Uses your own Claude Code sign-in (Claude Code's documented "stream-json" headless mode).
 const { spawn } = require('child_process');
 const { catalogForPrompt } = require('./actions');
+const { partialSay, createSentenceStream } = require('./lag');
 
 const FORMAT = `Answer in exactly this shape, three lines, nothing before or after:
 TO_ME: yes or no  (no = these words were probably said to other people, not to you)
@@ -74,15 +75,26 @@ function createLiveBrain({ command, getConfig, log }) {
       let m; try { m = JSON.parse(line); } catch { continue; }
       if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta') {
         pending.text += m.event.delta.text;
-        const r = parseReply(pending.text);
-        if (!pending.saidEarly && r.toMe !== null && r.say && /JSON:/i.test(pending.text)) { pending.saidEarly = true; pending.onSay && r.toMe && pending.onSay(r.say); }
+        feedSay(pending);
       } else if (m.type === 'result') {
         const p = pending; pending = null; clearTimeout(killTimer);
         const text = p.text || (typeof m.result === 'string' ? m.result : '');
+        // Long sessions get slow: start a fresh one now, while nobody is waiting, instead of at the next question.
+        if (turns >= 40) setTimeout(() => { if (!pending) { stop(); start(); } }, 0);
         if (m.subtype !== 'success' && !text) { p.reject(new Error(m.subtype || 'brain error')); continue; }
         p.resolve(text);
       }
     }
+  }
+
+  // TO_ME must be known first; then every finished sentence of SAY goes to onSay right away.
+  function feedSay(p) {
+    if (!p.onSay || p.stream.ended) return;
+    const to = p.text.match(/TO_ME:\s*(yes|no)/i);
+    if (!to) return;
+    if (to[1].toLowerCase() === 'no') { p.stream.push('', true); return; }
+    const s = partialSay(p.text);
+    if (s) p.stream.push(s.text, s.complete);
   }
 
   function ask(message, { onSay, history = '' } = {}) {
@@ -92,7 +104,7 @@ function createLiveBrain({ command, getConfig, log }) {
       const intro = needsHistory ? `${systemPrompt(getConfig())}\n\n${history ? `Earlier conversation:\n${history}\n\n` : ''}` : '';
       const content = intro + message;
       needsHistory = false; turns++;
-      pending = { text: '', resolve, reject, onSay, saidEarly: false };
+      pending = { text: '', resolve, reject, onSay, stream: createSentenceStream(s => onSay && onSay(s)) };
       // Nothing back in 25 s (first start included) means something is wrong: give up so the standard brain can answer.
       killTimer = setTimeout(() => { log('live brain timed out; restarting'); const p = pending; pending = null; if (proc) { proc.kill(); proc = null; } if (p) p.reject(new Error('the fast brain did not answer')); }, 25000);
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
@@ -100,7 +112,8 @@ function createLiveBrain({ command, getConfig, log }) {
   }
 
   // A newer request replaces this one: forget its answer and start clean.
-  function cancel() { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); if (proc) { proc.kill(); proc = null; } p.reject(new Error('cancelled')); } }
+  // A fresh session starts straight away, so the next question doesn't wait for a cold start.
+  function cancel() { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); if (proc) { proc.kill(); proc = null; } p.reject(new Error('cancelled')); setTimeout(() => { if (!proc) start(); }, 0); } }
   function warm() { if (!proc) start(); }
   function stop() { if (proc) { proc.kill(); proc = null; } }
   return { ask, warm, stop, cancel, restart() { stop(); start(); } };

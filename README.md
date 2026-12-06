@@ -49,6 +49,8 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - `"fastBrain": true` (default) and `"liveModel": "haiku"`, the quickest. Use `"sonnet"` for smarter but slower replies.
 - If the fast session ever fails, Jarvis quietly falls back to the standard brain.
+- **He speaks sentence by sentence.** The first sentence plays as soon as the brain has written it, and with a natural voice the next sentence's audio is made while the first one plays. After a cancelled or very long conversation a fresh fast session is started straight away, so it's warm before you speak.
+- **Lag is measured.** Every reply writes a line to `jarvis.log` like `lag: hearing 600 ms, thinking to first word 900 ms, you stopped to first word 1500 ms`. Anything over 1.5 s is marked `(slow)`.
 
 ## A natural voice (English, Telugu, Hindi)
 

@@ -345,6 +345,69 @@ atest('Hermes not installed: a clear message, no crash', async () => {
   } finally { Object.assign(process.env, env); }
 });
 
+// ---- reply lag (#1)
+const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
+test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {
+  assert.deepEqual(splitSentences('Sure. Opening Chrome now, sir. Your mail is next!'), ['Sure. Opening Chrome now, sir.', 'Your mail is next!']);
+  assert.deepEqual(splitSentences('No full stop here'), ['No full stop here']);
+  assert.deepEqual(splitSentences('సరే సార్. ఇప్పుడే తెరుస్తున్నాను.', 4), ['సరే సార్.', 'ఇప్పుడే తెరుస్తున్నాను.']);
+  assert.deepEqual(splitSentences(''), []);
+});
+test('the first sentence is handed over while the brain is still writing', () => {
+  const got = [];
+  const st = createSentenceStream(s => got.push(s));
+  st.push('Opening YouTube'); assert.deepEqual(got, []);
+  st.push('Opening YouTube for lofi. Enjoy'); assert.deepEqual(got, ['Opening YouTube for lofi.']);
+  st.push('Opening YouTube for lofi. Enjoy the music, sir.', true);
+  assert.deepEqual(got, ['Opening YouTube for lofi.', 'Enjoy the music, sir.']);
+  st.push('more', true); assert.equal(got.length, 2);
+  assert.deepEqual(partialSay('TO_ME: yes\nSAY: Hello th'), { text: 'Hello th', complete: false });
+  assert.equal(partialSay('TO_ME: yes\nSAY: Hello there.\nJSON:').complete, true);
+});
+test('lag is measured step by step and slow replies are flagged', () => {
+  let t = 0; const lines = [];
+  const lagT = createLagTimer(l => lines.push(l), () => t);
+  lagT.start('wake'); t = 3000; lagT.mark('stopped'); t = 3600; lagT.mark('heard'); t = 4500; lagT.mark('firstWord'); lagT.mark('firstWord'); t = 6000; lagT.mark('planned');
+  const r = lagT.report();
+  assert.deepEqual([r.hear, r.think, r.total], [600, 900, 1500]);
+  assert.match(lines[0], /hearing 600 ms, thinking to first word 900 ms, full plan 2400 ms, you stopped to first word 1500 ms$/);
+  lagT.mark('heard'); t = 9000; lagT.mark('firstWord'); assert.match(lagT.report().line, /\(slow\)/);
+});
+atest('the fast brain speaks its first sentence before the reply is finished', async () => {
+  const { createLiveBrain } = require('../src/live');
+  const { EventEmitter } = require('events');
+  const cp = require('child_process'), realSpawn = cp.spawn;
+  let proc;
+  cp.spawn = () => { proc = new EventEmitter(); proc.stdout = new EventEmitter(); proc.stderr = new EventEmitter(); proc.stdin = { write() {} }; proc.kill = () => {}; return proc; };
+  try {
+    delete require.cache[require.resolve('../src/live')];
+    const live = require('../src/live').createLiveBrain({ command: () => 'claude', getConfig: () => ({ name: 'sir' }), log: () => {} });
+    const said = [];
+    const answer = live.ask('hi', { onSay: s => said.push(s) });
+    const delta = t => proc.stdout.emit('data', JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } }) + '\n');
+    delta('TO_ME: yes\nSAY: Opening Chrome for you, sir. ');
+    assert.deepEqual(said, ['Opening Chrome for you, sir.']);          // spoken already, the rest still coming
+    delta('Then your mail.\nJSON: {"actions":[]}');
+    proc.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success' }) + '\n');
+    await answer;
+    assert.deepEqual(said, ['Opening Chrome for you, sir.', 'Then your mail.']);
+    live.stop();
+  } finally { cp.spawn = realSpawn; delete require.cache[require.resolve('../src/live')]; }
+});
+atest('a natural voice makes sentence two while sentence one plays', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, log = [];
+  global.fetch = async (_url, opts) => { const t = JSON.parse(opts.body).text; log.push('make ' + t); return { ok: true, json: async () => ({ audios: [Buffer.from(t).toString('base64')] }) }; };
+  const player = { play: async a => { log.push('play ' + a.bytes.toString()); await new Promise(r => setTimeout(r, 5)); }, stop() {} };
+  try {
+    const sp = createSpeech('/x', () => ({ speakReplies: true, voiceProvider: 'sarvam', sarvamApiKey: 'k' }), () => false, () => {}, player);
+    let started = 0;
+    await sp.speak('Opening Chrome for you, sir. Then I will read your mail.', { onStart: () => started++ });
+    assert.deepEqual(log, ['make Opening Chrome for you, sir.', 'make Then I will read your mail.', 'play Opening Chrome for you, sir.', 'play Then I will read your mail.']);
+    assert.equal(started, 1);
+  } finally { global.fetch = realFetch; }
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

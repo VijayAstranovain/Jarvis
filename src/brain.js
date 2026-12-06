@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { catalogForPrompt } = require('./actions');
 const { parseReply, systemPrompt } = require('./live');
+const { partialSay, createSentenceStream } = require('./lag');
 
 function buildPrompt(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
@@ -195,9 +196,15 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
   const history = memory.history.slice(-8).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
-  let said = false;
+  const stream = createSentenceStream(s => onSay && onSay(s));
   const raw = await askChat(which, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
-    onText: t => { if (said || !onSay) return; const r = parseReply(t); if (r.toMe && r.say && /JSON:/i.test(t)) { said = true; onSay(r.say); } }
+    onText: t => {
+      if (!onSay || stream.ended) return;
+      const to = t.match(/TO_ME:\s*(yes|no)/i);
+      if (!to) return;
+      if (to[1].toLowerCase() === 'no') { stream.push('', true); return; }
+      const s = partialSay(t); if (s) stream.push(s.text, s.complete);
+    }
   });
   return raw;
 }
