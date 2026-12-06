@@ -40,7 +40,7 @@ Rules:
 - Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
 - For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). To send or reply, write the complete message in "body"; the user approves it first.
-- Use "hermes" (your back office) for remembering things across days, routines and recurring reminders like a morning briefing, phone messages on WhatsApp or Telegram, and the smart home.
+- Use "hermes" (your back office) only when the user asks you for something from earlier days, a routine or recurring reminder like a morning briefing, a phone message on WhatsApp or Telegram, or the smart home. Never for words said to someone else.
 - If the user tells you a lasting fact about themselves, put it in "remember" (short). Otherwise "".
 - "addressed": false if these words were probably said to other people, not to you (talking about Jarvis, quoting someone, half a conversation). Then return no actions.
 - If you are unsure what they want, ask one short question in "say" and return no actions.

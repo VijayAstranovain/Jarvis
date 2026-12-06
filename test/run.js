@@ -285,6 +285,7 @@ test('Hermes requests that change things ask first; questions do not', () => {
     { type: 'hermes', request: 'Unlock the front door' }, { type: 'hermes', request: 'Turn off the hall lights', risky: false }]);
   assert.deepEqual([a.risky, b.risky, c.risky, d.risky], [true, false, true, true]);
   assert.ok(changesSomething('reply to the plumber') && !changesSomething('what is on my morning briefing'));
+  assert.ok(!changesSomething('Remind me to send Ravi the file after lunch') && changesSomething('Remind Ravi on WhatsApp to send the file'));
   assert.ok(describe({ type: 'hermes', request: 'brief me' }).includes('brief me'));
 });
 test('Hermes setup keeps the user\'s own .env lines and turns on the local API server', () => {
