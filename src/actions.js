@@ -3,6 +3,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { changesSomething } = require('./hermes');
 
 const APPS = {
   chrome: 'chrome', browser: 'chrome', edge: 'msedge', firefox: 'firefox',
@@ -45,6 +46,7 @@ const CATALOG = {
   azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""} always asks first' },
   hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
   hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456} always asks first' },
+  hermes:      { risky: false, fields: '{"request": "the full request in plain words"} hands it to Hermes, your back office: memory across days, routines and recurring reminders (morning briefing), phone messages (WhatsApp, Telegram), smart home (Home Assistant). Anything that sends, unlocks or switches something asks first' },
   run_command: { risky: true,  fields: '{"command": "a PowerShell command", "summary": "what it does in a few plain words, e.g. check your processor, memory and disk space"} always asks first' },
   deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
   shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"} always asks first' }
@@ -58,7 +60,7 @@ function catalogForPrompt() {
 function normalize(actions) {
   return (actions || [])
     .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
-    .map(a => ({ ...a, risky: CATALOG[a.type].risky || a.risky === true }));
+    .map(a => ({ ...a, risky: CATALOG[a.type].risky || a.risky === true || (a.type === 'hermes' && changesSomething(a.request)) }));
 }
 
 function describe(a) {
@@ -95,6 +97,7 @@ function describe(a) {
     case 'hosting_do': return `Hostinger: ${String(a.kind || '').replace('_', ' ')} #${a.id}`;
     case 'run_command': return a.summary ? `${String(a.summary).charAt(0).toUpperCase() + String(a.summary).slice(1)}\n(runs a PowerShell command)` : `Run a PowerShell command:\n${String(a.command).slice(0, 300)}`;
     case 'deep_task': return `Big job: ${a.task}`;
+    case 'hermes': return `Ask Hermes: ${String(a.request || '').slice(0, 300)}`;
     case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
     default: return a.type;
   }
@@ -133,7 +136,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, hub, openAccounts }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, hub, openAccounts, hermes }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -205,6 +208,7 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
       case 'deep_task': return deepTask(String(a.task || ''), docsDir('work'));
+      case 'hermes': { if (!hermes) throw new Error("Hermes isn't connected. Open Settings › Hermes."); return hermes.ask(String(a.request || '')); }
       case 'shutdown': {
         const mode = a.mode || 'shutdown';
         if (mode === 'sleep') await ps('rundll32.exe powrprof.dll,SetSuspendState 0,1,0');

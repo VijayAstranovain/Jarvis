@@ -117,6 +117,14 @@ Jarvis checks every two hours and downloads in the background. When an update is
 
 **Shipping a new version:** change `"version"` in package.json and push a tag like `v0.6.1`, or run Actions › *Release Windows app* › Run workflow. GitHub builds the installer on its own Windows machine and publishes it to Releases; every PC running Jarvis picks it up.
 
+## Hermes: the back office
+
+Jarvis stays the face, the voice and the Windows hands; Claude Code stays the main brain. **Hermes** (Nous Research's open-source Hermes Agent) runs quietly behind him on this PC and looks after long-term memory, routines (a morning briefing, recurring reminders), phone messages (WhatsApp, Telegram) and the smart home (Home Assistant).
+
+- **Set up:** Settings › Hermes › **Install** (its official Windows installer opens in a window), then type `hermes model` there to pick its brain (your OpenRouter or Groq key is shared automatically). After that it starts with Jarvis.
+- **Use:** just ask, e.g. *"Jarvis, every morning at 8 give me a briefing"* or *"Jarvis, what did I tell you about the GST filing last week?"*
+- **Safety:** anything Hermes would send, post, pay, unlock or switch on/off shows a **Needs your OK** card first. Hermes listens only on this PC (127.0.0.1); its key is made by Jarvis and kept in your local settings.
+
 ## Safety
 
 - Jarvis never sends, posts, pays or deletes on its own. Emails and WhatsApp messages open as **drafts**.

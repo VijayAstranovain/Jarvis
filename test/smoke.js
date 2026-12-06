@@ -69,12 +69,18 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
       await shot(settings, 'settings-' + v);
     }
+    // Hermes page: its status shows (not installed on a test machine) and its key never reaches the window.
+    const hs = await js(`window.acc.call('hermesStatus')`);
+    ok(hs.ok && typeof hs.data.running === 'boolean', 'Hermes status answers (' + (hs.ok ? (hs.data.running ? 'running' : hs.data.installed ? 'installed' : 'not installed') : hs.error) + ')');
+    await js(`document.querySelector('[data-v="hermes"]').click()`); await wait(1500);
+    const hero = await js(`(document.getElementById('hermes-hero') || {}).textContent || ''`);
+    ok(/Hermes is|Hermes isn/.test(hero), 'Hermes page shows its status (' + hero.slice(0, 60) + ')');
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);
