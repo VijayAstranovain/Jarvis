@@ -17,7 +17,14 @@ const SESSION = 'jarvis-desktop';
 
 // Words that mean a request would change something in the world: these always need the user's OK first.
 const CHANGES = /\b(send|message|text|whatsapp|telegram|post|reply|call|pay|buy|order|delete|remove|cancel|unsubscribe|lock|unlock|open the door|turn (on|off)|switch (on|off)|restart|reboot|change|book|forward|share)\b/i;
-function changesSomething(request) { return CHANGES.test(String(request || '')); }
+// A note to self ("remind me to send the file", "what did I say about…") changes nothing, unless it reaches someone else.
+const FOR_ME = /^\s*(please\s+)?(remind me|remember|note|what|when|who|where|which|how|tell me|brief me|give me|list|show)\b/i;
+const REACHES_OTHERS = /\b(whatsapp|telegram|message|text|sms|email|mail|post|call|pay|buy|unlock|lock|turn|switch|delete)\b/i;
+function changesSomething(request) {
+  const r = String(request || '');
+  if (FOR_ME.test(r) && !REACHES_OTHERS.test(r)) return false;
+  return CHANGES.test(r);
+}
 
 // Adds Jarvis's lines to Hermes's .env without touching anything else already in it.
 function mergeEnv(existing, want) {

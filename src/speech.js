@@ -2,6 +2,7 @@
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const { synthesize } = require('./voice');
+const { splitSentences } = require('./lag');
 
 function psFile(scriptsDir, name, env) {
   return spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, name)],
@@ -36,7 +37,7 @@ function callAppsFrom(lines) {
 }
 
 function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
-  let speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null;
+  let speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null, epoch = 0;
 
   function windowsVoice(text) {
     return new Promise(resolve => {
@@ -49,22 +50,36 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
   }
 
   // Natural voice when one is set up (played in the overlay, which moves the mouth to it); Windows voice otherwise.
-  async function speak(text) {
-    stopSpeaking();
+  // One sentence at a time: the next sentence's voice is made while this one plays, so the first word comes sooner.
+  async function speak(text, { onStart } = {}) {
+    cut();
     const cfg = getConfig();
     if (!cfg.speakReplies || !text || isQuiet()) return;
     const id = ++speakId;
+    let started = false;
+    const begin = () => { if (!started) { started = true; onStart && onStart(); } };
     if (player) {
-      try {
-        const audio = await synthesize(text, cfg);
+      const parts = splitSentences(text);
+      const make = s => synthesize(s, cfg).catch(e => e);
+      let next = make(parts[0]), i = 0;
+      for (; i < parts.length; i++) {
+        const audio = await next;
         if (id !== speakId) return;                       // something newer started meanwhile
-        if (audio) { await player.play(audio); return; }
-      } catch (e) { log('natural voice failed, using the Windows voice: ' + e.message); }
-      if (id !== speakId) return;
+        if (!audio || audio instanceof Error) { if (audio) log('natural voice failed, using the Windows voice: ' + audio.message); break; }
+        next = i + 1 < parts.length ? make(parts[i + 1]) : null;
+        begin();
+        await player.play(audio);
+        if (id !== speakId) return;
+      }
+      if (i >= parts.length) return;
+      text = parts.slice(i).join(' ');
     }
+    begin();
     await windowsVoice(text);
   }
-  function stopSpeaking() { speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
+  function cut() { speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
+  // "stop" from outside: also ends any sentences still waiting their turn.
+  function stopSpeaking() { epoch++; cut(); }
 
   function startWake(onWake) {
     stopWake();
@@ -134,7 +149,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
     });
   }
 
-  return { speak, stopSpeaking, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, micUsers };
+  return { speak, stopSpeaking, epoch: () => epoch, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, micUsers };
 }
 
 module.exports = { createSpeech, callAppsFrom };

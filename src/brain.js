@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { catalogForPrompt } = require('./actions');
 const { parseReply, systemPrompt } = require('./live');
+const { partialSay, createSentenceStream } = require('./lag');
 
 function buildPrompt(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
@@ -39,7 +40,7 @@ Rules:
 - Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
 - For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). To send or reply, write the complete message in "body"; the user approves it first.
-- Use "hermes" (your back office) for remembering things across days, routines and recurring reminders like a morning briefing, phone messages on WhatsApp or Telegram, and the smart home.
+- Use "hermes" (your back office) only when the user asks you for something from earlier days, a routine or recurring reminder like a morning briefing, a phone message on WhatsApp or Telegram, or the smart home. Never for words said to someone else.
 - If the user tells you a lasting fact about themselves, put it in "remember" (short). Otherwise "".
 - "addressed": false if these words were probably said to other people, not to you (talking about Jarvis, quoting someone, half a conversation). Then return no actions.
 - If you are unsure what they want, ask one short question in "say" and return no actions.
@@ -195,9 +196,15 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
   const history = memory.history.slice(-8).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
-  let said = false;
+  const stream = createSentenceStream(s => onSay && onSay(s));
   const raw = await askChat(which, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
-    onText: t => { if (said || !onSay) return; const r = parseReply(t); if (r.toMe && r.say && /JSON:/i.test(t)) { said = true; onSay(r.say); } }
+    onText: t => {
+      if (!onSay || stream.ended) return;
+      const to = t.match(/TO_ME:\s*(yes|no)/i);
+      if (!to) return;
+      if (to[1].toLowerCase() === 'no') { stream.push('', true); return; }
+      const s = partialSay(t); if (s) stream.push(s.text, s.complete);
+    }
   });
   return raw;
 }

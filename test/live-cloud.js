@@ -29,7 +29,7 @@ const check = async (name, fn) => { try { await fn(); console.log('PASS ' + name
     });
     await check(`${which} brain knows when it is not being spoken to`, async () => {
       const plan = await brain.think('haan Ravi, I will send you the file after lunch, bye', cfg, memory, {}, {});
-      console.log(`     addressed=${plan.addressed} said "${plan.say}"`);
+      console.log(`     addressed=${plan.addressed} said "${plan.say}" actions: ${JSON.stringify(normalize(plan.actions).map(a => [a.type, a.risky]))}`);
       assert.equal(normalize(plan.actions).filter(a => a.risky).length, 0);
     });
     await check(`${which} asks before sending email`, async () => {
