@@ -38,6 +38,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [x] #1 Fix 1: Cut reply lag (Sun 6 Dec). Jarvis takes too long to answer. Measure each step (hearing, thinking, first spoken word) and get the first word out in under ~1.5 s: stream the reply, speak the first sentence while the rest is prepared, keep the fast brain warm.
 - [x] #2 Fix 2: Male/female voice choice works (Sun 6 Dec). Choosing a male or female voice in Settings › Voice doesn't change anything. Make each voice provider (Sarvam, ElevenLabs, OpenAI, Windows) honour the choice, with a Preview button.
 - [x] #3 Fix 3: Auto language: English stays English (Sun 6 Dec). On Auto, English speech is transcribed in mixed scripts/languages. Keep English as English: detect the language per utterance, fall back to the last language used, never translate the transcript.
+- [x] #56 Microphone: pick the built-in mic, and say why when he can't hear (Mon 7 Dec, reported by Vijay).
 - [ ] #4 Fix 4: Better replies, and always confirm after doing a task (Sun 6 Dec). Replies rated ~2/10. Short, natural, useful answers; after every action say what was done (or what failed).
 - [ ] #5 Fix 5: Know who is speaking (Mon 7 Dec). Recognise Vijay, Janu (his wife) and guests by voice; answer each by name; stop calling everyone 'sir'. Personal actions (mail, accounts) only for Vijay's voice. Voice samples enrolled once in Settings.
 - [ ] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
@@ -97,3 +98,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 6 Dec: #1 Cut reply lag (PR #53, v0.6.3). Speaks each sentence as soon as it's written, makes the next voice while one plays, keeps the fast brain warm, logs lag per step. Also: start.bat waits for the old Jarvis to close (fixed a flaky Windows check).
 - 7 Dec: #2 Male/female voice (PR #54, v0.6.4). One Male/Female choice for every voice, with Preview. Cause: the female Sarvam names were old ones Sarvam now rejects, so he fell back to the male Windows voice.
 - 7 Dec: #3 English stays English (PR #55, v0.6.5). On Auto each sentence's language is checked; a doubtful guess is heard again in the last language used. Never translated.
+- 7 Dec: #56 Microphone (PR #57, v0.6.6). Settings › Hearing lists every microphone with a Test bar; a broken one falls back to the others; when he can't hear he says why.
