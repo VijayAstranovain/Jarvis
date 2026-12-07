@@ -350,43 +350,70 @@
   showLabel();
 
   // ---------- always-on microphone: claps + level meter ----------
-  let clap = null;
+  // Uses the microphone chosen in Settings › Hearing (renderer/mic.js), and opens it again when that changes.
+  let clap = null, micNow = null, micKey = null, micTimer = null, micWarned = 0;
+  const micWant = () => ({ id: cfg.micId || '', label: cfg.micLabel || '' });
+  // Tells you once a minute at most why he can't hear, with the way to fix it.
+  function micProblem(e) {
+    if (Date.now() - micWarned < 60000) return;
+    micWarned = Date.now();
+    card('error', esc(e.message || 'The microphone is not working.') + ' <a href="#" data-mic-help>Open settings</a>', 20000)
+      .querySelector('[data-mic-help]').onclick = ev => { ev.preventDefault(); J.send('open-settings', e.kind === 'blocked' ? 'mic-privacy' : 'hearing'); };
+  }
+  function levelOf(analyser, buf) {
+    analyser.getFloatTimeDomainData(buf);
+    let peak = 0, sum = 0;
+    for (const v of buf) { const a = Math.abs(v); if (a > peak) peak = a; sum += v * v; }
+    return { peak, rms: Math.sqrt(sum / buf.length) };
+  }
   async function startMic() {
+    micKey = JSON.stringify(micWant());
+    if (micTimer) { clearInterval(micTimer); micTimer = null; }
+    if (micNow) { micNow.stream.getTracks().forEach(t => t.stop()); micNow.ac.close().catch(() => {}); micNow = null; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const { stream } = await window.JarvisMic.open(micWant(), { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
       const ac = new AudioContext();
       const analyser = ac.createAnalyser(); analyser.fftSize = 512;
       ac.createMediaStreamSource(stream).connect(analyser);
+      micNow = { stream, ac };
       const buf = new Float32Array(analyser.fftSize);
-      clap = window.createClapDetector({ sensitivity: cfg.clapSensitivity, onDoubleClap: () => J.send('wake', 'clap') });
-      setInterval(() => {
-        analyser.getFloatTimeDomainData(buf);
-        let peak = 0, sum = 0;
-        for (const v of buf) { const a = Math.abs(v); if (a > peak) peak = a; sum += v * v; }
-        const rms = Math.sqrt(sum / buf.length);
+      if (!clap) clap = window.createClapDetector({ sensitivity: cfg.clapSensitivity, onDoubleClap: () => J.send('wake', 'clap') });
+      micTimer = setInterval(() => {
+        const { peak, rms } = levelOf(analyser, buf);
         level = level * 0.7 + rms * 0.3;
         if (cfg.clap && state === 'idle' && !mode.quiet) clap.frame(peak, rms, performance.now());
       }, 12);
-    } catch (e) { card('error', 'Microphone is blocked. Allow it in Windows Settings › Privacy › Microphone.', 15000); }
+      // A microphone unplugged or switched off: try again (another one if needed).
+      stream.getAudioTracks().forEach(t => t.onended = () => setTimeout(startMic, 1500));
+    } catch (e) { micProblem(e); }
   }
   startMic();
+  J.on('config', () => { if (micKey !== null && JSON.stringify(micWant()) !== micKey) startMic(); });
+  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => { if (!micNow) startMic(); });
 
   // ---------- recording one command (used when a Whisper key is set) ----------
+  // Measures its own loudness, so it still knows when you've stopped talking if the always-on meter isn't running.
   J.on('record', async opts => {
     const followUp = Boolean(opts && opts.followUp);
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch { J.send('audio-empty'); return; }
+    let mic;
+    try { mic = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true }); }
+    catch (e) { micProblem(e); J.send('audio-empty'); return; }
+    const stream = mic.stream;
+    const ac = new AudioContext(), analyser = ac.createAnalyser(); analyser.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    let own = 0;
     const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     const start = performance.now(); let spoke = false, quietSince = start;
     const check = setInterval(() => {
-      const now = performance.now(), loud = level > 0.018;
+      own = own * 0.7 + levelOf(analyser, buf).rms * 0.3;
+      const now = performance.now(), loud = Math.max(own, level) > 0.018;
       if (loud) { spoke = true; quietSince = now; }
       if ((spoke && now - quietSince > 1500) || (!spoke && now - start > (followUp ? 5000 : 6000)) || now - start > 20000) { clearInterval(check); rec.stop(); }
     }, 60);
     rec.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop());
+      stream.getTracks().forEach(t => t.stop()); ac.close().catch(() => {});
       if (!spoke || !chunks.length) { J.send('audio-empty'); return; }
       J.send('audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
     };
@@ -452,7 +479,7 @@
       return;
     }
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const { stream: mic } = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       recorders.push(clipRecorder(mic, 'you', { threshold: 0.012 }));
     } catch (e) { card('error', 'Could not open the microphone for notes.', 10000); }
     if (m.callAudio) {

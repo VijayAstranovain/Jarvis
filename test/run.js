@@ -520,6 +520,47 @@ atest('a fixed language in Settings is always sent, with no re-check', async () 
   } finally { global.fetch = realFetch; }
 });
 
+// ---- #56 microphone choice
+const Mic = require('../renderer/mic');
+const DEVS = [
+  { kind: 'audioinput', deviceId: 'default', label: 'Default - Headset (Bluetooth)' },
+  { kind: 'audioinput', deviceId: 'communications', label: 'Communications - Headset' },
+  { kind: 'audioinput', deviceId: 'hs1', label: 'Headset (Bluetooth)' },
+  { kind: 'audioinput', deviceId: 'mix', label: 'Stereo Mix (Realtek Audio)' },
+  { kind: 'audioinput', deviceId: 'arr', label: 'Microphone Array (Intel Smart Sound Technology)' },
+  { kind: 'audiooutput', deviceId: 'spk', label: 'Speakers' }
+];
+test('the microphone list shows real microphones only', () => {
+  assert.deepEqual(Mic.inputs(DEVS).map(d => d.deviceId), ['hs1', 'arr']);
+});
+test('your chosen microphone is found by id, or by name when Windows changes the id', () => {
+  assert.equal(Mic.pick(DEVS, { id: 'arr', label: '' }), 'arr');
+  assert.equal(Mic.pick(DEVS, { id: 'old-id', label: 'Microphone Array (Intel Smart Sound Technology)' }), 'arr');
+  assert.equal(Mic.pick(DEVS, { id: 'gone', label: 'USB mic' }), '');
+  assert.equal(Mic.pick(DEVS, {}), '');
+});
+test('if a microphone fails, the next tried is Windows default, then built-in ones first', () => {
+  assert.deepEqual(Mic.order(DEVS, { id: 'hs1' }), ['hs1', '', 'arr']);
+  assert.deepEqual(Mic.order(DEVS, {}), ['', 'arr', 'hs1']);
+});
+test('microphone errors say what to do', () => {
+  assert.match(Mic.reason({ name: 'NotAllowedError' }).text, /Let desktop apps access your microphone/);
+  assert.equal(Mic.reason({ name: 'NotFoundError' }).kind, 'none');
+  assert.equal(Mic.reason({ name: 'NotReadableError' }).kind, 'busy');
+});
+atest('a broken default microphone falls back to the built-in one', async () => {
+  const tried = [];
+  const md = { enumerateDevices: async () => DEVS, getUserMedia: async c => { const id = c.audio.deviceId && c.audio.deviceId.exact; tried.push(id || 'default'); if (id !== 'arr') { const e = new Error('busy'); e.name = 'NotReadableError'; throw e; } return { getAudioTracks: () => [{ label: 'Microphone Array' }] }; } };
+  const r = await Mic.open({}, { echoCancellation: true }, md);
+  assert.equal(r.deviceId, 'arr'); assert.deepEqual(tried, ['default', 'arr']);
+});
+atest('a microphone blocked by Windows privacy stops at once with the fix', async () => {
+  let calls = 0;
+  const md = { enumerateDevices: async () => DEVS, getUserMedia: async () => { calls++; const e = new Error('denied'); e.name = 'NotAllowedError'; throw e; } };
+  await assert.rejects(Mic.open({}, {}, md), e => e.kind === 'blocked' && /Privacy/.test(e.message));
+  assert.equal(calls, 1);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

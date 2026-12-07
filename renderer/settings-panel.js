@@ -54,6 +54,11 @@
         `<div class="hero ${whisper ? 'good' : 'warn'}"><div><b>${whisper ? 'Jarvis hears you with Whisper' : 'Jarvis is using the basic Windows recognizer'}</b><p>${whisper
           ? 'Accurate with Indian English, Telugu, Hindi and mixed speech.'
           : 'It often misses words, cuts you off mid-sentence and doesn’t know Telugu or Hindi. A free Groq key fixes this: it switches Jarvis to Whisper large-v3, which handles Indian accents and mixed languages well. Groq’s free tier is plenty for personal use.'}</p></div>${whisper ? '' : '<button class="primary" data-help="groq">Get a free Groq key ↗</button>'}</div>`,
+        group('Microphone', [
+          row('Listen with', 'Pick the microphone Jarvis should use, for example the laptop’s built-in one. If it can’t be opened he tries the others.', `<select class="f sel" id="mic-pick"><option value="">Windows default</option></select>`, 'mic'),
+          row('Test', 'Talk for a few seconds: the bar should move.', `<div class="btns"><div class="meter" id="mic-meter" style="width:140px;height:8px;border-radius:4px;background:rgba(127,140,160,.25);overflow:hidden;align-self:center"><i style="display:block;height:100%;width:0;background:#3ec98e;transition:width .08s"></i></div><button data-mictest>Test</button></div>`),
+          row('Windows switches', 'If no microphone shows here, turn on “Let desktop apps access your microphone”. Without a Groq or OpenAI key, Windows’ default microphone is used.', `<div class="btns"><button data-micset="privacy">Microphone privacy ↗</button><button data-micset="sound">Sound settings ↗</button></div>`)
+        ]),
         group('Speech to text', [
           row('Groq key <span class="tag cy">free · recommended</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
           row('OpenAI key', 'Optional. Used if there’s no Groq key. Also enables the OpenAI voice.', key('openaiApiKey', 'openai')),
@@ -158,6 +163,40 @@
     catch (e) { window.toast && window.toast(e.message); }
   }
 
+  // Settings › Hearing › Microphone: the list (names show once the microphone is allowed), choosing one, and a level test.
+  async function micSection(main) {
+    const sel = main.querySelector('#mic-pick'); if (!sel || !navigator.mediaDevices) return;
+    const M = window.JarvisMic;
+    let devices = [];
+    try { devices = await navigator.mediaDevices.enumerateDevices(); } catch {}
+    if (M.inputs(devices).some(d => !d.label)) {   // names are hidden until the microphone has been opened once
+      try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); devices = await navigator.mediaDevices.enumerateDevices(); }
+      catch (e) { window.toast && window.toast(M.reason(e).text); }
+    }
+    const list = M.inputs(devices);
+    const chosen = M.pick(devices, { id: C.cfg.micId, label: C.cfg.micLabel });
+    sel.innerHTML = '<option value="">Windows default</option>' + list.map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === chosen ? 'selected' : ''}>${esc(d.label || 'Microphone ' + (i + 1))}${M.BUILT_IN.test(d.label) ? ' (built-in)' : ''}</option>`).join('');
+    sel.dataset.count = String(list.length);
+    if ((C.cfg.micId || C.cfg.micLabel) && !chosen && list.length) window.toast && window.toast('The microphone you chose isn’t connected; Jarvis uses Windows default for now.');
+    sel.onchange = async () => { const d = list.find(x => x.deviceId === sel.value); await save({ micId: sel.value, micLabel: d ? d.label : '' }, d ? 'Jarvis now listens with ' + d.label : 'Jarvis now uses Windows default'); };
+    const btn = main.querySelector('[data-mictest]'), bar = main.querySelector('#mic-meter i');
+    btn.onclick = async () => {
+      btn.disabled = true;
+      let mic;
+      try { mic = await M.open({ id: sel.value, label: (list.find(x => x.deviceId === sel.value) || {}).label || '' }, { echoCancellation: false, noiseSuppression: false, autoGainControl: true }); }
+      catch (e) { window.toast && window.toast(e.message); btn.disabled = false; return; }
+      const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(mic.stream).connect(an);
+      const buf = new Float32Array(an.fftSize); let best = 0;
+      window.toast && window.toast('Listening with ' + (mic.label || 'the microphone') + '… say something');
+      const timer = setInterval(() => { an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; const r = Math.sqrt(sum / buf.length); best = Math.max(best, r); bar.style.width = Math.min(100, r * 900) + '%'; }, 60);
+      setTimeout(() => {
+        clearInterval(timer); bar.style.width = '0'; mic.stream.getTracks().forEach(t => t.stop()); ac.close().catch(() => {}); btn.disabled = false;
+        window.toast && window.toast(best > 0.02 ? 'Heard you clearly with ' + (mic.label || 'this microphone') : best > 0.004 ? 'Very quiet. Move closer, or raise the microphone level in Sound settings.' : 'Heard nothing. Pick another microphone, or check it isn’t muted.');
+      }, 5000);
+    };
+    main.querySelectorAll('[data-micset]').forEach(b => b.onclick = () => call('micSettings', { what: b.dataset.micset }));
+  }
+
   async function hermesHero(main) {
     const el = main.querySelector('#hermes-hero'); if (!el) return;
     let s; try { s = await call('hermesStatus'); } catch (e) { s = { installed: false, running: false, error: e.message }; }
@@ -198,6 +237,7 @@
       catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; }
     });
     if (v === 'hermes') hermesHero(main);
+    if (v === 'hearing') micSection(main);
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });
     const radar = () => { const r = { ...C.cfg.radar }; q('[data-radar]').forEach(el => { const k = el.dataset.radar; r[k] = k === 'enabled' ? el.classList.contains('on') : k === 'watch' ? el.value.split('\n') : Number(el.value); }); return r; };
     q('.sw[data-radar]').forEach(b => b.onclick = async () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); await save({ radar: radar() }); C.cfg.radar = radar(); });
