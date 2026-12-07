@@ -33,6 +33,7 @@ jobs:
           $v = node -p "require('./package.json').version"
           gh release view "v$v" -R $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) { "skip=true" >> $env:GITHUB_OUTPUT; Write-Output "v$v is already released" } else { "skip=false" >> $env:GITHUB_OUTPUT; Write-Output "Releasing v$v" }
+          exit 0
       - uses: actions/setup-node@v4
         if: steps.check.outputs.skip != 'true'
         with:
