@@ -94,6 +94,13 @@ app.whenReady().then(async () => {
     // Hearing page: Auto explains that English stays English.
     await js(`document.querySelector('[data-v="hearing"]').click()`); await wait(500);
     ok(await js(`/English stays English/.test(document.querySelector('main').textContent)`), 'Hearing page says English stays English on Auto');
+    // Hearing page: a microphone picker with a Test button, and Windows' microphone switches.
+    await wait(1500);
+    ok(await js(`!!document.getElementById('mic-pick') && !!document.querySelector('[data-mictest]') && !!document.querySelector('[data-micset="privacy"]')`), 'Hearing page lets you pick and test the microphone (' + await js(`(document.getElementById('mic-pick') || {}).dataset?.count || '?'`) + ' found)');
+    const ms = await js(`window.acc.call('saveConfig', { micId: 'x', micLabel: 'Microphone Array' })`);
+    const mc = await js(`window.acc.call('config')`);
+    ok(ms.ok && mc.data.cfg.micLabel === 'Microphone Array', 'the chosen microphone is saved');
+    await js(`window.acc.call('saveConfig', { micId: '', micLabel: '' })`);
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);

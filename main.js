@@ -88,7 +88,7 @@ function createWindow() {
     setTimeout(() => { say(`Online, ${cfg.name}.`); checkBrain(); }, 600);
   });
 }
-const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, presence: Boolean(cfg.presence && cfg.camera !== false) });
+const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false) });
 const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '' }); if (tray) tray.setContextMenu(trayMenu()); };
 
 function trayMenu() {
@@ -473,7 +473,10 @@ ipcMain.on('audio-empty', () => setState('idle'));
 ipcMain.on('segment', (_e, s) => { if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
 ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
-ipcMain.on('open-settings', () => openAccounts('general'));
+ipcMain.on('open-settings', (_e, what) => {
+  if (what === 'mic-privacy' && process.platform === 'win32') shell.openExternal('ms-settings:privacy-microphone');
+  openAccounts(what === 'hearing' || what === 'mic-privacy' ? 'hearing' : 'general');
+});
 ipcMain.on('notice', (_e, msg) => log('overlay: ' + msg));
 ipcMain.on('played', (_e, id) => { const r = pending.get(id); if (r) { pending.delete(id); r(); } });
 // You sat back down after a while away: a short greeting, unless you're on a call or it's quiet time.
@@ -514,7 +517,7 @@ function openAccounts(view) {
 const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
-  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str',
+  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
@@ -641,6 +644,8 @@ function setupAccountsIpc() {
     const done = r => resolve({ ...(r || { provider: 'windows', voice: 'Windows voice', fallback: '' }) });
     speech.speak(`Hello ${cfg.name || 'sir'}. This is how I sound.`, { force: true, onStart: done }).then(done, e => done({ provider: 'windows', voice: 'Windows voice', fallback: e.message }));
   }));
+  // Settings › Hearing: Windows' own microphone pages (privacy switch, and sound devices).
+  h('micSettings', ({ what }) => { if (process.platform === 'win32') shell.openExternal(what === 'sound' ? 'ms-settings:sound' : 'ms-settings:privacy-microphone'); return true; });
   h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());

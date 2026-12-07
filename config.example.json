@@ -12,6 +12,8 @@
   "groqModel": "",
   "openrouterModel": "",
   "language": "auto",
+  "micId": "",
+  "micLabel": "",
   "wakeWord": true,
   "clap": true,
   "clapSensitivity": 0.55,

@@ -67,6 +67,12 @@ Out of the box Jarvis uses the Windows voice. Add one key to config.json for a n
 
 These voice services charge per use. If a voice call fails, Jarvis falls back to the Windows voice for that sentence.
 
+## Microphone
+
+Settings › Hearing › **Listen with** lists every microphone on the PC (the laptop's built-in one is marked *built-in*). Pick one and press **Test**: the bar moves while you talk. If the chosen microphone can't be opened, Jarvis tries Windows default and then the others. When he can't hear at all he says why (Windows privacy switch off, no microphone, or busy in another app), with a link to the right Windows setting.
+
+The free Windows recognizer (used without a Groq or OpenAI key, and for the "Jarvis" wake word) always listens with Windows' default microphone: set that under **Sound settings**.
+
 ## Hearing: English stays English
 
 With a Groq or OpenAI key, Jarvis hears you with Whisper. On **Auto** (Settings › Hearing › Language you speak) each sentence's language is detected and checked: if English comes back in Hindi or Urdu script, as some other language, or in mixed scripts, Jarvis hears that clip again in the language you used last. Telugu and Hindi stay in their own script. Nothing is ever translated. Pick a fixed language there to skip the check.
