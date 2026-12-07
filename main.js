@@ -162,7 +162,8 @@ async function wake(source, confidence) {
   }
   if (source === 'unsleep') return;
   if (voiceAsk) { speech.stopSpeaking(); listenForAnswer(); return; }   // answering "Shall I…?"
-  if (busy) { if (source !== 'wake-word') speech.stopSpeaking(); return; }
+  // Called while talking: stop mid-sentence and listen (barge-in). Saying "Jarvis" works too.
+  if (busy) { speech.stopSpeaking(); if (phase !== 'thinking' && speech.hasWhisper()) { setState('listening'); send('record'); } return; }
   // In meeting mode the transcript itself carries "Jarvis, …" commands. Just cut the current clip short so it's heard fast.
   if (meeting && source === 'wake-word') { if (speech.hasWhisper()) send('meeting-flush'); return; }
   speech.stopSpeaking();
