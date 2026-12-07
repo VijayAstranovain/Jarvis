@@ -465,11 +465,28 @@ ipcMain.on('text', (_e, m) => typeof m === 'string' ? handle(m) : m && handle(St
 ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) { pending.delete(id); r(Boolean(ok)); } });
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
+ipcMain.on('audio-meta', (_e, m) => log('heard audio: ' + JSON.stringify(m || {})));
 ipcMain.on('audio', async (_e, bytes) => {
-  try { lag.mark('stopped'); setState('thinking'); handle(await speech.transcribe(Buffer.from(bytes)), { voice: true }); }
-  catch (e) { setState('idle'); send('error', e.message); log(e.message); }
+  try {
+    lag.mark('stopped'); setState('thinking');
+    const text = await speech.transcribe(Buffer.from(bytes));
+    log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
+    if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
+    handle(text, { voice: true });
+  }
+  catch (e) { setState('idle'); send('error', 'Hearing failed: ' + e.message); log('transcribe failed: ' + e.message); }
 });
-ipcMain.on('audio-empty', () => setState('idle'));
+// He listened but heard nothing: say why instead of going quiet.
+ipcMain.on('audio-empty', (_e, info) => {
+  info = info || {};
+  log('heard nothing: ' + JSON.stringify(info));
+  setState('idle');
+  if (voiceAsk || info.reason === 'mic' || info.reason === 'follow-up') return;
+  const msg = info.reason === 'silent-mic'
+    ? `I can't hear anything from the microphone${info.mic ? ' (' + info.mic + ')' : ''}. Check it in Settings › Hearing.`
+    : "I didn't hear anything. Press Ctrl+Space and start speaking when the ring turns red.";
+  send('error', msg);
+});
 ipcMain.on('segment', (_e, s) => { if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
 ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
