@@ -33,6 +33,7 @@ const CATALOG = {
   look:        { risky: false, fields: '{"source": "camera | screen", "question": "what to find out"} takes one webcam photo or screenshot and answers' },
   meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
+  close_window: { risky: false, fields: '{"app": "" for the window in front, or an app name like chrome} closes a window the normal way (never deletes anything) — when told to close this, close the window, close Chrome' },
   quit:        { risky: false, fields: '{} close Jarvis completely (when told to quit, exit, close yourself)' },
   nap:         { risky: false, fields: '{} close your eyes and get out of the way until woken (when told to sleep, go away, be quiet)' },
   meeting_mark:  { risky: false, fields: '{"text": "..."} highlight a point in the current meeting notes' },
@@ -59,10 +60,12 @@ function catalogForPrompt() {
 }
 
 // Enforce: unknown actions dropped; always-risky actions stay risky whatever the brain said.
+const MAY_ASK = new Set(['keys', 'type_text', 'hermes']);
 function normalize(actions) {
   return (actions || [])
     .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
-    .map(a => ({ ...a, risky: CATALOG[a.type].risky || a.risky === true || (a.type === 'hermes' && changesSomething(a.request)) }));
+    // Safe actions he asked for are just done: the brain can't turn them into a popup. Only keys and typing keep its caution.
+    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'hermes' && changesSomething(a.request)) }));
 }
 
 function describe(a) {
@@ -87,6 +90,7 @@ function describe(a) {
     case 'meeting_mark': return `Highlight: ${a.text}`;
     case 'nap': return 'Go to sleep';
     case 'quit': return 'Quit Jarvis';
+    case 'close_window': return a.app ? `Close ${a.app}` : 'Close this window';
     case 'update_self': return 'Check for updates';
     case 'open_accounts': return 'Open Accounts';
     case 'email_triage': return `Check unread mail${a.account && a.account !== 'all' ? ` in ${a.account}` : ' in all mailboxes'}`;
@@ -182,6 +186,13 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
         await openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(a.text || '')}`); return null;
       }
       case 'type_text': await ps(`Start-Sleep -Milliseconds 400; (New-Object -ComObject WScript.Shell).SendKeys(${psq(sendKeysEscape(a.text || ''))})`); return null;
+      case 'close_window': {
+        const app = String(a.app || '').trim().replace(/\.exe$/i, '');
+        if (!app || /^(this|that|it|window|current)$/i.test(app)) { await ps("Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).SendKeys('%{F4}')"); return null; }
+        const name = (APPS[app.toLowerCase()] || app).replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
+        const out = await ps(`$p = Get-Process -Name ${psq(name)} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }; foreach ($x in $p) { [void]$x.CloseMainWindow() }; @($p).Count`);
+        return Number(String(out).trim()) ? null : `I couldn't find ${app} open.`;
+      }
       case 'keys': {
         if (/win\s*\+\s*d/i.test(a.combo)) { await ps('(New-Object -ComObject Shell.Application).ToggleDesktop()'); return null; }
         await ps(`Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).SendKeys(${psq(comboToSendKeys(a.combo))})`); return null;

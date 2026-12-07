@@ -208,6 +208,12 @@ atest('"update yourself" is an action that never needs approval and reports back
   assert.match(await ex({ type: 'update_self' }), /latest version/);
 });
 
+test('"close" is a safe action and never a popup; delete-like actions still ask', () => {
+  const [c] = normalize([{ type: 'close_window', app: 'chrome', risky: true }]);
+  assert.equal(c.risky, false);
+  assert.equal(normalize([{ type: 'run_command', command: 'Remove-Item x' }])[0].risky, true);
+  assert.equal(normalize([{ type: 'keys', combo: 'shift+delete', risky: true }])[0].risky, true);
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);
