@@ -78,8 +78,9 @@ app.whenReady().then(async () => {
     // Hermes page: its status shows (not installed on a test machine) and its key never reaches the window.
     const hs = await js(`window.acc.call('hermesStatus')`);
     ok(hs.ok && typeof hs.data.running === 'boolean', 'Hermes status answers (' + (hs.ok ? (hs.data.running ? 'running' : hs.data.installed ? 'installed' : 'not installed') : hs.error) + ')');
-    await js(`document.querySelector('[data-v="hermes"]').click()`); await wait(1500);
-    const hero = await js(`(document.getElementById('hermes-hero') || {}).textContent || ''`);
+    await js(`document.querySelector('[data-v="hermes"]').click()`);
+    let hero = '';   // the status check can take a few seconds on a slow machine
+    for (let i = 0; i < 20 && !/Hermes is|Hermes isn/.test(hero); i++) { await wait(750); hero = await js(`(document.getElementById('hermes-hero') || {}).textContent || ''`); }
     ok(/Hermes is|Hermes isn/.test(hero), 'Hermes page shows its status (' + hero.slice(0, 60) + ')');
     // Voice page: male/female choice with a Preview button; choosing Female offers only female speakers.
     await js(`document.querySelector('[data-v="voice"]').click()`); await wait(500);

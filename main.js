@@ -31,6 +31,11 @@ const store = configStore.create(app.getPath('userData'));
 let cfg = store.load();
 let memory = store.loadMemory();
 let win, tray, busy = false, wakeMuted = false;
+// Told to sleep: stays asleep until called by name, the hotkey, the tray or a click. Claps, the camera and radar can't wake it.
+let sleeping = false;
+const LOUD_WAKES = new Set(['unsleep', 'hotkey', 'tray', 'menu', 'orb', 'panel', 'relaunch', 'wake-word']);
+function goToSleep(why) { sleeping = true; if (why !== 'brain') speech.stopSpeaking(); setState('idle'); send('nap'); log('sleeping: ' + (why || 'asked')); }
+function quitJarvis() { log('quit: asked'); speech.stopSpeaking(); setTimeout(() => app.quit(), 600); }
 let meeting = null, meetingAuto = false, onCall = [];
 const pending = new Map();
 let nextId = 1;
@@ -105,9 +110,10 @@ function trayMenu() {
     { label: 'Meeting notes folder', click: () => shell.openPath(docs('meetings')) },
     { label: 'What Jarvis remembers', click: () => openAccounts('memory') },
     { label: 'Connect brain (Claude Code)', click: connectBrain },
-    { label: 'Check for updates', click: () => checkUpdates(true), enabled: app.isPackaged },
+    { label: 'Check for updates', click: () => checkUpdates(true).then(t => say(t)) },
     { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
+    { label: 'Sleep until I call', click: () => goToSleep('tray') },
     { label: 'Quit Jarvis', click: () => app.quit() }
   ]);
 }
@@ -147,9 +153,17 @@ async function say(text) { if (!text) return; send('reply', text); if (!quiet())
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
 function speakPart(text) { if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
 
-async function wake(source) {
+async function wake(source, confidence) {
+  if (sleeping) {
+    if (!LOUD_WAKES.has(source)) { log(`asleep, ignored ${source}`); return; }
+    // The Windows listener mishears often; asleep, only a clear "Jarvis" counts.
+    if (source === 'wake-word' && typeof confidence === 'number' && confidence < (cfg.sleepWakeConfidence || 0.85)) { log(`asleep, ignored a faint "Jarvis" (${confidence})`); return; }
+    sleeping = false; send('wake-up'); log(`woke via ${source}`);
+  }
+  if (source === 'unsleep') return;
   if (voiceAsk) { speech.stopSpeaking(); listenForAnswer(); return; }   // answering "Shall I…?"
-  if (busy) { if (source !== 'wake-word') speech.stopSpeaking(); return; }
+  // Called while talking: stop mid-sentence and listen (barge-in). Saying "Jarvis" works too.
+  if (busy) { speech.stopSpeaking(); if (phase !== 'thinking' && speech.hasWhisper()) { setState('listening'); send('record'); } return; }
   // In meeting mode the transcript itself carries "Jarvis, …" commands. Just cut the current clip short so it's heard fast.
   if (meeting && source === 'wake-word') { if (speech.hasWhisper()) send('meeting-flush'); return; }
   speech.stopSpeaking();
@@ -164,11 +178,13 @@ async function wake(source) {
 const execute = actions.createExecutor({
   openExternal: url => shell.openExternal(url),
   hub, openAccounts: () => openAccounts('email'),
+  updateSelf: () => checkUpdates(true),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
   hermes,
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
-  nap: () => send('nap'),
+  nap: () => goToSleep('brain'),
+  quit: () => quitJarvis(),
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } }
 });
 
@@ -184,6 +200,9 @@ async function handle(text, { force = false, image = null, voice = false } = {})
     if (busy) { send('heard', text); send('error', 'Say “yes” or “no”, or tap Allow or Skip.'); setState('acting'); return; }
   }
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+  // Sleep and quit never wait on the brain.
+  if (!image && /^(jarvis[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( jarvis)?[.!]?$/i.test(text)) { send('heard', text); goToSleep('voice'); return; }
+  if (!image && /^(jarvis[, ]+)?(quit|exit|close yourself|shut yourself down|quit jarvis)( jarvis)?[.!]?$/i.test(text)) { send('heard', text); quitJarvis(); return; }
   if (/^(stop|cancel|never ?mind|shut up|wait)\.?$/i.test(text) && !image) {
     speech.stopSpeaking(); if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState('idle'); return;
   }
@@ -400,11 +419,34 @@ async function checkBrain() {
 }
 
 let updater = null, updateTimer = null;
-function setupUpdates() {
-  if (!app.isPackaged) return;
+// Updates come from the private GitHub repo, so they need a GitHub sign-in. Jarvis uses, in order: a token set in
+// settings, a GitHub account added in Accounts, or the GitHub CLI already signed in on this PC ("gh auth token").
+const updateInfo = { source: '', lastCheck: 0, lastError: '', latest: '' };
+let ghCliToken = null;
+function tokenFromGhCli() {
+  if (ghCliToken !== null) return Promise.resolve(ghCliToken);
+  return new Promise(resolve => {
+    require('child_process').execFile('gh', ['auth', 'token'], { windowsHide: true, timeout: 8000, shell: process.platform === 'win32' }, (err, out) => {
+      ghCliToken = !err && /^(gh[opsu]_|github_pat_)\w+/.test(String(out).trim()) ? String(out).trim() : '';
+      resolve(ghCliToken);
+    });
+  });
+}
+async function resolveUpdateToken() {
+  if (cfg.updateToken) { updateInfo.source = 'settings'; return cfg.updateToken; }
+  const acc = accounts.updateToken();
+  if (acc) { updateInfo.source = 'GitHub account in Accounts'; return acc; }
+  const cli = await tokenFromGhCli();
+  if (cli) { updateInfo.source = 'GitHub CLI on this PC'; return cli; }
+  updateInfo.source = '';
+  return '';
+}
+async function setupUpdates() {
+  if (!app.isPackaged) { updateInfo.lastError = 'Running from a folder copy: only the installed app updates itself.'; return; }
   try { updater = updater || require('electron-updater').autoUpdater; } catch (e) { log('updater missing: ' + e.message); return; }
-  const token = updateToken();
-  if (!token) { log('auto-update off: connect a GitHub account (Accounts) and tick "Use for Jarvis updates", or set updateToken'); return; }
+  const token = await resolveUpdateToken();
+  if (!token) { updateInfo.lastError = 'No GitHub sign-in for updates. Add your GitHub account in Accounts.'; log('auto-update off: ' + updateInfo.lastError); return; }
+  updateInfo.lastError = '';
   updater.logger = { info: log, warn: log, error: log, debug() {} };
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
@@ -416,24 +458,39 @@ function setupUpdates() {
       const ok = await ask({ title: 'Update ready', text: `Jarvis ${info.version} will install in a minute and restart by itself. Tap Later to install when you quit instead.`, yes: 'Install now', no: 'Later', ttl: 60000, onTimeout: true });
       if (ok) installWhenFree();
     });
-    updater.on('error', e => log('update error: ' + e.message));
+    updater.on('update-not-available', () => { updateInfo.latest = app.getVersion(); });
+    updater.on('error', e => { updateInfo.lastError = e.message; log('update error: ' + e.message); });
   }
   clearInterval(updateTimer);
   setTimeout(() => checkUpdates(false), 30000);
   updateTimer = setInterval(() => checkUpdates(false), 2 * 3600 * 1000);
 }
-const updateToken = () => cfg.updateToken || accounts.updateToken();
+const updateToken = () => cfg.updateToken || accounts.updateToken() || ghCliToken;
 function installWhenFree() {
   if (busy || meeting || onCall.length) { setTimeout(installWhenFree, 60000); return; }
   log('installing update');
   updater.quitAndInstall(true, true);
 }
+// Returns a sentence for Jarvis to say (used by the "update yourself" voice command and the Settings button).
 async function checkUpdates(manual) {
-  if (!updater || !updateToken()) { if (manual) send('error', 'Updates need a GitHub account: open Accounts, add yours and tick "Use for Jarvis updates".'); return; }
+  if (!updater || !updateToken()) await setupUpdates();
+  if (!updater || !updateToken()) {
+    const why = updateInfo.lastError || 'Updates are not set up.';
+    if (manual) send('error', why);
+    return why;
+  }
+  updateInfo.lastCheck = Date.now();
   try {
     const r = await updater.checkForUpdates();
-    if (manual && (!r || !r.isUpdateAvailable)) say(`You're on the latest version, ${app.getVersion()}.`);
-  } catch (e) { log('update check failed: ' + e.message); if (manual) send('error', 'Could not check for updates: ' + e.message); }
+    const newer = r && r.updateInfo && r.updateInfo.version && r.updateInfo.version !== app.getVersion();
+    updateInfo.latest = (r && r.updateInfo && r.updateInfo.version) || app.getVersion();
+    if (newer) return `Version ${r.updateInfo.version} is available. I'm downloading it and will restart when you're not busy.`;
+    return `I'm on the latest version, ${app.getVersion()}.`;
+  } catch (e) {
+    updateInfo.lastError = e.message; log('update check failed: ' + e.message);
+    if (manual) send('error', 'Could not check for updates: ' + e.message);
+    return 'I could not check for updates: ' + e.message;
+  }
 }
 
 // ---------------------------------------------------------------- inputs
@@ -441,14 +498,14 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(cfg.hotkey || 'Control+Space', () => wake('hotkey')); } catch (e) { log('hotkey failed: ' + e.message); }
 }
-function startWakeWord() { if (cfg.wakeWord && !wakeMuted) speech.startWake(() => wake('wake-word')); }
+function startWakeWord() { if (cfg.wakeWord && !wakeMuted) speech.startWake(c => wake('wake-word', c)); }
 
 let radarTimer = null;
 function restartRadar() {
   clearInterval(radarTimer);
   if (!cfg.radar.enabled) return;
   const scan = async () => {
-    if (busy || meeting) return;
+    if (busy || meeting || sleeping) return;
     try {
       const alerts = await brain.radar(cfg, memory);
       for (const al of alerts) send('alert', al);
@@ -461,6 +518,8 @@ function restartRadar() {
 
 ipcMain.on('mouse', (_e, interactive) => { if (!win) return; win.setIgnoreMouseEvents(!interactive, { forward: true }); if (interactive) win.focus(); });
 ipcMain.on('wake', (_e, source) => wake(source || 'orb'));
+ipcMain.on('sleep', () => goToSleep('orb'));
+ipcMain.on('quit', () => quitJarvis());
 ipcMain.on('text', (_e, m) => typeof m === 'string' ? handle(m) : m && handle(String(m.text || ''), { image: typeof m.image === 'string' && m.image.length < 12e6 ? m.image : null }));
 ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) { pending.delete(id); r(Boolean(ok)); } });
 setupAccountsIpc();
@@ -500,6 +559,7 @@ ipcMain.on('played', (_e, id) => { const r = pending.get(id); if (r) { pending.d
 let lastGreet = 0;
 ipcMain.on('presence', (_e, p) => {
   if (!p || !p.present) { log('presence: away'); return; }
+  if (sleeping) return;
   log(`presence: back after ${Math.round((p.awayMs || 0) / 60000)} min`);
   if (cfg.greetOnReturn === false || quiet() || busy || (p.awayMs || 0) < 10 * 60000 || Date.now() - lastGreet < 30 * 60000) return;
   lastGreet = Date.now();
@@ -667,6 +727,7 @@ function setupAccountsIpc() {
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());
   h('checkUpdates', () => checkUpdates(true));
+  h('updateStatus', () => ({ version: app.getVersion(), packaged: app.isPackaged, ...updateInfo }));
   h('open', ({ what }) => {
     const paths = { config: store.configPath, folder: store.dir, notes: docs('notes'), meetings: docs('meetings'), work: docs('work') };
     if (paths[what]) shell.openPath(paths[what]);

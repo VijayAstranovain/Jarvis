@@ -80,6 +80,12 @@ jobs:
           OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
           SMOKE_SHOT: test/out/settings-hearing.png
         run: node test/live-cloud.js
+      - name: Talk to Jarvis (a full conversation on the free models)
+        if: always()
+        env:
+          GROK_KEY: ${{ secrets.GROK_KEY }}
+          OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
+        run: node test/conversation.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -88,3 +94,4 @@ jobs:
             test/out/*.png
             test-smoke.log
             test/out/smoke.txt
+            test/out/conversation.md

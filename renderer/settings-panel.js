@@ -40,7 +40,10 @@
         row('Keyboard shortcut', 'For example Control+Space or Alt+J.', text('hotkey', 'Control+Space'))
       ]),
       group('Updates', [
-        row(`Jarvis ${esc(C.version)}`, C.packaged ? 'Updates download by themselves and install a minute later.' : 'You are running from the source folder; updates come with the installer.', `<button data-do="checkUpdates" ${C.packaged ? '' : 'disabled'}>Check now</button>`)
+        row(`Jarvis ${esc(C.version)}`, !C.packaged ? 'You are running a folder copy, which can’t update itself. Install Jarvis from the installer to get updates.'
+          : C.updates && C.updates.source ? `Updates download by themselves (signed in through ${esc(C.updates.source)}) and install when you’re not busy. Or say “Jarvis, update yourself”.`
+          : `<span style="color:var(--am)">Updates are blocked: ${esc((C.updates && C.updates.lastError) || 'no GitHub sign-in yet.')}</span> <a data-go="github">Add your GitHub account</a>`,
+          `<button data-do="checkUpdates" ${C.packaged ? '' : 'disabled'}>Check now</button>`)
       ]),
       group('Files', [
         row('Notes and meeting notes', 'Saved in Documents › Jarvis.', `<div class="btns"><button data-open="notes">Notes</button><button data-open="meetings">Meetings</button></div>`),
@@ -225,9 +228,10 @@
     q('[data-clear]').forEach(b => b.onclick = async () => { await save({ [b.dataset.clear]: '' }, 'Key removed'); C.has[b.dataset.clear] = false; delete C.cfg[b.dataset.clear]; rerender(); });
     q('[data-help]').forEach(a => a.onclick = () => call('help', { what: a.dataset.help }));
     q('[data-open]').forEach(b => b.onclick = () => call('open', { what: b.dataset.open }));
+    q('[data-go]').forEach(a => a.onclick = () => { const b = document.querySelector(`#nav [data-v="${a.dataset.go}"]`); if (b) b.click(); });
     q('[data-do]').forEach(b => b.onclick = async () => {
       const d = b.dataset.do;
-      try { await call(d); window.toast && window.toast({ connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checking for updates…' }[d]); if (d === 'clearHistory') { C.history = 0; rerender(); } }
+      try { const r = await call(d); window.toast && window.toast(d === 'checkUpdates' && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
     q('[data-hermes]').forEach(b => b.onclick = async () => {
@@ -248,7 +252,7 @@
     SECTIONS,
     has: v => v in SECTIONS,
     async render(v, main) {
-      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); }
+      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); try { C.updates = await call('updateStatus'); } catch {} }
       const sec = SECTIONS[v];
       const draw = () => { main.innerHTML = `<div class="head"><div><h1>${sec.title}</h1><p>${sec.intro}</p></div></div><div class="settings">${body(v)}</div>`; wire(v, main, draw); };
       draw();
