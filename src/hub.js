@@ -60,7 +60,14 @@ function createHub({ store, summarize, log = () => {} }) {
     },
 
     async reply({ ref, body = '' } = {}) {
-      const m = lastMail.find(x => x.ref.toLowerCase() === String(ref || '').toLowerCase());
+      let m = lastMail.find(x => x.ref.toLowerCase() === String(ref || '').toLowerCase());
+      // "the latest mail from Ravi": find Ravi in what was read out, else search for him.
+      const who = (String(ref || '').match(/from\s+([\w.@-]+)/i) || [])[1];
+      if (!m && who) {
+        const hit = list => list.filter(x => String(x.from + ' ' + x.fromAddress).toLowerCase().includes(who.toLowerCase())).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+        m = hit(lastMail);
+        if (!m) { await this.search({ query: who }).catch(() => ''); m = hit(lastMail); }
+      }
       if (!m) throw new Error(`I don't have an email ${ref || ''} in front of me. Ask me to check mail first.`);
       const acc = store.get(m.accountId);
       if (!acc) throw new Error('That mailbox was removed.');

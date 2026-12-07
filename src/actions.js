@@ -21,7 +21,7 @@ const CATALOG = {
   web_search:  { risky: false, fields: '{"query": "..."}' },
   youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
   email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
-  whatsapp_draft: { risky: false, fields: '{"phone": "91XXXXXXXXXX", "text": ""} opens a WhatsApp draft; the user presses send' },
+  whatsapp_draft: { risky: false, fields: '{"to": "name, or phone like 91XXXXXXXXXX", "text": ""} opens a WhatsApp draft; with only a name he picks the chat; the user presses send' },
   type_text:   { risky: false, fields: '{"text": "..."} types into the focused window' },
   keys:        { risky: false, fields: '{"combo": "ctrl+s | alt+tab | win+d | enter"}' },
   media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down"}' },
@@ -182,8 +182,10 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
         await openExternal('https://mail.google.com/mail/?' + q.toString()); return null;
       }
       case 'whatsapp_draft': {
-        const phone = String(a.phone || '').replace(/\D/g, '');
-        await openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(a.text || '')}`); return null;
+        const phone = String(a.phone || (/^\+?[\d\s-]{8,}$/.test(String(a.to || '')) ? a.to : '')).replace(/\D/g, '');
+        if (phone) { await openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(a.text || '')}`); return null; }
+        await openExternal(`whatsapp://send?text=${encodeURIComponent(a.text || '')}`);
+        return a.to ? `Pick ${a.to} in WhatsApp and press send.` : null;
       }
       case 'type_text': await ps(`Start-Sleep -Milliseconds 400; (New-Object -ComObject WScript.Shell).SendKeys(${psq(sendKeysEscape(a.text || ''))})`); return null;
       case 'close_window': {

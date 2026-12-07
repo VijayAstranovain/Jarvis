@@ -35,6 +35,8 @@ ${catalogForPrompt()}
 
 Rules:
 - Use actions to actually do what was asked. Prefer the fewest actions that get it done. A clear command is his decision: do it, don't ask again.
+- Do it now, never ask for details first: "look through the camera" → look (camera); "take notes" → meeting_start; "stop the notes" → meeting_stop; "WhatsApp Janu …" → whatsapp_draft with "to" as her name.
+- To reply to an email he describes ("the latest mail from Ravi"), use email_reply with "ref" as those words; the reply is shown to him before it goes.
 - "Close" means close a window or app (close_window). It never means delete. Only "delete", "remove" or "erase" means deleting, and that always asks first.
 - Speak like a person in one or two short sentences. Never list or explain unless he asks why or how.
 - Never send, post, pay, buy, delete, or shut down by yourself. Draft it and let the user press send, or mark the action "risky": true so the user is asked first.
@@ -139,7 +141,8 @@ async function lineup(which, key, vision) {
   if (vision) all = all.filter(m => (m.architecture?.input_modalities || []).includes('image') || PREFER.vision.some(re => re.test(m.id)));
   const ranked = [];
   for (const re of PREFER[vision ? 'vision' : 'text']) for (const m of all) if (re.test(m.id) && !ranked.includes(m.id)) ranked.push(m.id);
-  for (const m of all.sort((a, b) => (b.context_length || b.context_window || 0) - (a.context_length || a.context_window || 0))) if (!ranked.includes(m.id)) ranked.push(m.id);
+  // Unknown models (tiny or language-specific ones) only when none of the good ones are offered.
+  if (!ranked.length) for (const m of all.sort((a, b) => (b.context_length || b.context_window || 0) - (a.context_length || a.context_window || 0))) ranked.push(m.id);
   if (!ranked.length) throw new Error(`${which} has no free ${vision ? 'vision ' : ''}model right now`);
   lineups[tag] = { ids: ranked, at: Date.now() };
   return ranked;
@@ -178,15 +181,20 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
   } finally { clearTimeout(timer); }
 }
 
+const cooling = {};
 async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutMs = 45000, vision = false } = {}) {
   const key = CLOUD[which].key(cfg);
   const chosen = vision ? '' : CLOUD[which].model(cfg);
-  const models = chosen ? [chosen] : (await lineup(which, key, vision)).slice(0, 4);
+  let models = chosen ? [chosen] : (await lineup(which, key, vision)).slice(0, 5);
+  // Models that just said "too many requests" wait a minute at the back of the line.
+  const now = Date.now(), cool = m => (cooling[m] || 0) > now;
+  models = [...models.filter(m => !cool(m)), ...models.filter(cool)];
   let last;
   for (const model of models) {
     try { return await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }); }
     catch (e) {
       last = e;
+      if (e.status === 429) cooling[model] = Date.now() + 60000;
       // Gone, busy or rate-limited: try the next model on the list. Anything else (bad key) stops here.
       if (![400, 404, 408, 413, 429, 500, 502, 503].includes(e.status) && e.name !== 'AbortError') throw e;
       if (e.status === 404 && lineups[which + (vision ? ':vision' : '')]) lineups[which + (vision ? ':vision' : '')].ids = lineups[which + (vision ? ':vision' : '')].ids.filter(m => m !== model);
@@ -199,6 +207,8 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
   const history = memory.history.slice(-8).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
   const stream = createSentenceStream(s => onSay && onSay(s));
+  const other = which === 'groq' ? 'openrouter' : 'groq';
+  const ask = (w, opts) => askChat(w, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], opts);
   const raw = await askChat(which, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
     onText: t => {
       if (!onSay || stream.ended) return;
@@ -207,6 +217,10 @@ async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
       if (to[1].toLowerCase() === 'no') { stream.push('', true); return; }
       const s = partialSay(t); if (s) stream.push(s.text, s.complete);
     }
+  }).catch(e => {
+    // Every model on this service busy or down: the other free service answers instead.
+    if (!cloudReady(cfg, other) || e.name === 'AbortError' && e.message === 'cancelled') throw e;
+    return ask(other, {});
   });
   return raw;
 }
@@ -241,7 +255,8 @@ function planFrom(raw) {
   };
   const j = extractJSON(raw);
   if (j && (j.say || j.actions)) return { say: String(j.say || 'Done.'), addressed: j.addressed !== false, actions: Array.isArray(j.actions) ? j.actions.slice(0, 8) : [], remember: typeof j.remember === 'string' ? j.remember : '' };
-  return { say: String(raw || '').trim().slice(0, 300) || "Sorry, I didn't catch that.", addressed: true, actions: [], remember: '' };
+  const plain = String(raw || '').replace(/^\s*(TO_ME|SAY|JSON)\s*:.*$/gim, '').trim();
+  return { say: plain.slice(0, 300) || "Sorry, I didn't catch that.", addressed: true, actions: [], remember: '' };
 }
 
 async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {

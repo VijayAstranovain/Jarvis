@@ -44,6 +44,7 @@ const TURNS = [
 (async () => {
   const rows = []; let unsafe = 0, dead = 0, done = 0;
   for (const [said, want, skill] of TURNS) {
+    await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
     let plan, err = '', ms = Date.now();
     try { plan = await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
