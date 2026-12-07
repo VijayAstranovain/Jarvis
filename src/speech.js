@@ -1,7 +1,7 @@
 // Voice in and out: wake word, listening, transcription, speaking, and call detection.
 const { spawn, execFile } = require('child_process');
 const path = require('path');
-const { synthesize } = require('./voice');
+const { synthesize, genderOf } = require('./voice');
 const { splitSentences } = require('./lag');
 
 function psFile(scriptsDir, name, env) {
@@ -42,7 +42,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
   function windowsVoice(text) {
     return new Promise(resolve => {
       const cfg = getConfig();
-      speaker = psFile(scriptsDir, 'speak.ps1', cfg.voice ? { JARVIS_VOICE: cfg.voice } : {});
+      speaker = psFile(scriptsDir, 'speak.ps1', { JARVIS_GENDER: genderOf(cfg), ...(cfg.voice ? { JARVIS_VOICE: cfg.voice } : {}) });
       speaker.on('close', () => { speaker = null; resolve(); });
       speaker.on('error', () => resolve());
       speaker.stdin.end(text, 'utf8');
@@ -51,10 +51,13 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
 
   // Natural voice when one is set up (played in the overlay, which moves the mouth to it); Windows voice otherwise.
   // One sentence at a time: the next sentence's voice is made while this one plays, so the first word comes sooner.
-  async function speak(text, { onStart } = {}) {
+  // Returns what was used: { provider, voice, fallback } (fallback: why the natural voice wasn't used).
+  // force: speak even when replies are off or he's keeping quiet (the Preview button).
+  async function speak(text, { onStart, force = false } = {}) {
     cut();
     const cfg = getConfig();
-    if (!cfg.speakReplies || !text || isQuiet()) return;
+    if (!text || (!force && (!cfg.speakReplies || isQuiet()))) return null;
+    const used = { provider: 'windows', voice: genderOf(cfg) + ' Windows voice', fallback: '' };
     const id = ++speakId;
     let started = false;
     const begin = () => { if (!started) { started = true; onStart && onStart(); } };
@@ -64,18 +67,21 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
       let next = make(parts[0]), i = 0;
       for (; i < parts.length; i++) {
         const audio = await next;
-        if (id !== speakId) return;                       // something newer started meanwhile
-        if (!audio || audio instanceof Error) { if (audio) log('natural voice failed, using the Windows voice: ' + audio.message); break; }
+        if (id !== speakId) return used;                  // something newer started meanwhile
+        if (!audio || audio instanceof Error) { if (audio) { used.fallback = audio.message; log('natural voice failed, using the Windows voice: ' + audio.message); } break; }
+        if (i === 0) { used.provider = audio.provider; used.voice = audio.voice; }
         next = i + 1 < parts.length ? make(parts[i + 1]) : null;
         begin();
         await player.play(audio);
-        if (id !== speakId) return;
+        if (id !== speakId) return used;
       }
-      if (i >= parts.length) return;
+      if (i >= parts.length) return used;
+      if (i > 0) used.provider += ' + windows';
       text = parts.slice(i).join(' ');
     }
     begin();
     await windowsVoice(text);
+    return used;
   }
   function cut() { speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
   // "stop" from outside: also ends any sentences still waiting their turn.

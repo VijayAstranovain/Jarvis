@@ -514,7 +514,7 @@ function openAccounts(view) {
 const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
-  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str',
+  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
@@ -635,6 +635,11 @@ function setupAccountsIpc() {
     if (patch.hermes === false) hermes.stop();
     pushConfig(); pushMode();
     return true;
+  });
+  // Settings › Voice › Preview: says one line with the chosen voice, and reports what actually played.
+  h('previewVoice', async () => {
+    const r = await speech.speak(`Hello ${cfg.name || 'sir'}. This is how I sound.`, { force: true });
+    return r || { provider: 'windows', voice: 'Windows voice', fallback: '' };
   });
   h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });

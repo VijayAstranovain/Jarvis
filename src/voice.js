@@ -12,13 +12,45 @@ function languageOf(text) {
   return 'en-IN';
 }
 
+// Male or female (Settings › Voice). Every provider honours it; a speaker you pick must match it,
+// otherwise the provider's default voice for that gender is used.
+// Sarvam bulbul:v3 speakers (docs.sarvam.ai). Older names (anushka, manisha, vidya) only worked on bulbul:v2:
+// on v3 Sarvam rejected them, so Jarvis fell back to the male Windows voice. They map to v3 voices now.
+const VOICES = {
+  sarvam: {
+    male: ['shubh', 'aditya', 'rahul', 'rohan', 'kabir', 'amit', 'dev', 'ratan', 'varun', 'manan', 'sumit', 'aayan', 'ashutosh', 'advait', 'anand', 'tarun', 'sunny', 'mani', 'gokul', 'vijay', 'mohit', 'rehan', 'soham'],
+    female: ['ishita', 'priya', 'kavya', 'shreya', 'neha', 'ritu', 'pooja', 'simran', 'roopa', 'tanya', 'shruti', 'suhani', 'kavitha', 'rupali']
+  },
+  openai: { male: ['onyx', 'ash', 'echo', 'fable'], female: ['nova', 'shimmer', 'coral', 'sage'] },
+  // ElevenLabs premade voices: George (calm British man) and Alice (clear British woman).
+  elevenlabs: { male: ['JBFqnCBsd6RMkjVDRZzb'], female: ['Xb7hH8MSUJpSbSDYk0k2'] },
+  // Windows voices, best first. English (India) voices Ravi and Heera where installed.
+  windows: { male: ['Microsoft George', 'Microsoft George Desktop', 'Microsoft Ryan', 'Microsoft Ravi', 'Microsoft David Desktop', 'Microsoft David'],
+    female: ['Microsoft Hazel', 'Microsoft Hazel Desktop', 'Microsoft Heera', 'Microsoft Susan', 'Microsoft Zira Desktop', 'Microsoft Zira'] }
+};
+const OLD_SARVAM = { anushka: 'ishita', manisha: 'priya', vidya: 'kavya', arya: 'shreya', abhilash: 'aditya', karun: 'rahul', hitesh: 'rohan' };
+const genderOf = cfg => (cfg.voiceGender === 'female' ? 'female' : 'male');
+
+// The voice a provider should use for this config.
+function voiceFor(provider, cfg) {
+  const g = genderOf(cfg), list = VOICES[provider][g];
+  if (provider === 'sarvam') { const s = String(cfg.sarvamSpeaker || '').toLowerCase(); const v = OLD_SARVAM[s] || s; return list.includes(v) ? v : list[0]; }
+  if (provider === 'openai') { const v = String(cfg.openaiVoice || '').toLowerCase(); return list.includes(v) ? v : list[0]; }
+  if (provider === 'elevenlabs') {
+    const id = String(cfg.elevenlabsVoiceId || '').trim();
+    const known = [...VOICES.elevenlabs.male, ...VOICES.elevenlabs.female];
+    return id && !known.includes(id) ? id : list[0];   // your own voice ID wins; otherwise George or Alice
+  }
+  return list;   // windows: names to try in order
+}
+
 async function sarvam(text, cfg) {
   const res = await fetch('https://api.sarvam.ai/text-to-speech', {
     method: 'POST',
     headers: { 'api-subscription-key': cfg.sarvamApiKey, 'content-type': 'application/json' },
     body: JSON.stringify({
       text: text.slice(0, 2400), language_code: cfg.voiceLanguage && cfg.voiceLanguage !== 'auto' ? cfg.voiceLanguage : languageOf(text),
-      model: cfg.sarvamModel || 'bulbul:v3', speaker: cfg.sarvamSpeaker || 'shubh', pace: cfg.voicePace || 1.05,
+      model: cfg.sarvamModel || 'bulbul:v3', speaker: voiceFor('sarvam', cfg), pace: cfg.voicePace || 1.05,
       speech_sample_rate: 24000, output_audio_codec: 'mp3'
     })
   });
@@ -29,7 +61,7 @@ async function sarvam(text, cfg) {
 }
 
 async function elevenlabs(text, cfg) {
-  const voice = cfg.elevenlabsVoiceId || 'JBFqnCBsd6RMkjVDRZzb';
+  const voice = voiceFor('elevenlabs', cfg);
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: { 'xi-api-key': cfg.elevenlabsApiKey, 'content-type': 'application/json' },
@@ -43,8 +75,8 @@ async function openai(text, cfg) {
   const res = await fetch('https://api.openai.com/v1/audio/speech', {
     method: 'POST',
     headers: { Authorization: `Bearer ${cfg.openaiApiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: cfg.openaiTtsModel || 'gpt-4o-mini-tts', voice: cfg.openaiVoice || 'onyx', input: text, response_format: 'mp3',
-      instructions: 'Calm, warm, confident, like a trusted butler. Natural pace.' })
+    body: JSON.stringify({ model: cfg.openaiTtsModel || 'gpt-4o-mini-tts', voice: voiceFor('openai', cfg), input: text, response_format: 'mp3',
+      instructions: `Calm, warm, confident, like a trusted ${genderOf(cfg) === 'female' ? 'personal assistant' : 'butler'}. Natural pace.` })
   });
   if (!res.ok) throw new Error(`OpenAI voice error ${res.status}`);
   return { bytes: Buffer.from(await res.arrayBuffer()), mime: 'audio/mpeg' };
@@ -68,7 +100,7 @@ function pickProvider(cfg) {
 async function synthesize(text, cfg) {
   const name = pickProvider(cfg);
   if (!name) return null;
-  return { ...(await PROVIDERS[name].run(text, cfg)), provider: name };
+  return { ...(await PROVIDERS[name].run(text, cfg)), provider: name, voice: voiceFor(name, cfg) };
 }
 
-module.exports = { synthesize, pickProvider, languageOf };
+module.exports = { synthesize, pickProvider, languageOf, voiceFor, genderOf, VOICES };

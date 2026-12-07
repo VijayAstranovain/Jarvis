@@ -409,6 +409,55 @@ atest('a natural voice makes sentence two while sentence one plays', async () =>
   } finally { global.fetch = realFetch; }
 });
 
+// ---- Fix 2: male or female voice
+const { voiceFor } = require('../src/voice');
+test('female voice is honoured by every provider', () => {
+  const f = { voiceGender: 'female' };
+  assert.equal(voiceFor('sarvam', f), 'ishita');
+  assert.equal(voiceFor('openai', f), 'nova');
+  assert.equal(voiceFor('elevenlabs', f), 'Xb7hH8MSUJpSbSDYk0k2');
+  assert.ok(voiceFor('windows', f).includes('Microsoft Zira'));
+  assert.equal(voiceFor('sarvam', {}), 'shubh'); assert.equal(voiceFor('openai', {}), 'onyx');
+  assert.equal(voiceFor('elevenlabs', {}), 'JBFqnCBsd6RMkjVDRZzb'); assert.ok(voiceFor('windows', {}).includes('Microsoft David'));
+});
+test('a speaker of the other gender gives way to the chosen gender', () => {
+  assert.equal(voiceFor('sarvam', { voiceGender: 'female', sarvamSpeaker: 'shubh' }), 'ishita');
+  assert.equal(voiceFor('openai', { voiceGender: 'male', openaiVoice: 'nova' }), 'onyx');
+  assert.equal(voiceFor('sarvam', { voiceGender: 'female', sarvamSpeaker: 'kavya' }), 'kavya');
+});
+test('old Sarvam speakers that bulbul:v3 rejects map to v3 voices', () => {
+  assert.equal(voiceFor('sarvam', { voiceGender: 'female', sarvamSpeaker: 'anushka' }), 'ishita');
+  assert.equal(voiceFor('sarvam', { voiceGender: 'female', sarvamSpeaker: 'Vidya' }), 'kavya');
+});
+test('your own ElevenLabs voice ID wins; the built-in ones follow the gender', () => {
+  assert.equal(voiceFor('elevenlabs', { voiceGender: 'female', elevenlabsVoiceId: 'myVoice123' }), 'myVoice123');
+  assert.equal(voiceFor('elevenlabs', { voiceGender: 'female', elevenlabsVoiceId: 'JBFqnCBsd6RMkjVDRZzb' }), 'Xb7hH8MSUJpSbSDYk0k2');
+});
+atest('each provider is sent the female voice', async () => {
+  const { synthesize } = require('../src/voice');
+  const realFetch = global.fetch, seen = [];
+  global.fetch = async (url, opts) => { seen.push({ url, body: JSON.parse(opts.body) }); return { ok: true, json: async () => ({ audios: ['AA=='] }), arrayBuffer: async () => new ArrayBuffer(2) }; };
+  try {
+    const base = { voiceGender: 'female', sarvamApiKey: 's', elevenlabsApiKey: 'e', openaiApiKey: 'o' };
+    for (const p of ['sarvam', 'elevenlabs', 'openai']) await synthesize('Hello', { ...base, voiceProvider: p });
+    assert.equal(seen[0].body.speaker, 'ishita');
+    assert.match(seen[1].url, /Xb7hH8MSUJpSbSDYk0k2/);
+    assert.equal(seen[2].body.voice, 'nova');
+  } finally { global.fetch = realFetch; }
+});
+atest('preview speaks even when replies are off, and says which voice played', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ audios: ['AA=='] }) });
+  const player = { play: async () => {}, stop() {} };
+  try {
+    const sp = createSpeech('/x', () => ({ speakReplies: false, voiceProvider: 'sarvam', sarvamApiKey: 'k', voiceGender: 'female' }), () => true, () => {}, player);
+    assert.equal(await sp.speak('Hello.'), null);
+    const r = await sp.speak('Hello.', { force: true });
+    assert.equal(r.provider, 'sarvam'); assert.equal(r.voice, 'ishita'); assert.equal(r.fallback, '');
+  } finally { global.fetch = realFetch; }
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

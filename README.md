@@ -63,6 +63,8 @@ Out of the box Jarvis uses the Windows voice. Add one key to config.json for a n
 | `"openai"` | Natural English (`"openaiVoice"`, default `onyx`) | `"openaiApiKey"`, the same key used for hearing |
 | `"auto"` (default) | Uses the first of Sarvam or ElevenLabs you've added a key for, otherwise Windows | |
 
+**Male or female:** Settings › Voice › *Male or female voice* works for every voice, including the free Windows one (George or David for male; Hazel, Heera or Zira for female). The speaker lists only show voices of that gender. **Preview** says one line and tells you which voice actually played (or why the natural voice failed).
+
 These voice services charge per use. If a voice call fails, Jarvis falls back to the Windows voice for that sentence.
 
 ## Meeting mode: silent notes on any call

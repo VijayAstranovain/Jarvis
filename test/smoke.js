@@ -81,6 +81,16 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('[data-v="hermes"]').click()`); await wait(1500);
     const hero = await js(`(document.getElementById('hermes-hero') || {}).textContent || ''`);
     ok(/Hermes is|Hermes isn/.test(hero), 'Hermes page shows its status (' + hero.slice(0, 60) + ')');
+    // Voice page: male/female choice with a Preview button; choosing Female offers only female speakers.
+    await js(`document.querySelector('[data-v="voice"]').click()`); await wait(500);
+    ok(await js(`!!document.querySelector('select[data-k="voiceGender"]') && !!document.querySelector('[data-preview]')`), 'Voice page has Male/Female and Preview');
+    await js(`(() => { const s = document.querySelector('select[data-k="voiceGender"]'); s.value = 'female'; s.dispatchEvent(new Event('change')); })()`); await wait(1200);
+    const sp = await js(`[...document.querySelectorAll('select[data-k="sarvamSpeaker"] option')].map(o => o.textContent).join(',')`);
+    ok(/Ishita/.test(sp) && !/Shubh/.test(sp), 'Female shows female speakers (' + sp.slice(0, 60) + ')');
+    const pv = await js(`window.acc.call('previewVoice')`);
+    ok(pv.ok && pv.data.provider === 'windows', 'Preview plays the voice (' + (pv.ok ? pv.data.voice : pv.error) + ')');
+    await shot(settings, 'settings-voice-female');
+    await js(`window.acc.call('saveConfig', { voiceGender: 'male' })`);
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);
