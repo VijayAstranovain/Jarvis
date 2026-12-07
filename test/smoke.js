@@ -91,6 +91,9 @@ app.whenReady().then(async () => {
     ok(pv.ok && pv.data.provider === 'windows', 'Preview plays the voice (' + (pv.ok ? pv.data.voice : pv.error) + ')');
     await shot(settings, 'settings-voice-female');
     await js(`window.acc.call('saveConfig', { voiceGender: 'male' })`);
+    // Hearing page: Auto explains that English stays English.
+    await js(`document.querySelector('[data-v="hearing"]').click()`); await wait(500);
+    ok(await js(`/English stays English/.test(document.querySelector('main').textContent)`), 'Hearing page says English stays English on Auto');
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);
