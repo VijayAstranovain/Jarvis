@@ -95,7 +95,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
     const launch = () => {
       wake = psFile(scriptsDir, 'wake.ps1');
       lineReader(wake, line => {
-        if (line.startsWith('WAKE')) onWake();
+        if (line.startsWith('WAKE')) onWake(parseFloat(line.slice(5)) || undefined);
         else if (line.startsWith('ERROR')) log('Wake word unavailable: ' + line.slice(6));
       });
       wake.on('close', code => { if (wake && code !== null && restarts++ < 5) setTimeout(launch, 3000); });

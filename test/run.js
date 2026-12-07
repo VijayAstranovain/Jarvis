@@ -200,6 +200,22 @@ test('every script parses (main, preloads, renderer, inline page scripts)', () =
 
 const asyncTests = [];
 const atest = (name, fn) => asyncTests.push([name, fn]);
+atest('"update yourself" is an action that never needs approval and reports back', async () => {
+  const list = normalize([{ type: 'update_self' }]);
+  assert.equal(list[0].risky, false);
+  const { createExecutor } = require('../src/actions');
+  const ex = createExecutor({ openExternal() {}, schedule() {}, updateSelf: async () => "I'm on the latest version, 1.0.0." });
+  assert.match(await ex({ type: 'update_self' }), /latest version/);
+});
+
+atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
+  const { createExecutor } = require('../src/actions');
+  assert.equal(normalize([{ type: 'quit' }])[0].risky, false);
+  let q = 0, n = 0;
+  const ex = createExecutor({ openExternal() {}, schedule() {}, quit: () => q++, nap: () => n++ });
+  await ex({ type: 'quit' }); await ex({ type: 'nap' });
+  assert.equal(q, 1); assert.equal(n, 1);
+});
 atest('hub needs a mailbox named when several could send', async () => {
   const st = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hub-')), fakeVault);
   st.add({ type: 'email', label: 'Sales', meta: { email: 'sales@astra.in' }, secret: 'a' });

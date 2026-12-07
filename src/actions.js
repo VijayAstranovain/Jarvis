@@ -33,8 +33,10 @@ const CATALOG = {
   look:        { risky: false, fields: '{"source": "camera | screen", "question": "what to find out"} takes one webcam photo or screenshot and answers' },
   meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
+  quit:        { risky: false, fields: '{} close Jarvis completely (when told to quit, exit, close yourself)' },
   nap:         { risky: false, fields: '{} close your eyes and get out of the way until woken (when told to sleep, go away, be quiet)' },
   meeting_mark:  { risky: false, fields: '{"text": "..."} highlight a point in the current meeting notes' },
+  update_self:   { risky: false, fields: '{} checks for a new Jarvis version now; downloads it and restarts when he is not busy ("update yourself", "check for updates")' },
   open_accounts: { risky: false, fields: '{} opens the Accounts window to connect mailboxes, GitHub, Azure, Hostinger' },
   email_triage:  { risky: false, fields: '{"account": "all | a mailbox label or address", "hours": 24} reads unread mail across mailboxes and says what matters' },
   email_search:  { risky: false, fields: '{"account": "all | label", "query": "words, a sender or a subject"}' },
@@ -84,6 +86,8 @@ function describe(a) {
     case 'meeting_stop': return 'Stop notes and write them up';
     case 'meeting_mark': return `Highlight: ${a.text}`;
     case 'nap': return 'Go to sleep';
+    case 'quit': return 'Quit Jarvis';
+    case 'update_self': return 'Check for updates';
     case 'open_accounts': return 'Open Accounts';
     case 'email_triage': return `Check unread mail${a.account && a.account !== 'all' ? ` in ${a.account}` : ' in all mailboxes'}`;
     case 'email_search': return `Search mail for “${a.query}”`;
@@ -136,10 +140,11 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, hub, openAccounts, hermes }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
+      case 'update_self': return updateSelf ? updateSelf() : 'Updating is not available here.';
       case 'open_accounts': openAccounts(); return null;
       case 'email_triage': return needHub().triage(a);
       case 'email_search': return needHub().search(a);
@@ -205,6 +210,7 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
       case 'meeting_start': meeting.start(String(a.title || '')); return null;
       case 'meeting_stop': return meeting.stop();
       case 'nap': nap(); return null;
+      case 'quit': if (quit) quit(); return null;
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
       case 'deep_task': return deepTask(String(a.task || ''), docsDir('work'));

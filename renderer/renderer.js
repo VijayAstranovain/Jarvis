@@ -10,8 +10,9 @@
 
   // ---------- sleep: dims and closes its eyes when nothing is happening ----------
   const SLEEP_AFTER = 45000;
-  let lastActive = Date.now(), asleep = false;
-  function wakeUp() { lastActive = Date.now(); if (asleep) { asleep = false; document.body.classList.remove('asleep'); showLabel(); } }
+  // asleep = dozing (any movement wakes it); deep = told to sleep (only a call by name, the hotkey or a click).
+  let lastActive = Date.now(), asleep = false, deep = false;
+  function wakeUp(force) { if (deep && !force) return; lastActive = Date.now(); if (asleep) { deep = false; asleep = false; document.body.classList.remove('asleep'); showLabel(); } }
   function goSleep() { asleep = true; document.body.classList.add('asleep'); closePanel(); showLabel(); }
   setInterval(() => {
     if (!asleep && state === 'idle' && panel.hidden && !asks.size && !mode.meeting && !personHere() && Date.now() - lastActive > SLEEP_AFTER) goSleep();
@@ -47,7 +48,7 @@
     if (!drag) return;
     const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-    drag.moved = true; buddy.classList.add('drag'); wakeUp();
+    drag.moved = true; buddy.classList.add('drag'); wakeUp(true);
     place(drag.ox + dx, drag.oy + dy);
   });
   buddy.addEventListener('pointerup', () => {
@@ -71,7 +72,7 @@
     $('hist').innerHTML = history.map(h => `<div class="h ${h.who === 'Jarvis' ? 'j' : ''}"><b>${esc(h.who)}</b><span>${esc(h.text)}</span></div>`).join('');
     $('hist').scrollTop = 1e6;
   }
-  function openPanel() { wakeUp(); panel.hidden = false; }
+  function openPanel() { if (deep) { deep = false; J.send('wake', 'unsleep'); } wakeUp(true); panel.hidden = false; }
   function closePanel() { panel.hidden = true; $('typebox').hidden = true; }
   function togglePanel() { panel.hidden ? openPanel() : closePanel(); }
   panel.addEventListener('click', e => {
@@ -82,7 +83,8 @@
       case 'type': $('typebox').hidden = false; $('typed').focus(); break;
       case 'notes': J.send('meeting-toggle'); break;
       case 'look': J.send('text', 'Look through the camera and tell me what you see.'); break;
-      case 'sleep': goSleep(); break;
+      case 'sleep': J.send('sleep'); break;
+      case 'quit': J.send('quit'); break;
       case 'settings': J.send('open-settings'); break;
     }
   });
@@ -138,7 +140,8 @@
   J.on('working', t => card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000));
   J.on('error', t => { addHistory('Jarvis', t); card('error', esc(t), 9000); });
   J.on('alert', a => card('alert ' + (a.level === 'amber' ? 'amber' : ''), `<b>${esc(a.title)}</b><span>${esc(a.detail || '')}</span>`, 30000));
-  J.on('nap', () => setTimeout(goSleep, 2500));
+  J.on('nap', () => { deep = true; goSleep(); });
+  J.on('wake-up', () => { deep = false; wakeUp(true); });
   J.on('step', s => {
     if (!stepsCard || !stepsCard.isConnected) stepsCard = card('steps', '', 16000);
     let row = [...stepsCard.children].find(r => r.dataset.label === s.label && !/done|failed|skipped/.test(r.className));
@@ -381,7 +384,7 @@
       micTimer = setInterval(() => {
         const { peak, rms } = levelOf(analyser, buf);
         level = level * 0.7 + rms * 0.3;
-        if (cfg.clap && state === 'idle' && !mode.quiet) clap.frame(peak, rms, performance.now());
+        if (cfg.clap && state === 'idle' && !mode.quiet && !deep) clap.frame(peak, rms, performance.now());
       }, 12);
       // A microphone unplugged or switched off: try again (another one if needed).
       stream.getAudioTracks().forEach(t => t.onended = () => setTimeout(startMic, 1500));
