@@ -60,7 +60,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
     const used = { provider: 'windows', voice: genderOf(cfg) + ' Windows voice', fallback: '' };
     const id = ++speakId;
     let started = false;
-    const begin = () => { if (!started) { started = true; onStart && onStart(); } };
+    const begin = () => { if (!started) { started = true; onStart && onStart(used); } };
     if (player) {
       const parts = splitSentences(text);
       const make = s => synthesize(s, cfg).catch(e => e);

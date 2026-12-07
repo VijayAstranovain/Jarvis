@@ -636,11 +636,11 @@ function setupAccountsIpc() {
     pushConfig(); pushMode();
     return true;
   });
-  // Settings › Voice › Preview: says one line with the chosen voice, and reports what actually played.
-  h('previewVoice', async () => {
-    const r = await speech.speak(`Hello ${cfg.name || 'sir'}. This is how I sound.`, { force: true });
-    return r || { provider: 'windows', voice: 'Windows voice', fallback: '' };
-  });
+  // Settings › Voice › Preview: says one line with the chosen voice, and reports what is playing as soon as it starts.
+  h('previewVoice', () => new Promise(resolve => {
+    const done = r => resolve({ ...(r || { provider: 'windows', voice: 'Windows voice', fallback: '' }) });
+    speech.speak(`Hello ${cfg.name || 'sir'}. This is how I sound.`, { force: true, onStart: done }).then(done, e => done({ provider: 'windows', voice: 'Windows voice', fallback: e.message }));
+  }));
   h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());

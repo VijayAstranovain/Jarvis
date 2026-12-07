@@ -455,6 +455,9 @@ atest('preview speaks even when replies are off, and says which voice played', a
     assert.equal(await sp.speak('Hello.'), null);
     const r = await sp.speak('Hello.', { force: true });
     assert.equal(r.provider, 'sarvam'); assert.equal(r.voice, 'ishita'); assert.equal(r.fallback, '');
+    let early = null;
+    await sp.speak('Hello.', { force: true, onStart: u => { early = u.voice; } });
+    assert.equal(early, 'ishita', 'the preview learns the voice as soon as it starts');
   } finally { global.fetch = realFetch; }
 });
 
