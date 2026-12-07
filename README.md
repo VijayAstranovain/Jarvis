@@ -67,6 +67,10 @@ Out of the box Jarvis uses the Windows voice. Add one key to config.json for a n
 
 These voice services charge per use. If a voice call fails, Jarvis falls back to the Windows voice for that sentence.
 
+## Hearing: English stays English
+
+With a Groq or OpenAI key, Jarvis hears you with Whisper. On **Auto** (Settings › Hearing › Language you speak) each sentence's language is detected and checked: if English comes back in Hindi or Urdu script, as some other language, or in mixed scripts, Jarvis hears that clip again in the language you used last. Telugu and Hindi stay in their own script. Nothing is ever translated. Pick a fixed language there to skip the check.
+
 ## Meeting mode: silent notes on any call
 
 Say **"Jarvis, take notes"**. When Jarvis notices a WhatsApp, Teams, Zoom, Meet or Phone Link call, it also offers to start notes itself.

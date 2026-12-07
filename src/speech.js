@@ -3,6 +3,7 @@ const { spawn, execFile } = require('child_process');
 const path = require('path');
 const { synthesize, genderOf } = require('./voice');
 const { splitSentences } = require('./lag');
+const lang = require('./lang');
 
 function psFile(scriptsDir, name, env) {
   return spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, name)],
@@ -132,18 +133,39 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
   }
 
   // Whisper transcription (Groq or OpenAI). Handles English, Telugu, Hindi and mixed speech.
-  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm' } = {}) {
+  // On Auto the language is detected per clip and checked (src/lang.js): a doubtful guess is heard again
+  // with the language used last, so English stays English. Never translated.
+  let lastLanguage = 'en';
+  async function whisper(buffer, { name, type }, language) {
     const cfg = getConfig();
     const groq = Boolean(cfg.groqApiKey) && cfg.transcription !== 'openai';
     const url = groq ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions';
     const form = new FormData();
     form.append('file', new Blob([buffer], { type }), name);
     form.append('model', groq ? 'whisper-large-v3' : 'whisper-1');
-    if (cfg.language && cfg.language !== 'auto') form.append('language', cfg.language);
+    form.append('response_format', 'verbose_json');
+    form.append('temperature', '0');
+    if (language) form.append('language', language);
     const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${groq ? cfg.groqApiKey : cfg.openaiApiKey}` }, body: form });
     if (!res.ok) throw new Error(`Transcription failed (${res.status})`);
     const data = await res.json();
-    return String(data.text || '').trim();
+    return { text: String(data.text || '').trim(), language: lang.codeOf(data.language) || language || '', confidence: lang.confidenceOf(data) };
+  }
+  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm' } = {}) {
+    const cfg = getConfig();
+    const file = { name, type };
+    if (cfg.language && cfg.language !== 'auto') return (await whisper(buffer, file, cfg.language)).text;
+    const first = await whisper(buffer, file, '');
+    if (!first.text) return '';
+    const again = lang.recheck(first, lastLanguage);
+    let heard = first;
+    if (again) {
+      const second = await whisper(buffer, file, again.language).catch(e => { log('language re-check failed: ' + e.message); return null; });
+      heard = lang.choose(first, second, again.why);
+      log(`language: ${again.why}; heard again as ${again.language}; kept ${heard === first ? 'the first' : 'the re-check'}`);
+    }
+    if (lang.ALLOWED.includes(heard.language)) lastLanguage = heard.language;
+    return heard.text;
   }
   const hasWhisper = () => { const c = getConfig(); return Boolean(c.groqApiKey || c.openaiApiKey) && c.transcription !== 'windows'; };
 
@@ -155,7 +177,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
     });
   }
 
-  return { speak, stopSpeaking, epoch: () => epoch, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, micUsers };
+  return { speak, stopSpeaking, epoch: () => epoch, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, lastLanguage: () => lastLanguage, micUsers };
 }
 
 module.exports = { createSpeech, callAppsFrom };

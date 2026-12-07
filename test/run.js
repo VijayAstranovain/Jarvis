@@ -461,6 +461,65 @@ atest('preview speaks even when replies are off, and says which voice played', a
   } finally { global.fetch = realFetch; }
 });
 
+// ---- Fix 3: on Auto, English stays English
+const lang = require('../src/lang');
+test('language names from Whisper become codes', () => {
+  assert.equal(lang.codeOf('English'), 'en'); assert.equal(lang.codeOf('telugu'), 'te'); assert.equal(lang.codeOf('hi'), 'hi'); assert.equal(lang.codeOf(''), '');
+});
+test('plain English, Hindi, Telugu and Hinglish are kept as heard', () => {
+  assert.equal(lang.recheck({ text: 'Open Chrome and check my mail', language: 'english', confidence: -0.2 }, 'en'), null);
+  assert.equal(lang.recheck({ text: 'मेरा मेल खोलो', language: 'hindi', confidence: -0.3 }, 'hi'), null);
+  assert.equal(lang.recheck({ text: 'నా మెయిల్ చూపించు', language: 'telugu', confidence: -0.3 }, 'te'), null);
+  assert.equal(lang.recheck({ text: 'mera mail kholo yaar', language: 'hindi', confidence: -0.3 }, 'en'), null);
+});
+test('English heard in another script or language is heard again as the last language', () => {
+  assert.deepEqual(lang.recheck({ text: 'ओपन क्रोम', language: 'english', confidence: -0.4 }, 'en').language, 'en');
+  assert.deepEqual(lang.recheck({ text: 'Open crome', language: 'welsh', confidence: -0.9 }, 'en').language, 'en');
+  assert.deepEqual(lang.recheck({ text: 'اوپن کروم', language: 'urdu', confidence: -0.5 }, 'en').language, 'hi');
+  assert.deepEqual(lang.recheck({ text: 'ओपन క్రోమ్', language: 'hindi', confidence: -0.5 }, 'en').language, 'hi');
+  assert.deepEqual(lang.recheck({ text: 'ओपन क्रोम', language: 'hindi', confidence: -1.1 }, 'en').language, 'en');
+});
+test('an unsure re-check does not replace a better first guess', () => {
+  const first = { text: 'मेरा मेल', language: 'hi', confidence: -0.75 }, second = { text: 'Mera mail', language: 'en', confidence: -1.2 };
+  assert.equal(lang.choose(first, second, 'unsure it was hi'), first);
+  const surer = { ...second, confidence: -0.3 };
+  assert.equal(lang.choose(first, surer, 'unsure it was hi'), surer);
+  assert.equal(lang.choose(first, second, 'heard as "cy"'), second);
+});
+atest('Auto: English that Whisper writes in Hindi script is heard again as English, never translated', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, sent = [];
+  const replies = [{ text: 'ओपन यूट्यूब', language: 'english', segments: [{ avg_logprob: -0.5 }] }, { text: 'Open YouTube', language: 'english', segments: [{ avg_logprob: -0.2 }] }];
+  global.fetch = async (url, opts) => { sent.push({ url, lang: opts.body.get('language'), fmt: opts.body.get('response_format') }); return { ok: true, json: async () => replies[sent.length - 1] }; };
+  try {
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'auto' }), () => false, () => {}, null);
+    assert.equal(await sp.transcribe(Buffer.from('a')), 'Open YouTube');
+    assert.equal(sent.length, 2); assert.equal(sent[0].lang, null); assert.equal(sent[1].lang, 'en'); assert.equal(sent[0].fmt, 'verbose_json');
+    assert.ok(sent.every(s => /transcriptions$/.test(s.url)), 'never the translation endpoint');
+    assert.equal(sp.lastLanguage(), 'en');
+  } finally { global.fetch = realFetch; }
+});
+atest('Auto: a clean Telugu sentence is one call and becomes the last language', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch; let calls = 0;
+  global.fetch = async () => { calls++; return { ok: true, json: async () => ({ text: 'నా మెయిల్ చూపించు', language: 'telugu', segments: [{ avg_logprob: -0.3 }] }) }; };
+  try {
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'auto' }), () => false, () => {}, null);
+    assert.equal(await sp.transcribe(Buffer.from('a')), 'నా మెయిల్ చూపించు');
+    assert.equal(calls, 1); assert.equal(sp.lastLanguage(), 'te');
+  } finally { global.fetch = realFetch; }
+});
+atest('a fixed language in Settings is always sent, with no re-check', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, langs = [];
+  global.fetch = async (_u, opts) => { langs.push(opts.body.get('language')); return { ok: true, json: async () => ({ text: 'ओपन', language: 'english' }) }; };
+  try {
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, () => {}, null);
+    await sp.transcribe(Buffer.from('a'));
+    assert.deepEqual(langs, ['en']);
+  } finally { global.fetch = realFetch; }
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

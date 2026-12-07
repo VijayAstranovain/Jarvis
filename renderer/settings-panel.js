@@ -58,7 +58,7 @@
           row('Groq key <span class="tag cy">free · recommended</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
           row('OpenAI key', 'Optional. Used if there’s no Groq key. Also enables the OpenAI voice.', key('openaiApiKey', 'openai')),
           row('Use', '', select('transcription', [['auto', 'Best available'], ['groq', 'Groq Whisper'], ['openai', 'OpenAI Whisper'], ['windows', 'Windows only (offline)']])),
-          row('Language you speak', 'Auto works for mixed English, Telugu and Hindi.', select('language', [['auto', 'Auto-detect'], ['en', 'English'], ['te', 'Telugu'], ['hi', 'Hindi']]))
+          row('Language you speak', 'Auto checks each sentence: English stays English, Telugu and Hindi are kept in their own script. Never translated.', select('language', [['auto', 'Auto-detect'], ['en', 'English'], ['te', 'Telugu'], ['hi', 'Hindi']]))
         ])
       ].join('');
     }
