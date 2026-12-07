@@ -393,28 +393,39 @@
 
   // ---------- recording one command (used when a Whisper key is set) ----------
   // Measures its own loudness, so it still knows when you've stopped talking if the always-on meter isn't running.
+  // Listening for one request. The bar for "that's speech" adapts to the room (a quiet laptop mic far away is fine),
+  // he waits up to 10 s for you to start, and if he hears nothing he says so instead of going silent.
   J.on('record', async opts => {
     const followUp = Boolean(opts && opts.followUp);
     let mic;
-    try { mic = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true }); }
-    catch (e) { micProblem(e); J.send('audio-empty'); return; }
+    try { mic = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true, autoGainControl: true }); }
+    catch (e) { micProblem(e); J.send('audio-empty', { reason: 'mic', detail: String(e && e.message || e) }); return; }
     const stream = mic.stream;
     const ac = new AudioContext(), analyser = ac.createAnalyser(); analyser.fftSize = 512;
     ac.createMediaStreamSource(stream).connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
-    let own = 0;
+    let own = 0, floor = null, peak = 0, voicedMs = 0;
     const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-    const start = performance.now(); let spoke = false, quietSince = start;
+    const start = performance.now(); let spoke = false, quietSince = start, last = start;
+    const waitFor = followUp ? 6000 : 10000;
     const check = setInterval(() => {
-      own = own * 0.7 + levelOf(analyser, buf).rms * 0.3;
-      const now = performance.now(), loud = Math.max(own, level) > 0.018;
-      if (loud) { spoke = true; quietSince = now; }
-      if ((spoke && now - quietSince > 1500) || (!spoke && now - start > (followUp ? 5000 : 6000)) || now - start > 20000) { clearInterval(check); rec.stop(); }
-    }, 60);
+      const now = performance.now(), dt = now - last; last = now;
+      const rms = levelOf(analyser, buf).rms;
+      own = own * 0.6 + rms * 0.4;
+      // The first ~0.4 s tells us how loud the room is.
+      if (now - start < 400) { floor = floor === null ? rms : Math.min(floor, rms); return; }
+      const bar = Math.max(0.004, Math.min(0.018, (floor || 0.002) * 3));
+      peak = Math.max(peak, own);
+      const loud = own > bar;
+      if (loud) { voicedMs += dt; if (voicedMs > 150) spoke = true; quietSince = now; }
+      if ((spoke && now - quietSince > 1800) || (!spoke && now - start > waitFor) || now - start > 30000) { clearInterval(check); rec.stop(); }
+    }, 50);
     rec.onstop = async () => {
       stream.getTracks().forEach(t => t.stop()); ac.close().catch(() => {});
-      if (!spoke || !chunks.length) { J.send('audio-empty'); return; }
+      const info = { peak: Math.round(peak * 1000) / 1000, floor: Math.round((floor || 0) * 1000) / 1000, ms: Math.round(performance.now() - start), mic: mic.label || '' };
+      if (!spoke || !chunks.length) { J.send('audio-empty', { reason: followUp ? 'follow-up' : peak < 0.003 ? 'silent-mic' : 'no-speech', ...info }); return; }
+      J.send('audio-meta', info);
       J.send('audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
     };
     rec.start(250);
