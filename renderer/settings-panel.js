@@ -63,25 +63,33 @@
       ].join('');
     }
 
-    if (v === 'voice') return [
-      group('', [
-        row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
-        row('Keep the conversation going', 'After he answers, he listens a few seconds for your reply, so you don’t have to say “Jarvis” again.', toggle('followUp')),
-        row('Voice', 'Auto picks the best voice you have a key for, otherwise the Windows voice.', select('voiceProvider', [['auto', 'Auto'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
-        row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))
-      ]),
-      group('Sarvam: natural Indian English, Telugu and Hindi', [
-        row('Sarvam key', 'Free credits to start, then very low cost.', key('sarvamApiKey', 'sarvam')),
-        row('Speaker', '', select('sarvamSpeaker', [['shubh', 'Shubh (male)'], ['aditya', 'Aditya (male)'], ['rahul', 'Rahul (male)'], ['anushka', 'Anushka (female)'], ['manisha', 'Manisha (female)'], ['vidya', 'Vidya (female)']]))
-      ]),
-      group('ElevenLabs: the most lifelike English', [
-        row('ElevenLabs key', 'Free tier covers light use.', key('elevenlabsApiKey', 'elevenlabs')),
-        row('Voice ID', 'Leave empty for “George”, a calm British butler.', text('elevenlabsVoiceId', 'JBFqnCBsd6RMkjVDRZzb'))
-      ]),
-      group('OpenAI voice', [
-        row('Voice', 'Uses the OpenAI key from Hearing.', select('openaiVoice', [['onyx', 'Onyx (deep)'], ['ash', 'Ash'], ['echo', 'Echo'], ['fable', 'Fable (British)'], ['nova', 'Nova (female)'], ['shimmer', 'Shimmer (female)']]))
-      ])
-    ].join('');
+    if (v === 'voice') {
+      // Male or female applies to every voice; the speaker lists only offer voices of that gender.
+      const female = c.voiceGender === 'female';
+      const cap = n => n.charAt(0).toUpperCase() + n.slice(1);
+      const sarvam = female ? ['ishita', 'priya', 'kavya', 'shreya', 'neha', 'ritu', 'pooja', 'simran', 'tanya', 'shruti'] : ['shubh', 'aditya', 'rahul', 'rohan', 'kabir', 'amit', 'varun', 'anand', 'vijay', 'mohit'];
+      const openai = female ? [['nova', 'Nova'], ['shimmer', 'Shimmer'], ['coral', 'Coral'], ['sage', 'Sage']] : [['onyx', 'Onyx (deep)'], ['ash', 'Ash'], ['echo', 'Echo'], ['fable', 'Fable (British)']];
+      return [
+        group('', [
+          row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
+          row('Keep the conversation going', 'After he answers, he listens a few seconds for your reply, so you don’t have to say “Jarvis” again.', toggle('followUp')),
+          row('Male or female voice', 'Used by every voice below, including the free Windows voice.', `<div class="btns">${select('voiceGender', [['male', 'Male'], ['female', 'Female']])}<button data-preview>Preview</button></div>`, 'gender'),
+          row('Voice', 'Auto picks the best voice you have a key for, otherwise the Windows voice.', select('voiceProvider', [['auto', 'Auto'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
+          row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))
+        ]),
+        group('Sarvam: natural Indian English, Telugu and Hindi', [
+          row('Sarvam key', 'Free credits to start, then very low cost.', key('sarvamApiKey', 'sarvam')),
+          row('Speaker', '', select('sarvamSpeaker', [['', `${cap(sarvam[0])} (default)`], ...sarvam.slice(1).map(n => [n, cap(n)])]))
+        ]),
+        group('ElevenLabs: the most lifelike English', [
+          row('ElevenLabs key', 'Free tier covers light use.', key('elevenlabsApiKey', 'elevenlabs')),
+          row('Voice ID', `Leave empty for ${female ? '“Alice”, a clear British woman' : '“George”, a calm British butler'}. Your own voice ID is used as it is.`, text('elevenlabsVoiceId', female ? 'Xb7hH8MSUJpSbSDYk0k2' : 'JBFqnCBsd6RMkjVDRZzb'))
+        ]),
+        group('OpenAI voice', [
+          row('Voice', 'Uses the OpenAI key from Hearing.', select('openaiVoice', [['', `${openai[0][1]} (default)`], ...openai.slice(1)]))
+        ])
+      ].join('');
+    }
 
     if (v === 'brain') return [
       (() => { const free = C.has.groqApiKey || C.has.openrouterApiKey; const ok = c.brain === 'claude-code' ? C.brainReady : c.brain === 'groq' ? C.has.groqApiKey : c.brain === 'openrouter' ? C.has.openrouterApiKey : true;
@@ -163,7 +171,15 @@
   function wire(v, main, rerender) {
     const q = s => main.querySelectorAll(s);
     q('.sw[data-k]').forEach(b => b.onclick = async () => { const k = b.dataset.k, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); await save({ [k]: on }); if (['fastBrain', 'brain'].includes(k)) rerender(); });
-    q('select[data-k]').forEach(s => s.onchange = async () => { await save({ [s.dataset.k]: s.value }); if (['transcription', 'brain'].includes(s.dataset.k)) rerender(); });
+    q('select[data-k]').forEach(s => s.onchange = async () => { await save({ [s.dataset.k]: s.value }); if (s.dataset.k === 'voiceGender') { await save({ sarvamSpeaker: '', openaiVoice: '' }, 'Voice changed'); rerender(); } else if (['transcription', 'brain'].includes(s.dataset.k)) rerender(); });
+    q('[data-preview]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await call('previewVoice');
+        const name = r.provider === 'windows' ? `Windows voice (${C.cfg.voiceGender === 'female' ? 'female' : 'male'})` : `${r.provider.split(' ')[0].replace(/^./, x => x.toUpperCase())} · ${/^[a-z]+$/.test(r.voice) ? r.voice.replace(/^./, x => x.toUpperCase()) : (C.cfg.voiceGender === 'female' ? 'female' : 'male')}`;
+        window.toast && window.toast(r.fallback ? `The natural voice failed (${r.fallback.slice(0, 80)}), so you heard the Windows voice` : `Playing: ${name}`);
+      } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; }
+    });
     q('input.txt[data-k]').forEach(i => i.onchange = () => save({ [i.dataset.k]: i.value.trim() }));
     q('input[type=range][data-k]').forEach(r => { r.oninput = () => { r.nextElementSibling.textContent = r.value; }; r.onchange = () => save({ [r.dataset.k]: Number(r.value) }); });
     q('input[data-key]').forEach(i => i.onchange = async () => { if (!i.value.trim()) return; await save({ [i.dataset.key]: i.value.trim() }, 'Key saved'); C.has[i.dataset.key] = true; delete C.cfg[i.dataset.key]; rerender(); });
