@@ -36,8 +36,8 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 - [x] #51 H1: Connect Hermes behind Jarvis (Sun 6 Dec, first). Hermes Agent (Nous Research, MIT, native Windows) takes over memory, learned skills, scheduled jobs (morning briefing, reminders), phone messaging (WhatsApp, Telegram) and the Home Assistant link. Jarvis stays the face, voice and Windows layer; Claude Code stays the main brain. Details on the issue.
 - [x] #1 Fix 1: Cut reply lag (Sun 6 Dec). Jarvis takes too long to answer. Measure each step (hearing, thinking, first spoken word) and get the first word out in under ~1.5 s: stream the reply, speak the first sentence while the rest is prepared, keep the fast brain warm.
-- [ ] #2 Fix 2: Male/female voice choice works (Sun 6 Dec). Choosing a male or female voice in Settings › Voice doesn't change anything. Make each voice provider (Sarvam, ElevenLabs, OpenAI, Windows) honour the choice, with a Preview button.
-- [ ] #3 Fix 3: Auto language: English stays English (Sun 6 Dec). On Auto, English speech is transcribed in mixed scripts/languages. Keep English as English: detect the language per utterance, fall back to the last language used, never translate the transcript.
+- [x] #2 Fix 2: Male/female voice choice works (Sun 6 Dec). Choosing a male or female voice in Settings › Voice doesn't change anything. Make each voice provider (Sarvam, ElevenLabs, OpenAI, Windows) honour the choice, with a Preview button.
+- [x] #3 Fix 3: Auto language: English stays English (Sun 6 Dec). On Auto, English speech is transcribed in mixed scripts/languages. Keep English as English: detect the language per utterance, fall back to the last language used, never translate the transcript.
 - [ ] #4 Fix 4: Better replies, and always confirm after doing a task (Sun 6 Dec). Replies rated ~2/10. Short, natural, useful answers; after every action say what was done (or what failed).
 - [ ] #5 Fix 5: Know who is speaking (Mon 7 Dec). Recognise Vijay, Janu (his wife) and guests by voice; answer each by name; stop calling everyone 'sir'. Personal actions (mail, accounts) only for Vijay's voice. Voice samples enrolled once in Settings.
 - [ ] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
@@ -95,3 +95,5 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 - 6 Dec: #51 Hermes behind Jarvis (PR #52, v0.6.2). Settings › Hermes installs/starts it; a `hermes` action hands it memory, routines, phone messages and home requests over its local API; anything that sends, unlocks or switches asks first.
 - 6 Dec: #1 Cut reply lag (PR #53, v0.6.3). Speaks each sentence as soon as it's written, makes the next voice while one plays, keeps the fast brain warm, logs lag per step. Also: start.bat waits for the old Jarvis to close (fixed a flaky Windows check).
+- 7 Dec: #2 Male/female voice (PR #54, v0.6.4). One Male/Female choice for every voice, with Preview. Cause: the female Sarvam names were old ones Sarvam now rejects, so he fell back to the male Windows voice.
+- 7 Dec: #3 English stays English (PR #55, v0.6.5). On Auto each sentence's language is checked; a doubtful guess is heard again in the last language used. Never translated.
