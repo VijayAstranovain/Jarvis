@@ -19,6 +19,7 @@ const CATALOG = {
   open_app:    { risky: false, fields: '{"name": "chrome | vs code | whatsapp | spotify | settings | any installed app"}' },
   open_url:    { risky: false, fields: '{"url": "https://..."}' },
   web_search:  { risky: false, fields: '{"query": "..."}' },
+  watch_video: { risky: false, fields: '{"url": "a YouTube link, or last for the video he just shared or opened", "question": "what he wants to know, if anything"} watches (reads) a YouTube video and tells him what it is about' },
   youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
   email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
   whatsapp_draft: { risky: false, fields: '{"to": "name, or phone like 91XXXXXXXXXX", "text": ""} opens a WhatsApp draft; with only a name he picks the chat; the user presses send' },
@@ -78,6 +79,7 @@ function describe(a) {
     case 'open_app': return `Open ${a.name}`;
     case 'open_url': return `Open ${a.url}`;
     case 'web_search': return `Search the web for “${a.query}”`;
+    case 'watch_video': return 'Watch the video';
     case 'youtube': return `Search YouTube for “${a.query}”`;
     case 'email_draft': return `Draft an email to ${a.to || 'someone'}`;
     case 'whatsapp_draft': return `Draft a WhatsApp message`;
@@ -153,7 +155,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -237,9 +239,11 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
       case 'quit': if (quit) quit(); return null;
       case 'home': {
         if (home && home.ready()) return home.control(a);
-        if (hermes) return hermes.ask(`Turn ${a.state || 'on'} the ${a.target}`);
+        if (hermes && (!hermes.installed || hermes.installed())) return hermes.ask(`Turn ${a.state || 'on'} the ${a.target}`);
+        if (hermes || home) throw new Error('Lights need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
         throw new Error('Smart home is not connected. Add Home Assistant in Settings › Hermes.');
       }
+      case 'watch_video': if (!watchVideo) throw new Error('Watching videos is not available here.'); return watchVideo(a.url || 'last', a.question || '');
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }

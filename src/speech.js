@@ -102,9 +102,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
       wake = psFile(scriptsDir, 'wake.ps1');
       lineReader(wake, line => {
         if (line.startsWith('WAKE')) onWake(parseFloat(line.slice(5)) || undefined);
+        else if (line.startsWith('READY')) log('wake word listening (' + line.slice(6) + ')');
+        else if (line.startsWith('NEAR')) log('wake word: almost (' + line.slice(5) + ')');
         else if (line.startsWith('ERROR')) log('Wake word unavailable: ' + line.slice(6));
       });
-      wake.on('close', code => { if (wake && code !== null && restarts++ < 5) setTimeout(launch, 3000); });
+      if (wake.stderr) wake.stderr.on('data', d => log('wake word error: ' + String(d).trim().slice(0, 300)));
+      wake.on('close', code => { log('wake word listener stopped (' + code + ')'); if (wake && code !== null && code !== 2 && restarts++ < 5) setTimeout(launch, 3000); });
     };
     launch();
   }
@@ -142,6 +145,13 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
   // On Auto the language is detected per clip and checked (src/lang.js): a doubtful guess is heard again
   // with the language used last, so English stays English. Never translated.
   let lastLanguage = 'en';
+  // Only sounds, no words: woo-hoo, woof, ha ha, hmm, [music], or Whisper's stock filler for silence.
+  function notSpeech(t) {
+    const x = String(t || '').toLowerCase().replace(/[\[\(].*?[\]\)]/g, ' ').replace(/[^a-z\u0900-\u0d7f' ]+/g, ' ').trim();
+    if (!x) return true;
+    if (/^(thank you|thanks for watching|thank you for watching|you|bye|subtitles by.*)$/.test(x)) return true;
+    return x.split(/\s+/).every(w => /^(woo+|hoo+|woof+|wo+f|ruff|arf|bark+|bow|wow+|ha+|ah+|oh+|uh+|um+|hm+|mm+|huh|whoa|yay|la+|na+|o+|a+|ooh|aah|hey)$/.test(w));
+  }
   async function whisper(buffer, { name, type }, language) {
     const cfg = getConfig();
     const groq = Boolean(cfg.groqApiKey) && cfg.transcription !== 'openai';
@@ -155,6 +165,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${groq ? cfg.groqApiKey : cfg.openaiApiKey}` }, body: form });
     if (!res.ok) throw new Error(`Transcription failed (${res.status})`);
     const data = await res.json();
+    // Barks, claps, music and the TV come back as "Woo-hoo!" or "Thank you.": drop the parts Whisper itself says aren't speech.
+    if (Array.isArray(data.segments) && data.segments.length) {
+      const real = data.segments.filter(sg => !(sg.no_speech_prob > 0.5 && sg.avg_logprob < -0.6) && !(sg.avg_logprob < -1.2));
+      if (real.length < data.segments.length) data.text = real.map(sg => sg.text || '').join('').trim();
+    }
+    if (notSpeech(data.text)) { if (data.text) log('ignored noise: ' + JSON.stringify(String(data.text).slice(0, 60))); data.text = ''; }
     return { text: String(data.text || '').trim(), language: lang.codeOf(data.language) || language || '', confidence: lang.confidenceOf(data) };
   }
   async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm' } = {}) {

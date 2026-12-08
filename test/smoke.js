@@ -63,6 +63,7 @@ app.whenReady().then(async () => {
     await wait(800);
     const inside = await ojs(`[...document.querySelectorAll('#feed > *')].every(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; })`);
     ok(inside, 'cards stay inside the screen');
+    ok(await ojs(`!document.querySelector('#feed .heard') && !!document.querySelector('#feed .ask, #feed [class*="ask"]')`), 'only the approval pops up; what he heard and said stays off screen');
     // #10: the interrupt listener is loaded and arms and disarms while he talks, without errors.
     ok(await ojs(`typeof (window.JarvisBargeIn || {}).createBargeDetector === 'function'`), 'the listener for talking over him is loaded');
     overlay.webContents.send('talking', { kind: 'natural' }); await wait(1500);

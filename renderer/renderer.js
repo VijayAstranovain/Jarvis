@@ -3,6 +3,11 @@
   const $ = id => document.getElementById(id);
   const J = window.jarvis;
   const feed = $('feed'), buddy = $('buddy'), panel = $('panel');
+  // The clip as 16 kHz mono samples, so the main process can tell whose voice it is.
+  async function pcm16k(blob) {
+    try { const ctx = new OfflineAudioContext(1, 16000, 16000); const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); return buf.getChannelData(0); }
+    catch { return null; }
+  }
   let state = 'idle', level = 0, cfg = { clap: true, clapSensitivity: 0.55 }, mode = { meeting: false, quiet: false, call: '' };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -135,10 +140,12 @@
   function dismiss(el) { if (!el || !el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 360); }
 
   let stepsCard = null;
-  J.on('heard', t => { stepsCard = null; addHistory('You', t); if (panel.hidden) card('heard', esc(t), 10000); });
-  J.on('reply', t => { addHistory('Jarvis', t); if (!panel.hidden) return; card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
-  J.on('working', t => card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000));
-  J.on('error', t => { addHistory('Jarvis', t); card('error', esc(t), 9000); });
+  // Words on screen only if he turns them on (Settings › Voice): by default only approvals, reminders and alerts pop up.
+  const showWords = () => cfg.showCards === true || mode.quiet;
+  J.on('heard', t => { stepsCard = null; addHistory('You', t); if (panel.hidden && showWords()) card('heard', esc(t), 10000); });
+  J.on('reply', t => { addHistory('Jarvis', t); if (!panel.hidden || !showWords()) return; card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
+  J.on('working', t => { if (showWords()) card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000); });
+  J.on('error', t => { addHistory('Jarvis', t); if (showWords()) card('error', esc(t), 9000); });
   J.on('alert', a => card('alert ' + (a.level === 'amber' ? 'amber' : ''), `<b>${esc(a.title)}</b><span>${esc(a.detail || '')}</span>`, 30000));
   J.on('nap', () => { deep = true; goSleep(); });
   J.on('wake-up', () => { deep = false; wakeUp(true); });
@@ -429,7 +436,9 @@
       const info = { peak: Math.round(peak * 1000) / 1000, floor: Math.round((floor || 0) * 1000) / 1000, ms: Math.round(performance.now() - start), mic: mic.label || '' };
       if (!spoke || !chunks.length) { J.send('audio-empty', { reason: followUp ? 'follow-up' : peak < 0.003 ? 'silent-mic' : 'no-speech', ...info }); return; }
       J.send('audio-meta', info);
-      J.send('audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
+      const blob = new Blob(chunks, { type: 'audio/webm' });
+      const pcm = await pcm16k(blob); if (pcm) J.send('audio-pcm', pcm);   // for "who is speaking"
+      J.send('audio', new Uint8Array(await blob.arrayBuffer()));
     };
     rec.start(250);
   });
@@ -485,7 +494,9 @@
           bargeClose(b);
           if (barge === b) barge = null;
           if (!chunks.length) { J.send('barge-empty'); return; }
-          J.send('barge-audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
+          const blob = new Blob(chunks, { type: 'audio/webm' });
+          const pcm = await pcm16k(blob); if (pcm) J.send('audio-pcm', pcm);
+          J.send('barge-audio', new Uint8Array(await blob.arrayBuffer()));
         };
         rec.stop();
       }

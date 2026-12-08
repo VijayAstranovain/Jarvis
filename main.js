@@ -73,6 +73,8 @@ const vault = {
   dec: s => { try { return s.startsWith('v1:') ? safeStorage.decryptString(Buffer.from(s.slice(3), 'base64')) : Buffer.from(s.slice(2), 'base64').toString(); } catch (e) { log('could not decrypt a secret: ' + e.message); return ''; } }
 };
 const accounts = accountsLib.createStore(store.dir, vault);
+const { createVoiceprints } = require('./src/voiceprint');
+const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
@@ -109,7 +111,7 @@ function createWindow() {
     setTimeout(() => { say(`Online, ${cfg.name}.`); checkBrain(); }, 600);
   });
 }
-const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false) });
+const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false), showCards: cfg.showCards === true });
 const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '' }); if (tray) tray.setContextMenu(trayMenu()); };
 
 function trayMenu() {
@@ -164,7 +166,8 @@ function listenForAnswer() {
 }
 
 // ---------------------------------------------------------------- talking
-function setState(s) { send('state', { state: s }); }
+let curState = 'idle', lastTalkAt = 0;   // lastTalkAt: when he last spoke to Jarvis or Jarvis answered
+function setState(s) { curState = s; if (s !== 'idle') lastTalkAt = Date.now(); send('state', { state: s }); }
 async function say(text) { if (!text) return; send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
 function speakPart(text) { rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
@@ -173,7 +176,7 @@ async function wake(source, confidence) {
   if (sleeping) {
     if (!LOUD_WAKES.has(source)) { log(`asleep, ignored ${source}`); return; }
     // The Windows listener mishears often; asleep, only a clear "Jarvis" counts.
-    if (source === 'wake-word' && typeof confidence === 'number' && confidence < (cfg.sleepWakeConfidence || 0.85)) { log(`asleep, ignored a faint "Jarvis" (${confidence})`); return; }
+    if (source === 'wake-word' && typeof confidence === 'number' && confidence < (cfg.sleepWakeConfidence || 0.6)) { log(`asleep, ignored a faint "Jarvis" (${confidence})`); return; }
     sleeping = false; send('wake-up'); log(`woke via ${source}`);
   }
   if (source === 'unsleep') return;
@@ -203,6 +206,16 @@ const execute = actions.createExecutor({
   quit: () => quitJarvis(),
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } },
   home: { ready: () => homeSvc.ready(cfg), control: a => homeSvc.control(cfg, a) },
+  watchVideo: async (url, question) => {
+    const yt = require('./src/services/youtube');
+    const link = /^https?:/i.test(String(url || '')) ? url : (yt.lastLink(lastVideo, memory.history.slice(-12).map(h => h.text).join('\n'), clipboard.readText()) || '');
+    if (!link) return 'Which video, sir? Paste or say the YouTube link.';
+    lastVideo = link;
+    const v = await yt.watch(link);
+    log(`watched ${v.id}: "${v.title}" (${v.transcript ? v.transcript.length + ' chars of captions, ' + v.language : 'no captions'})`);
+    const data = `Title: ${v.title}\nChannel: ${v.channel}${v.minutes ? `\nLength: ${v.minutes} minutes` : ''}\nDescription: ${String(v.description).slice(0, 3000)}\n\n${v.transcript ? 'What is said in the video (captions):\n' + v.transcript : '(No captions: judge only from the title and description, and say so.)'}`;
+    return brain.summarize(`the YouTube video "${v.title}"`, data, cfg, question ? `He asked: "${question}". Answer that first; then the most useful thing he can take from it.` : 'Say what it is about and the most useful thing he can take from it.');
+  },
   joinCall: async link => {
     if (link === 'new') { await shell.openExternal('https://meet.google.com/new'); if (!meeting) startMeeting('Video call'); return 'Meet is opening; allow the camera when it asks.'; }
     let url = /^https?:/i.test(String(link || '')) ? link : findMeetingLink([clipboard.readText(), inbox.context(), hub.mailContext()].join('\n'));
@@ -221,9 +234,13 @@ function findMeetingLink(text) {
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
 let gen = 0, phase = 'idle', queued = null;
-async function handle(text, { force = false, image = null, voice = false } = {}) {
+let lastVideo = '';   // the last YouTube link he gave or Jarvis opened, for "watch that video"
+async function handle(text, { force = false, image = null, voice = false, speaker = null } = {}) {
   text = String(text || '').trim();
-  // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy.
+  // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
+  const guest = speaker && speaker.role && speaker.role !== 'owner';
+  { const yl = text.match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/\S+/i); if (yl) lastVideo = yl[0]; }
+  if (voiceAsk && guest && parseYesNo(text) !== null) { log(`approval by ${speaker.name} ignored: only ${voiceprints.owner() || 'the owner'} can approve`); return; }
   if (voiceAsk) {
     const yn = parseYesNo(text);
     if (yn !== null) { send('heard', text); decide(voiceAsk, yn); setState(busy ? 'acting' : 'idle'); return; }
@@ -269,7 +286,7 @@ async function handle(text, { force = false, image = null, voice = false } = {})
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -460,14 +477,32 @@ function onNotifyLine(line) {
   if (!item) return;
   log(`notification ${item.ref} from ${item.app}`);
   send('alert', { title: item.title ? `${item.app} · ${item.title}` : item.app, detail: item.body.slice(0, 240), level: 'amber' });
-  if (cfg.speakNotifications === false || quiet() || busy || sleeping || voiceAsk) return;
+  if (cfg.speakNotifications === false || sleeping) return;
+  notePending.push(item);
+  scheduleNoticeBrief(4000);
+}
+// Messages never talk over him. They wait until he and Jarvis have been quiet a few seconds,
+// then come as one short summary: "Chaitanya messaged you on WhatsApp about tomorrow's meeting."
+let notePending = [], noteTimer = null;
+function scheduleNoticeBrief(ms) { clearTimeout(noteTimer); noteTimer = setTimeout(briefNotices, ms); }
+async function briefNotices() {
+  if (!notePending.length) return;
+  const busyNow = quiet() || busy || voiceAsk || sleeping || curState !== 'idle' || Date.now() - lastTalkAt < 12000;
+  if (busyNow) { scheduleNoticeBrief(5000); return; }
+  const items = notePending.splice(0);
+  let text = '';
+  try {
+    const data = items.map(n => `${n.app} | from: ${n.title || 'unknown'} | ${String(n.body).slice(0, 400)}`).join('\n');
+    text = await brain.summarize('new messages', data, cfg, 'Say who messaged and roughly what about, in one short sentence per person, like "Chaitanya messaged you on WhatsApp about tomorrow\'s meeting." Never read the messages word for word. Under 30 words in total.');
+  } catch (e) { log('notification summary failed: ' + e.message); }
+  if (!text) text = items.length === 1 ? notify.whoSays(items[0]) : `${items.length} new messages, from ${[...new Set(items.map(n => n.title || n.app))].slice(0, 3).join(', ')}.`;
+  if (curState !== 'idle' || busy || voiceAsk) { notePending.unshift(...items); scheduleNoticeBrief(5000); return; }   // he started talking meanwhile
   setState('speaking');
-  speech.speak(notify.announce(item) + '.').then(() => {
-    if (busy || voiceAsk) return;
-    // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
-    if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
-    else setState('idle');
-  });
+  await speech.speak(text);
+  if (busy || voiceAsk) return;
+  // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
+  if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
+  else setState('idle');
 }
 
 // ---------------------------------------------------------------- brain + updates
@@ -565,7 +600,7 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(cfg.hotkey || 'Control+Space', () => wake('hotkey')); } catch (e) { log('hotkey failed: ' + e.message); }
 }
-function startWakeWord() { if (cfg.wakeWord && !wakeMuted) speech.startWake(c => wake('wake-word', c)); }
+function startWakeWord() { if (!cfg.wakeWord) { log('wake word is off in Settings'); return; } if (!wakeMuted) speech.startWake(c => wake('wake-word', c)); }
 
 let radarTimer = null;
 function restartRadar() {
@@ -592,13 +627,27 @@ ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) {
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
 ipcMain.on('audio-meta', (_e, m) => log('heard audio: ' + JSON.stringify(m || {})));
+// Who is speaking (#5): with voices added in Settings › Voices, only those voices can command Jarvis.
+let lastPcm = null;
+ipcMain.on('audio-pcm', (_e, p) => { lastPcm = { p, t: Date.now() }; });
+async function whoSpoke() {
+  const x = lastPcm; lastPcm = null;
+  if (!voiceprints.count() || cfg.voiceLock === false) return { known: true, open: true };
+  if (!x || Date.now() - x.t > 8000) { log('voice: no clip to check'); return { known: true, unchecked: true }; }
+  try {
+    const id = await voiceprints.identify(new Float32Array(x.p), cfg.voiceStrictness || 0.45);
+    log(`voice: ${id.known ? 'approved' : 'NOT approved'} (${id.name || '?'} ${id.score})`);
+    return id;
+  } catch (e) { log('voiceprint failed: ' + e.message); return { known: true, unchecked: true }; }
+}
 ipcMain.on('audio', async (_e, bytes) => {
   try {
     lag.mark('stopped'); setState('thinking');
-    const text = await speech.transcribe(Buffer.from(bytes));
+    const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
     log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
+    if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }   // not an approved voice: stay quiet
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
-    handle(text, { voice: true });
+    handle(text, { voice: true, speaker: who });
   }
   catch (e) { setState('idle'); send('error', 'Hearing failed: ' + e.message); log('transcribe failed: ' + e.message); }
 });
@@ -619,8 +668,10 @@ ipcMain.on('barge-audio', async (_e, bytes) => {
   if (!speech.hasWhisper()) return;
   try {
     lag.mark('stopped'); setState('thinking');
-    const text = String(await speech.transcribe(Buffer.from(bytes)) || '').trim();
+    const [who, raw] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
+    const text = String(raw || '').trim();
     log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
+    if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     handle(text, { voice: true });
   } catch (e) { setState(busy ? 'acting' : 'idle'); log('barge-in hearing failed: ' + e.message); }
@@ -684,10 +735,10 @@ function openAccounts(view) {
 const SECRET_KEYS = ['homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
-  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
+  wakeWord: 'bool', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -826,6 +877,9 @@ function setupAccountsIpc() {
   h('hermesStatus', () => hermes.status());
   h('hermesInstall', () => { hermes.install(); return true; });
   h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
+  h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));
+  h('voiceEnroll', async a => { send('working', 'Learning the voice…'); const list = await voiceprints.enroll(a && a.name, (a && a.clips) || [], a && a.role); return { list }; });
+  h('voiceRemove', a => ({ list: voiceprints.remove(a && a.name) }));
   h('hermesTest', async () => ({ answer: await hermes.ask('Say hello to Jarvis in one short sentence.', { timeoutMs: 60000 }) }));
   h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
 }

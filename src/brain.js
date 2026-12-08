@@ -14,6 +14,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
   const facts = memory.facts.length ? memory.facts.map(f => '- ' + f).join('\n') : '- (nothing yet)';
   const history = memory.history.map(h => `${h.role === 'user' ? 'User' : 'Jarvis'}: ${h.text}`).join('\n') || '(new conversation)';
   const situation = [
+    ctx.speaker ? `This was said by ${ctx.speaker}, an approved voice, not ${cfg.name}. Call them ${ctx.speaker}, never "${cfg.name}". Help with everyday things; anything risky still waits for ${cfg.name}'s own OK.` : '',
     ctx.onCall ? `The user is on a ${ctx.onCall} call right now. Your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
@@ -239,13 +240,14 @@ function liveMessage(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
   const facts = memory.facts.length ? memory.facts.map(f => '- ' + f).join('\n') : '- (nothing yet)';
   const situation = [
+    ctx.speaker ? `This was said by ${ctx.speaker}, an approved voice, not ${cfg.name}. Call them ${ctx.speaker}, never "${cfg.name}". Help with everyday things; anything risky still waits for ${cfg.name}'s own OK.` : '',
     ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : ''
   ].filter(Boolean).join('\n\n');
-  return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${cfg.name} said: "${text.replace(/"/g, "'")}"`;
+  return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${ctx.speaker || cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }
 
 function planFrom(raw) {

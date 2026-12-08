@@ -16,6 +16,9 @@ function match(raw) {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Videos: "watch this video and tell me what it's about", "what is that video about", or a pasted link with "watch".
+  if ((m = t.match(/(https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/\S+)/i)) && /\b(watch|summar|learn|about|explain|tell me)\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: m[1], question: t.replace(m[1], '').trim() }]);
+  if (/\b(watch|summari[sz]e|explain)\b.*\b(video|youtube)\b|\bwhat (is|was) (that|this|the) video about\b|\bwhat did you learn\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: 'last', question: t }]);
   // Calls: "join my meeting", "join the Google Meet", "let's have a virtual meeting".
   if (/\b(virtual meeting|video call|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
   if ((m = t.match(/\bjoin\b.*?(https?:\/\/\S+)/i))) return plan('Joining.', [{ type: 'join_call', link: m[1] }]);

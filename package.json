@@ -1,7 +1,7 @@
 {
   "name": "jarvis-os",
   "productName": "Jarvis",
-  "version": "0.6.11",
+  "version": "0.6.12",
   "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
   "author": "Astranova",
   "main": "main.js",
@@ -23,7 +23,8 @@
       "!.github/**",
       "!*.bat",
       "!README.md",
-      "!face3d/**"
+      "!face3d/**",
+      "!node_modules/sherpa-onnx-{linux,darwin}-*/**"
     ],
     "extraResources": [
       {
@@ -51,13 +52,17 @@
         "private": true,
         "releaseType": "release"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**"
     ]
   },
   "dependencies": {
     "electron-updater": "6.3.9",
     "imapflow": "^1.0.191",
     "mailparser": "^3.7.2",
-    "nodemailer": "^6.9.16"
+    "nodemailer": "^6.9.16",
+    "sherpa-onnx-node": "2.0.3"
   },
   "devDependencies": {
     "electron": "33.2.1",

@@ -29,6 +29,7 @@
   "openaiVoice": "",
   "speakReplies": true,
   "followUp": true,
+  "showCards": false,
   "interruptByVoice": true,
   "notifications": true,
   "speakNotifications": true,

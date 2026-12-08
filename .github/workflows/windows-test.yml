@@ -80,6 +80,8 @@ jobs:
           OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
           SMOKE_SHOT: test/out/settings-hearing.png
         run: node test/live-cloud.js
+      - name: Knows who is speaking (real voice model, two Windows voices)
+        run: node test/voiceprint-live.js
       - name: Talk to Jarvis (a full conversation on the free models)
         if: always()
         env:
