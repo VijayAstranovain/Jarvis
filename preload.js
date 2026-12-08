@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const IN = ['state', 'heard', 'reply', 'step', 'ask', 'ask-closed', 'alert', 'error', 'working', 'record', 'wake-up', 'config',
   'mode', 'nap', 'play', 'stop-audio', 'meeting', 'meeting-flush', 'meeting-line', 'capture', 'talking'];
-const OUT = ['mouse', 'wake', 'text', 'decision', 'audio', 'audio-empty', 'audio-meta', 'frame', 'segment', 'meeting-stop', 'meeting-toggle', 'open-settings', 'sleep', 'quit', 'notice', 'presence', 'played', 'barge-in', 'barge-audio', 'barge-empty'];
+const OUT = ['mouse', 'wake', 'text', 'decision', 'audio', 'audio-pcm', 'audio-empty', 'audio-meta', 'frame', 'segment', 'meeting-stop', 'meeting-toggle', 'open-settings', 'sleep', 'quit', 'notice', 'presence', 'played', 'barge-in', 'barge-audio', 'barge-empty'];
 
 contextBridge.exposeInMainWorld('jarvis', {
   on: (ch, fn) => { if (IN.includes(ch)) ipcRenderer.on(ch, (_e, data) => fn(data)); },

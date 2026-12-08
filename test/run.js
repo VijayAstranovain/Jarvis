@@ -266,6 +266,42 @@ atest('home falls back to Hermes when Home Assistant is not set up; join_call is
   await ex({ type: 'join_call', link: 'new' });
   assert.equal(joined, 'new');
 });
+test('voiceprints: the closest approved voice wins, strangers are refused', () => {
+  const { bestMatch, threshold } = require('../src/voiceprint');
+  const v = (...x) => Float32Array.from(x);
+  const voices = [{ name: 'Vijay', role: 'owner', embs: [v(1, 0, 0)] }, { name: 'Janu', role: 'approved', embs: [v(0, 1, 0)] }];
+  assert.equal(bestMatch(v(0.9, 0.1, 0), voices, 3).name, 'Vijay');
+  assert.equal(bestMatch(v(0.9, 0.1, 0), voices, 3).known, true);
+  assert.equal(bestMatch(v(0.1, 0.95, 0), voices, 3).name, 'Janu');
+  assert.equal(bestMatch(v(0, 0, 1), voices, 3).known, false);
+  assert.ok(threshold(0.8) < threshold(3), 'short clips get a slightly lower bar');
+});
+atest('voiceprints: enroll, identify, owner rules, stored encrypted, nobody enrolled = open', async () => {
+  const os = require('os'), fs = require('fs'), path = require('path');
+  const { createVoiceprints } = require('../src/voiceprint');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-'));
+  fs.mkdirSync(path.join(dir, 'models')); fs.writeFileSync(path.join(dir, 'models', 'speaker-campplus-16k.onnx'), Buffer.alloc(2e6));
+  // Fake model: the "voice" is the clip's first sample, so A-clips and B-clips sound like two people.
+  const sherpa = () => ({ SpeakerEmbeddingExtractor: class { createStream() { let s; return { acceptWaveform: w => { s = w.samples; }, inputFinished() {}, get s() { return s; } }; } compute(st) { return st.s[0] > 0 ? [1, 0.1, 0] : [0, 0.1, 1]; } } });
+  const clip = (sign, secs = 2) => new Float32Array(16000 * secs).fill(0.1 * sign);
+  const enc = s => 'X' + s, dec = s => s.slice(1);
+  const vp = createVoiceprints({ dir, enc, dec, sherpa });
+  assert.deepEqual(await vp.identify(clip(1)), { known: true, open: true });
+  await vp.enroll('Vijay', [clip(1), clip(1), clip(1)]);
+  assert.equal(vp.owner(), 'Vijay');
+  assert.equal((await vp.identify(clip(1))).known, true);
+  assert.equal((await vp.identify(clip(-1))).known, false);
+  await vp.enroll('Janu', [clip(-1), clip(-1)]);
+  const j = await vp.identify(clip(-1));
+  assert.equal(j.name, 'Janu'); assert.equal(j.role, 'approved');
+  await assert.rejects(vp.enroll('Short', [clip(1, 0.5)]), /Too little speech/);
+  const raw = fs.readFileSync(path.join(dir, 'voices.json'), 'utf8');
+  assert.ok(JSON.parse(raw)[0].embs[0].startsWith('X'), 'voiceprints go through the encryption');
+  const again = createVoiceprints({ dir, enc, dec, sherpa });
+  assert.equal((await again.identify(clip(-1))).name, 'Janu');
+  again.remove('Janu');
+  assert.equal(again.list().length, 1);
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);

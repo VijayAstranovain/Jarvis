@@ -3,6 +3,11 @@
   const $ = id => document.getElementById(id);
   const J = window.jarvis;
   const feed = $('feed'), buddy = $('buddy'), panel = $('panel');
+  // The clip as 16 kHz mono samples, so the main process can tell whose voice it is.
+  async function pcm16k(blob) {
+    try { const ctx = new OfflineAudioContext(1, 16000, 16000); const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); return buf.getChannelData(0); }
+    catch { return null; }
+  }
   let state = 'idle', level = 0, cfg = { clap: true, clapSensitivity: 0.55 }, mode = { meeting: false, quiet: false, call: '' };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -431,7 +436,9 @@
       const info = { peak: Math.round(peak * 1000) / 1000, floor: Math.round((floor || 0) * 1000) / 1000, ms: Math.round(performance.now() - start), mic: mic.label || '' };
       if (!spoke || !chunks.length) { J.send('audio-empty', { reason: followUp ? 'follow-up' : peak < 0.003 ? 'silent-mic' : 'no-speech', ...info }); return; }
       J.send('audio-meta', info);
-      J.send('audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
+      const blob = new Blob(chunks, { type: 'audio/webm' });
+      const pcm = await pcm16k(blob); if (pcm) J.send('audio-pcm', pcm);   // for "who is speaking"
+      J.send('audio', new Uint8Array(await blob.arrayBuffer()));
     };
     rec.start(250);
   });
@@ -487,7 +494,9 @@
           bargeClose(b);
           if (barge === b) barge = null;
           if (!chunks.length) { J.send('barge-empty'); return; }
-          J.send('barge-audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
+          const blob = new Blob(chunks, { type: 'audio/webm' });
+          const pcm = await pcm16k(blob); if (pcm) J.send('audio-pcm', pcm);
+          J.send('barge-audio', new Uint8Array(await blob.arrayBuffer()));
         };
         rec.stop();
       }

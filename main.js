@@ -73,10 +73,12 @@ const vault = {
   dec: s => { try { return s.startsWith('v1:') ? safeStorage.decryptString(Buffer.from(s.slice(3), 'base64')) : Buffer.from(s.slice(2), 'base64').toString(); } catch (e) { log('could not decrypt a secret: ' + e.message); return ''; } }
 };
 const accounts = accountsLib.createStore(store.dir, vault);
+const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
 const homeSvc = require('./src/services/home');
+const { createVoiceprints } = require('./src/voiceprint');
 const intents = require('./src/intents');
 const hermes = createHermes({ getConfig: () => cfg, saveSecret: k => { cfg.hermesApiKey = k; store.save(cfg); }, log });
 // Notifications and messages (#59): what came in, and replies that only go after your OK.
@@ -221,9 +223,11 @@ function findMeetingLink(text) {
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
 let gen = 0, phase = 'idle', queued = null;
-async function handle(text, { force = false, image = null, voice = false } = {}) {
+async function handle(text, { force = false, image = null, voice = false, speaker = null } = {}) {
   text = String(text || '').trim();
-  // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy.
+  // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
+  const guest = speaker && speaker.role && speaker.role !== 'owner';
+  if (voiceAsk && guest && parseYesNo(text) !== null) { log(`approval by ${speaker.name} ignored: only ${voiceprints.owner() || 'the owner'} can approve`); return; }
   if (voiceAsk) {
     const yn = parseYesNo(text);
     if (yn !== null) { send('heard', text); decide(voiceAsk, yn); setState(busy ? 'acting' : 'idle'); return; }
@@ -269,7 +273,7 @@ async function handle(text, { force = false, image = null, voice = false } = {})
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -592,13 +596,27 @@ ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) {
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
 ipcMain.on('audio-meta', (_e, m) => log('heard audio: ' + JSON.stringify(m || {})));
+// Who is speaking (#5): with voices added in Settings › Voices, only those voices can command Jarvis.
+let lastPcm = null;
+ipcMain.on('audio-pcm', (_e, p) => { lastPcm = { p, t: Date.now() }; });
+async function whoSpoke() {
+  const x = lastPcm; lastPcm = null;
+  if (!voiceprints.count() || cfg.voiceLock === false) return { known: true, open: true };
+  if (!x || Date.now() - x.t > 8000) { log('voice: no clip to check'); return { known: true, unchecked: true }; }
+  try {
+    const id = await voiceprints.identify(new Float32Array(x.p), cfg.voiceStrictness || 0.45);
+    log(`voice: ${id.known ? 'approved' : 'NOT approved'} (${id.name || '?'} ${id.score})`);
+    return id;
+  } catch (e) { log('voiceprint failed: ' + e.message); return { known: true, unchecked: true }; }
+}
 ipcMain.on('audio', async (_e, bytes) => {
   try {
     lag.mark('stopped'); setState('thinking');
-    const text = await speech.transcribe(Buffer.from(bytes));
+    const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
     log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
+    if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }   // not an approved voice: stay quiet
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
-    handle(text, { voice: true });
+    handle(text, { voice: true, speaker: who });
   }
   catch (e) { setState('idle'); send('error', 'Hearing failed: ' + e.message); log('transcribe failed: ' + e.message); }
 });
@@ -619,8 +637,10 @@ ipcMain.on('barge-audio', async (_e, bytes) => {
   if (!speech.hasWhisper()) return;
   try {
     lag.mark('stopped'); setState('thinking');
-    const text = String(await speech.transcribe(Buffer.from(bytes)) || '').trim();
+    const [who, raw] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
+    const text = String(raw || '').trim();
     log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
+    if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     handle(text, { voice: true });
   } catch (e) { setState(busy ? 'acting' : 'idle'); log('barge-in hearing failed: ' + e.message); }
@@ -684,7 +704,7 @@ function openAccounts(view) {
 const SECRET_KEYS = ['homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
-  wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
+  wakeWord: 'bool', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
@@ -826,6 +846,9 @@ function setupAccountsIpc() {
   h('hermesStatus', () => hermes.status());
   h('hermesInstall', () => { hermes.install(); return true; });
   h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
+  h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));
+  h('voiceEnroll', async a => { send('working', 'Learning the voice…'); const list = await voiceprints.enroll(a && a.name, (a && a.clips) || [], a && a.role); return { list }; });
+  h('voiceRemove', a => ({ list: voiceprints.remove(a && a.name) }));
   h('hermesTest', async () => ({ answer: await hermes.ask('Say hello to Jarvis in one short sentence.', { timeoutMs: 60000 }) }));
   h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
 }

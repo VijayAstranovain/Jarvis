@@ -9,6 +9,7 @@
   const SECTIONS = {
     general: { nav: 'General', icon: ic('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'), title: 'General', intro: 'How you call Jarvis, and how he addresses you.' },
     hearing: { nav: 'Hearing', icon: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'), title: 'Hearing', intro: 'How Jarvis understands what you say.' },
+    voices: { nav: 'Who can talk', icon: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/>'), title: 'Who can talk to Jarvis', intro: 'Jarvis answers only the voices you add here. Voiceprints stay on this PC, encrypted.' },
     voice: { nav: 'Voice', icon: ic('<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>'), title: 'Voice', intro: 'How Jarvis sounds when he talks back.' },
     brain: { nav: 'Brain', icon: ic('<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V4.5A2.5 2.5 0 0 0 9 4ZM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/>'), title: 'Brain', intro: 'What Jarvis thinks with. Your existing Claude plan works; nothing extra to pay.' },
     privacy: { nav: 'Privacy & calls', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/>'), title: 'Privacy & calls', intro: 'Camera, calls, and what needs your OK.' },
@@ -52,6 +53,24 @@
       ])
     ].join('');
 
+    if (v === 'voices') {
+      const V = C.voices || { list: [] };
+      const roleName = r => r === 'owner' ? 'You (owner)' : 'Approved';
+      return [
+        `<div class="hero ${V.list.length ? 'good' : 'warn'}"><div><b>${V.list.length ? `Jarvis knows ${V.list.length} voice${V.list.length > 1 ? 's' : ''}` : 'Jarvis answers anyone right now'}</b><p>${V.list.length
+          ? 'Other voices, the TV and the dog are ignored. Only the owner’s voice can say “yes” to risky actions.'
+          : 'Add your voice first (about 20 seconds). Then add Janu, the children or anyone you approve.'}</p></div></div>`,
+        group('Voices', [
+          ...(V.list.length ? V.list.map(x => row(esc(x.name), `${roleName(x.role)} · added ${esc(String(x.added || '').slice(0, 10))}`, `<button class="ghost" data-voice-remove="${esc(x.name)}">Remove</button>`)) : [row('No voices yet', 'Add yours below.', '')]),
+          row('Only answer these voices', 'Off: anyone can talk to Jarvis again.', `<button class="sw ${C.cfg.voiceLock !== false ? 'on' : ''}" role="switch" aria-checked="${C.cfg.voiceLock !== false}" data-k="voiceLock"><i></i></button>`)
+        ]),
+        group('Add a voice', [
+          row('Name', 'What Jarvis calls them, for example Vijay, Janu or Arjun.', '<input class="f txt" id="voice-name" placeholder="Name" maxlength="40">'),
+          row('Who is this', 'Only the owner can approve risky actions by voice.', `<select class="f" id="voice-role"><option value="${V.list.some(x => x.role === 'owner') ? 'approved' : 'owner'}">${V.list.some(x => x.role === 'owner') ? 'Family or approved person' : 'Me (owner)'}</option>${V.list.some(x => x.role === 'owner') ? '<option value="owner">Owner (replaces the current owner)</option>' : '<option value="approved">Family or approved person</option>'}</select>`),
+          row('Record', 'Press Record and read the three sentences out loud in a normal voice. The first time, Jarvis downloads its 29 MB voice model.', '<button class="primary" id="voice-rec">Record</button><div id="voice-say" class="hint"></div>')
+        ])
+      ];
+    }
     if (v === 'hearing') {
       const whisper = (C.has.groqApiKey || C.has.openaiApiKey) && c.transcription !== 'windows';
       return [
@@ -181,6 +200,41 @@
   }
 
   // Settings › Hearing › Microphone: the list (names show once the microphone is allowed), choosing one, and a level test.
+  // Records three short clips in this window and hands them (16 kHz samples) to Jarvis to learn the voice.
+  const SENTENCES = ['Jarvis, open YouTube and play some music for me.', 'What is on my calendar today, and did anyone message me?', 'Turn off the lights in the living room and remind me at nine.'];
+  async function voiceSection(main) {
+    main.querySelectorAll('[data-voice-remove]').forEach(b => b.onclick = async () => { C.voices = { ...C.voices, list: (await call('voiceRemove', { name: b.dataset.voiceRemove })).list }; rerender(); window.toast && window.toast('Voice removed'); });
+    const btn = main.querySelector('#voice-rec'), sayEl = main.querySelector('#voice-say');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const name = main.querySelector('#voice-name').value.trim(), role = main.querySelector('#voice-role').value;
+      if (!name) { window.toast && window.toast('Type a name first'); return; }
+      btn.disabled = true;
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+      catch (e) { window.toast && window.toast('Could not open the microphone: ' + e.message); btn.disabled = false; return; }
+      const clips = [];
+      try {
+        for (let i = 0; i < SENTENCES.length; i++) {
+          sayEl.textContent = `Read out loud (${i + 1}/3): “${SENTENCES[i]}”`;
+          const rec = new MediaRecorder(stream), chunks = [];
+          rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+          const done = new Promise(r => rec.onstop = r);
+          rec.start(); await new Promise(r => setTimeout(r, 5000)); rec.stop(); await done;
+          const ctx = new OfflineAudioContext(1, 16000, 16000);
+          const buf = await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());
+          clips.push(Array.from(buf.getChannelData(0)));
+        }
+        sayEl.textContent = 'Learning the voice…';
+        const r = await call('voiceEnroll', { name, role, clips });
+        C.voices = { ...C.voices, list: r.list };
+        window.toast && window.toast(`Jarvis knows ${name}’s voice now`);
+        rerender();
+      } catch (e) { sayEl.textContent = ''; window.toast && window.toast(e.message); }
+      finally { stream.getTracks().forEach(t => t.stop()); btn.disabled = false; }
+    };
+  }
+
   async function micSection(main) {
     const sel = main.querySelector('#mic-pick'); if (!sel || !navigator.mediaDevices) return;
     const M = window.JarvisMic;
@@ -256,6 +310,7 @@
     });
     if (v === 'hermes') hermesHero(main);
     if (v === 'hearing') micSection(main);
+    if (v === 'voices') voiceSection(main);
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });
     const radar = () => { const r = { ...C.cfg.radar }; q('[data-radar]').forEach(el => { const k = el.dataset.radar; r[k] = k === 'enabled' ? el.classList.contains('on') : k === 'watch' ? el.value.split('\n') : Number(el.value); }); return r; };
     q('.sw[data-radar]').forEach(b => b.onclick = async () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); await save({ radar: radar() }); C.cfg.radar = radar(); });
@@ -266,7 +321,7 @@
     SECTIONS,
     has: v => v in SECTIONS,
     async render(v, main) {
-      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); try { C.updates = await call('updateStatus'); } catch {} }
+      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); try { C.updates = await call('updateStatus'); } catch {} try { C.voices = await call('voices'); } catch {} }
       const sec = SECTIONS[v];
       const draw = () => { main.innerHTML = `<div class="head"><div><h1>${sec.title}</h1><p>${sec.intro}</p></div></div><div class="settings">${body(v)}</div>`; wire(v, main, draw); };
       draw();
