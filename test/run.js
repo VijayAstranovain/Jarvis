@@ -307,6 +307,15 @@ test('a message is announced as who sent it, never read out word for word', () =
   assert.equal(whoSays({ app: 'WhatsApp', title: 'Chaitanya', body: 'Bro the meeting tomorrow is at 10, bring the laptop' }), 'Chaitanya messaged you on WhatsApp.');
   assert.equal(whoSays({ app: 'Teams', title: 'Teams', body: 'x' }), 'Someone messaged you on Teams.');
 });
+test('messages are triaged: noise stays quiet, urgent goes first, the rest is a short note', () => {
+  const { triage } = require('../src/notify');
+  const one = [{ app: 'WhatsApp', title: 'Chaitanya', body: 'x' }];
+  assert.deepEqual(triage('QUIET', one), { level: 'quiet', text: '' });
+  assert.deepEqual(triage('URGENT: Your bank says 50,000 rupees left your account.', one), { level: 'urgent', text: 'Your bank says 50,000 rupees left your account.' });
+  assert.equal(triage('NOTE: Chaitanya messaged you about the meeting.', one).level, 'normal');
+  assert.equal(triage('', one).text, 'Chaitanya messaged you on WhatsApp.');
+  assert.equal(triage('', [...one, { app: 'Teams', title: 'Ravi', body: 'y' }]).text, '2 new messages, from Chaitanya, Ravi.');
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);

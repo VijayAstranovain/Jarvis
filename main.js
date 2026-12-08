@@ -86,7 +86,8 @@ const inbox = notify.createInbox();
 const notifications = notify.createNotifications({
   inbox, hermes, hub, hermesReady: () => hermes.health(),
   openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t),
-  openApp: name => execute({ type: 'open_app', name: String(name).toLowerCase() })
+  openApp: name => execute({ type: 'open_app', name: String(name).toLowerCase() }),
+  summarize: (data, how) => brain.summarize('his recent messages', data, cfg, how)
 });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
@@ -485,20 +486,26 @@ function onNotifyLine(line) {
 // then come as one short summary: "Chaitanya messaged you on WhatsApp about tomorrow's meeting."
 let notePending = [], noteTimer = null;
 function scheduleNoticeBrief(ms) { clearTimeout(noteTimer); noteTimer = setTimeout(briefNotices, ms); }
+// Like a good assistant: urgent things right away, normal ones when you're free, noise never.
+let noteBrief = null;   // { items, text, level } — summarised once, spoken when the moment is right
 async function briefNotices() {
-  if (!notePending.length) return;
-  const busyNow = quiet() || busy || voiceAsk || sleeping || curState !== 'idle' || Date.now() - lastTalkAt < 12000;
-  if (busyNow) { scheduleNoticeBrief(5000); return; }
-  const items = notePending.splice(0);
-  let text = '';
-  try {
-    const data = items.map(n => `${n.app} | from: ${n.title || 'unknown'} | ${String(n.body).slice(0, 400)}`).join('\n');
-    text = await brain.summarize('new messages', data, cfg, 'Say who messaged and roughly what about, in one short sentence per person, like "Chaitanya messaged you on WhatsApp about tomorrow\'s meeting." Never read the messages word for word. Under 30 words in total.');
-  } catch (e) { log('notification summary failed: ' + e.message); }
-  if (!text) text = items.length === 1 ? notify.whoSays(items[0]) : `${items.length} new messages, from ${[...new Set(items.map(n => n.title || n.app))].slice(0, 3).join(', ')}.`;
-  if (curState !== 'idle' || busy || voiceAsk) { notePending.unshift(...items); scheduleNoticeBrief(5000); return; }   // he started talking meanwhile
+  if (!noteBrief && !notePending.length) return;
+  if (!noteBrief) {
+    const items = notePending.splice(0);
+    const data = items.map(n => `${n.app} | from: ${n.title || 'unknown'} | ${String(n.body).slice(0, 1200)}`).join('\n');
+    let out = '';
+    try { out = await brain.summarize('new messages', data, cfg, notify.TRIAGE); } catch (e) { log('notification summary failed: ' + e.message); }
+    noteBrief = { items, ...notify.triage(out, items) };
+    log(`messages: ${noteBrief.level} — ${JSON.stringify(noteBrief.text)}`);
+    if (noteBrief.level === 'quiet') { noteBrief = null; if (notePending.length) scheduleNoticeBrief(4000); return; }   // kept in the list for "anything new?"
+  }
+  // Urgent: as soon as Jarvis isn't mid-sentence or listening. Normal: after a quiet moment.
+  const free = !sleeping && !voiceAsk && curState === 'idle' && (noteBrief.level === 'urgent' || (!quiet() && !busy && Date.now() - lastTalkAt >= 12000));
+  if (!free) { scheduleNoticeBrief(noteBrief.level === 'urgent' ? 1500 : 5000); return; }
+  const { text } = noteBrief; noteBrief = null;
   setState('speaking');
   await speech.speak(text);
+  if (notePending.length) scheduleNoticeBrief(4000);
   if (busy || voiceAsk) return;
   // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
   if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
