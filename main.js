@@ -76,6 +76,8 @@ const accounts = accountsLib.createStore(store.dir, vault);
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
+const homeSvc = require('./src/services/home');
+const intents = require('./src/intents');
 const hermes = createHermes({ getConfig: () => cfg, saveSecret: k => { cfg.hermesApiKey = k; store.save(cfg); }, log });
 // Notifications and messages (#59): what came in, and replies that only go after your OK.
 const inbox = notify.createInbox();
@@ -199,8 +201,22 @@ const execute = actions.createExecutor({
   look,
   nap: () => goToSleep('brain'),
   quit: () => quitJarvis(),
-  meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } }
+  meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } },
+  home: { ready: () => homeSvc.ready(cfg), control: a => homeSvc.control(cfg, a) },
+  joinCall: async link => {
+    if (link === 'new') { await shell.openExternal('https://meet.google.com/new'); if (!meeting) startMeeting('Video call'); return 'Meet is opening; allow the camera when it asks.'; }
+    let url = /^https?:/i.test(String(link || '')) ? link : findMeetingLink([clipboard.readText(), inbox.context(), hub.mailContext()].join('\n'));
+    if (!url) { await shell.openExternal('https://meet.google.com/'); return "I couldn't find a meeting link, so I opened Meet. Copy the link and say join again."; }
+    await shell.openExternal(url);
+    if (!meeting) startMeeting('Call');
+    return null;
+  }
 });
+// The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
+function findMeetingLink(text) {
+  const all = String(text || '').match(/https?:\/\/(?:meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}|[\w.-]*zoom\.us\/j\/\S+|teams\.microsoft\.com\/l\/meetup-join\/\S+|teams\.live\.com\/meet\/\S+)/gi) || [];
+  return all[0] || '';
+}
 
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
@@ -250,7 +266,10 @@ async function handle(text, { force = false, image = null, voice = false } = {})
       const ep = early.ep;
       early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
     };
-    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
+    // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
+    const quick = image ? null : intents.match(text);
+    if (quick) log('quick: ' + JSON.stringify(quick.actions));
+    const plan = quick || await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -662,13 +681,13 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
+const SECRET_KEYS = ['homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };

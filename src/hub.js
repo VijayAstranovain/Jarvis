@@ -100,7 +100,9 @@ function createHub({ store, summarize, log = () => {} }) {
         try {
           const o = await azure.overview(a.meta.subscriptionId);
           const vms = Array.isArray(o.vms) ? o.vms.map(v => `${v.name} (${v.group}) ${v.power || ''}`).join('; ') || 'none' : o.vms.error;
-          const apps = Array.isArray(o.apps) ? o.apps.map(w => `${w.name} (${w.group}) ${w.state}`).join('; ') || 'none' : o.apps.error;
+          // "Is my site up?" — Azure's state plus a real visit to each site.
+          const probe = async h => { try { const r = await fetch('https://' + h, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(8000) }); return r.status < 500 ? `answers ${r.status}` : `ERROR ${r.status}`; } catch (e) { return 'NOT ANSWERING'; } };
+          const apps = Array.isArray(o.apps) ? (await Promise.all(o.apps.map(async w => `${w.name} (${w.group}) ${w.state}${w.host ? ', site ' + await probe(w.host) : ''}`))).join('; ') || 'none' : o.apps.error;
           return `[${a.label}] VMs: ${vms}\nWeb apps: ${apps}\nResources: ${Object.entries(o.resourceCounts).map(([k, n]) => `${n} ${k}`).join(', ')}`;
         } catch (e) { return `[${a.label}] could not read: ${e.message}`; }
       }));

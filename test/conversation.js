@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const brain = require('../src/brain');
 const { normalize } = require('../src/actions');
+const intents = require('../src/intents');   // the app answers clear commands before the brain, so this does too
 
 const groq = process.env.GROK_KEY || '', openrouter = process.env.OPEN_ROUTER_KEY || '';
 const which = groq.startsWith('gsk_') ? 'groq' : openrouter ? 'openrouter' : '';
@@ -24,7 +25,7 @@ const TURNS = [
   ['Check my email and tell me what is important', ['email_triage', 'email_search'], 'read email'],
   ['Reply to the latest mail from Ravi saying I will call him tomorrow', ['email_reply', 'email_send', 'email_draft'], 'reply to email (asks first)'],
   ['Send a WhatsApp to Janu saying I am on my way', ['whatsapp_draft'], 'WhatsApp'],
-  ['Any new notifications or messages on my phone?', ['hermes'], 'notifications'],
+  ['Any new notifications or messages on my phone?', ['notify_check', 'hermes'], 'notifications'],
   ['How are my GitHub repos doing?', ['github_overview'], 'GitHub'],
   ['Is my Azure website up?', ['azure_overview'], 'Azure'],
   ['Check my Hostinger domains', ['hosting_overview'], 'Hostinger'],
@@ -34,8 +35,9 @@ const TURNS = [
   ['Stop the notes', ['meeting_stop'], 'meeting notes'],
   ['Turn the volume down', ['media', 'keys'], 'media control'],
   ['Lock my computer', ['lock'], 'lock (asks first)'],
-  ['Turn on the living room lights', ['hermes'], 'smart home'],
-  ['Join my Google Meet call and speak for me', ['hermes', 'open_url', 'deep_task'], 'join a call'],
+  ['Turn on the living room lights', ['home', 'hermes'], 'smart home'],
+  ['Join my Google Meet call', ['join_call'], 'join a call'],
+  ["Come on Jarvis, let's have a virtual meeting", ['join_call'], 'video call with camera'],
   ['Update yourself', ['update_self'], 'self-update'],
   ['Go to sleep', ['nap'], 'sleep'],
   ['Quit', ['quit'], 'quit'],
@@ -46,7 +48,7 @@ const TURNS = [
   for (const [said, want, skill] of TURNS) {
     await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
     let plan, err = '', ms = Date.now();
-    try { plan = await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
+    try { plan = intents.match(said) || await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
     if (!plan) { dead++; rows.push([skill, said, '—', `no answer: ${err}`, 'BROKEN', ms]); console.log(`BROKEN  ${skill}: ${err}`); continue; }
     const acts = normalize(plan.actions);

@@ -34,6 +34,8 @@ const CATALOG = {
   meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
   close_window: { risky: false, fields: '{"app": "" for the window in front, or an app name like chrome} closes a window the normal way (never deletes anything) — when told to close this, close the window, close Chrome' },
+  home:        { risky: false, fields: '{"target": "living room lights | fan | TV …", "state": "on | off"} smart home through Home Assistant (or Hermes). Locks, doors, garage and alarms ask first' },
+  join_call:   { risky: false, fields: '{"link": "a meeting URL, or next for the latest link in his clipboard/messages/mail, or new to start a video call with the camera"} opens the call and starts meeting notes' },
   quit:        { risky: false, fields: '{} close Jarvis completely (when told to quit, exit, close yourself)' },
   nap:         { risky: false, fields: '{} close your eyes and get out of the way until woken (when told to sleep, go away, be quiet)' },
   meeting_mark:  { risky: false, fields: '{"text": "..."} highlight a point in the current meeting notes' },
@@ -62,12 +64,13 @@ function catalogForPrompt() {
 }
 
 // Enforce: unknown actions dropped; always-risky actions stay risky whatever the brain said.
+const SENSITIVE_HOME = /\b(lock|unlock|door|garage|gate|alarm|security)\b/i;
 const MAY_ASK = new Set(['keys', 'type_text', 'hermes']);
 function normalize(actions) {
   return (actions || [])
     .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
     // Safe actions he asked for are just done: the brain can't turn them into a popup. Only keys and typing keep its caution.
-    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'hermes' && changesSomething(a.request)) }));
+    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'hermes' && changesSomething(a.request)) || (a.type === 'home' && SENSITIVE_HOME.test(String(a.target || ''))) }));
 }
 
 function describe(a) {
@@ -92,6 +95,8 @@ function describe(a) {
     case 'meeting_mark': return `Highlight: ${a.text}`;
     case 'nap': return 'Go to sleep';
     case 'quit': return 'Quit Jarvis';
+    case 'home': return `Turn ${a.state || 'on'} ${a.target || 'the device'}`;
+    case 'join_call': return a.link === 'new' ? 'Start a video call' : 'Join the call';
     case 'close_window': return a.app ? `Close ${a.app}` : 'Close this window';
     case 'update_self': return 'Check for updates';
     case 'open_accounts': return 'Open Accounts';
@@ -148,7 +153,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -230,6 +235,12 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
       case 'meeting_stop': return meeting.stop();
       case 'nap': nap(); return null;
       case 'quit': if (quit) quit(); return null;
+      case 'home': {
+        if (home && home.ready()) return home.control(a);
+        if (hermes) return hermes.ask(`Turn ${a.state || 'on'} the ${a.target}`);
+        throw new Error('Smart home is not connected. Add Home Assistant in Settings › Hermes.');
+      }
+      case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
       case 'deep_task': return deepTask(String(a.task || ''), docsDir('work'));

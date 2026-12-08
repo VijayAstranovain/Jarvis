@@ -1,0 +1,26 @@
+// Clear, common commands that never need to wait on (or be misread by) the brain.
+// Returns a plan like the brain's, or null to let the brain decide.
+const plan = (say, actions) => ({ say, addressed: true, actions, remember: '' });
+
+function match(raw) {
+  const t = String(raw || '').trim().replace(/^(hey |ok |okay )?jarvis[,.!]?\s*/i, '').replace(/[.!?]+$/, '');
+  if (!t || t.length > 120) return null;
+  let m;
+  if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
+  if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  if (/\bgit ?hub\b/i.test(t) && /\b(how|check|status|repos?|pr|pull|issues?|notifications?)\b/i.test(t)) return plan('Checking GitHub.', [{ type: 'github_overview', account: 'all' }]);
+  if (/\b(notifications?|any (new )?messages?|what came in|anything new)\b/i.test(t) && !/\b(send|reply)\b/i.test(t)) return plan('Checking.', [{ type: 'notify_check' }]);
+  // Home: "turn on the living room lights", "switch off the fan", "lights off".
+  if ((m = t.match(/^(?:please )?(?:turn|switch|put)\s+(on|off)\s+(?:the\s+)?(.+)$/i)) || (m = t.match(/^(?:please )?(?:turn|switch|put)\s+(?:the\s+)?(.+?)\s+(on|off)$/i)) || (m = t.match(/^(?:the\s+)?(.+?\b(?:lights?|lamps?|fan|tv|ac|plug|heater|geyser))\s+(on|off)$/i))) {
+    const [state, target] = /^(on|off)$/i.test(m[1]) ? [m[1], m[2]] : [m[2], m[1]];
+    if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
+    return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
+  }
+  // Calls: "join my meeting", "join the Google Meet", "let's have a virtual meeting".
+  if (/\b(virtual meeting|video call|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
+  if ((m = t.match(/\bjoin\b.*?(https?:\/\/\S+)/i))) return plan('Joining.', [{ type: 'join_call', link: m[1] }]);
+  if (/\bjoin\b.*\b(meet|meeting|call|zoom|teams)\b/i.test(t)) return plan('Joining your meeting.', [{ type: 'join_call', link: 'next' }]);
+  return null;
+}
+
+module.exports = { match };
