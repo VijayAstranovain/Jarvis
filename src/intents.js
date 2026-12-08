@@ -20,6 +20,8 @@ function match(raw, name = 'Jarvis') {
   // Videos: "watch this video and tell me what it's about", "what is that video about", or a pasted link with "watch".
   if ((m = t.match(/(https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/\S+)/i)) && /\b(watch|summar|learn|about|explain|tell me)\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: m[1], question: t.replace(m[1], '').trim() }]);
   if (/\b(watch|summari[sz]e|explain)\b.*\b(video|youtube)\b|\bwhat (is|was) (that|this|the) video about\b|\bwhat did you learn\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: 'last', question: t }]);
+  // Big jobs, the way he'd ask Claude: "build me a landing page for …", "research the best CRM and write a report".
+  if (/^(please )?(build|make|create|design|develop|code|write|research|prepare|draft)\b/i.test(t) && /\b(website|web ?site|landing page|page|app|application|script|tool|program|code|report|document|doc|proposal|presentation|deck|plan|research|comparison|brochure|blog|article|resume|spreadsheet|dashboard)\b/i.test(t) && t.split(/\s+/).length >= 4) return plan('On it. I\'ll tell you when it\'s ready.', [{ type: 'deep_task', task: t }]);
   // Calls: "join my meeting", "join the Google Meet", "let's have a virtual meeting".
   if (/\b(virtual meeting|video call|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
   if ((m = t.match(/\bjoin\b.*?(https?:\/\/\S+)/i))) return plan('Joining.', [{ type: 'join_call', link: m[1] }]);
