@@ -44,6 +44,12 @@ function announce(n) {
   return `${n.app}${who}${what ? ': ' + what : ''}`;
 }
 
+// The fallback when no brain is free: who, never the message itself.
+function whoSays(n) {
+  const who = n.title && n.title.toLowerCase() !== n.app.toLowerCase() ? clip(n.title, 40) : 'Someone';
+  return `${who} messaged you on ${n.app}.`;
+}
+
 // Keeps the last few, gives each a ref (N1, N2, …) so "reply to that" or "reply to Janu" can find it.
 function createInbox({ max = 12, now = () => Date.now() } = {}) {
   let items = [], next = 1;
@@ -111,4 +117,4 @@ function createNotifications({ inbox, hermesReady = async () => false, hermes, h
   };
 }
 
-module.exports = { DEFAULT_APPS, createNotifications, parseLine, watchedApps, isWatched, announce, createInbox, replyRoute };
+module.exports = { whoSays, DEFAULT_APPS, createNotifications, parseLine, watchedApps, isWatched, announce, createInbox, replyRoute };

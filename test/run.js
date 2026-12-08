@@ -302,6 +302,11 @@ atest('voiceprints: enroll, identify, owner rules, stored encrypted, nobody enro
   again.remove('Janu');
   assert.equal(again.list().length, 1);
 });
+test('a message is announced as who sent it, never read out word for word', () => {
+  const { whoSays } = require('../src/notify');
+  assert.equal(whoSays({ app: 'WhatsApp', title: 'Chaitanya', body: 'Bro the meeting tomorrow is at 10, bring the laptop' }), 'Chaitanya messaged you on WhatsApp.');
+  assert.equal(whoSays({ app: 'Teams', title: 'Teams', body: 'x' }), 'Someone messaged you on Teams.');
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);

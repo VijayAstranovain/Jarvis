@@ -166,7 +166,8 @@ function listenForAnswer() {
 }
 
 // ---------------------------------------------------------------- talking
-function setState(s) { send('state', { state: s }); }
+let curState = 'idle', lastTalkAt = 0;   // lastTalkAt: when he last spoke to Jarvis or Jarvis answered
+function setState(s) { curState = s; if (s !== 'idle') lastTalkAt = Date.now(); send('state', { state: s }); }
 async function say(text) { if (!text) return; send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
 function speakPart(text) { rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
@@ -476,14 +477,32 @@ function onNotifyLine(line) {
   if (!item) return;
   log(`notification ${item.ref} from ${item.app}`);
   send('alert', { title: item.title ? `${item.app} · ${item.title}` : item.app, detail: item.body.slice(0, 240), level: 'amber' });
-  if (cfg.speakNotifications === false || quiet() || busy || sleeping || voiceAsk) return;
+  if (cfg.speakNotifications === false || sleeping) return;
+  notePending.push(item);
+  scheduleNoticeBrief(4000);
+}
+// Messages never talk over him. They wait until he and Jarvis have been quiet a few seconds,
+// then come as one short summary: "Chaitanya messaged you on WhatsApp about tomorrow's meeting."
+let notePending = [], noteTimer = null;
+function scheduleNoticeBrief(ms) { clearTimeout(noteTimer); noteTimer = setTimeout(briefNotices, ms); }
+async function briefNotices() {
+  if (!notePending.length) return;
+  const busyNow = quiet() || busy || voiceAsk || sleeping || curState !== 'idle' || Date.now() - lastTalkAt < 12000;
+  if (busyNow) { scheduleNoticeBrief(5000); return; }
+  const items = notePending.splice(0);
+  let text = '';
+  try {
+    const data = items.map(n => `${n.app} | from: ${n.title || 'unknown'} | ${String(n.body).slice(0, 400)}`).join('\n');
+    text = await brain.summarize('new messages', data, cfg, 'Say who messaged and roughly what about, in one short sentence per person, like "Chaitanya messaged you on WhatsApp about tomorrow\'s meeting." Never read the messages word for word. Under 30 words in total.');
+  } catch (e) { log('notification summary failed: ' + e.message); }
+  if (!text) text = items.length === 1 ? notify.whoSays(items[0]) : `${items.length} new messages, from ${[...new Set(items.map(n => n.title || n.app))].slice(0, 3).join(', ')}.`;
+  if (curState !== 'idle' || busy || voiceAsk) { notePending.unshift(...items); scheduleNoticeBrief(5000); return; }   // he started talking meanwhile
   setState('speaking');
-  speech.speak(notify.announce(item) + '.').then(() => {
-    if (busy || voiceAsk) return;
-    // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
-    if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
-    else setState('idle');
-  });
+  await speech.speak(text);
+  if (busy || voiceAsk) return;
+  // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
+  if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
+  else setState('idle');
 }
 
 // ---------------------------------------------------------------- brain + updates
