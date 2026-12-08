@@ -29,6 +29,7 @@
   "openaiVoice": "",
   "speakReplies": true,
   "followUp": true,
+  "interruptByVoice": true,
   "askBeforeRisky": true,
   "voiceApprove": true,
   "camera": true,

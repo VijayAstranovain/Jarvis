@@ -81,6 +81,7 @@
         group('', [
           row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
           row('Keep the conversation going', 'After he answers, he listens a few seconds for your reply, so you don’t have to say “Jarvis” again.', toggle('followUp')),
+          row('Interrupt him by talking', 'While he speaks, just start talking: he stops and listens. Works best with a natural voice or headphones.', toggle('interruptByVoice')),
           row('Male or female voice', 'Used by every voice below, including the free Windows voice.', `<div class="btns">${select('voiceGender', [['male', 'Male'], ['female', 'Female']])}<button data-preview>Preview</button></div>`, 'gender'),
           row('Voice', 'Auto picks the best voice you have a key for, otherwise the Windows voice.', select('voiceProvider', [['auto', 'Auto'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
           row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))

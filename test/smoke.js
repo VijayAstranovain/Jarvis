@@ -63,6 +63,10 @@ app.whenReady().then(async () => {
     await wait(800);
     const inside = await ojs(`[...document.querySelectorAll('#feed > *')].every(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; })`);
     ok(inside, 'cards stay inside the screen');
+    // #10: the interrupt listener is loaded and arms and disarms while he talks, without errors.
+    ok(await ojs(`typeof (window.JarvisBargeIn || {}).createBargeDetector === 'function'`), 'the listener for talking over him is loaded');
+    overlay.webContents.send('talking', { kind: 'natural' }); await wait(1500);
+    overlay.webContents.send('talking', { kind: null }); await wait(1200);
     await shot(overlay, 'overlay');
 
     say(`NOTE settings window: loading=${settings.webContents.isLoading()} visible=${settings.isVisible()} crashed=${settings.webContents.isCrashed()} url=${settings.webContents.getURL().split('/').pop()}`);
@@ -85,6 +89,7 @@ app.whenReady().then(async () => {
     // Voice page: male/female choice with a Preview button; choosing Female offers only female speakers.
     await js(`document.querySelector('[data-v="voice"]').click()`); await wait(500);
     ok(await js(`!!document.querySelector('select[data-k="voiceGender"]') && !!document.querySelector('[data-preview]')`), 'Voice page has Male/Female and Preview');
+    ok(await js(`!!document.querySelector('[data-k="interruptByVoice"]')`), 'Voice page has "Interrupt him by talking"');
     await js(`(() => { const s = document.querySelector('select[data-k="voiceGender"]'); s.value = 'female'; s.dispatchEvent(new Event('change')); })()`); await wait(1200);
     const sp = await js(`[...document.querySelectorAll('select[data-k="sarvamSpeaker"] option')].map(o => o.textContent).join(',')`);
     ok(/Ishita/.test(sp) && !/Shubh/.test(sp), 'Female shows female speakers (' + sp.slice(0, 60) + ')');

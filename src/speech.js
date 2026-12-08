@@ -37,7 +37,8 @@ function callAppsFrom(lines) {
   return [...apps];
 }
 
-function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
+// onTalking(kind): 'natural' or 'windows' while his voice plays, null when it stops (the overlay listens for you talking over him).
+function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalking = () => {}) {
   let speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null, epoch = 0;
 
   function windowsVoice(text) {
@@ -73,18 +74,23 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null) {
         if (i === 0) { used.provider = audio.provider; used.voice = audio.voice; }
         next = i + 1 < parts.length ? make(parts[i + 1]) : null;
         begin();
+        talking('natural');
         await player.play(audio);
         if (id !== speakId) return used;
       }
-      if (i >= parts.length) return used;
+      if (i >= parts.length) { if (id === speakId) talking(null); return used; }
       if (i > 0) used.provider += ' + windows';
       text = parts.slice(i).join(' ');
     }
     begin();
+    talking('windows');
     await windowsVoice(text);
+    if (id === speakId) talking(null);
     return used;
   }
-  function cut() { speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
+  let talkingNow = null;
+  function talking(kind) { if (kind === talkingNow) return; talkingNow = kind; try { onTalking(kind); } catch {} }
+  function cut() { talking(null); speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
   // "stop" from outside: also ends any sentences still waiting their turn.
   function stopSpeaking() { epoch++; cut(); }
 
