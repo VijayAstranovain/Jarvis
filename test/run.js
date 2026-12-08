@@ -56,6 +56,14 @@ function claps(times, sens = 0.55) {
 test('two claps 400ms apart wake Jarvis', () => { assert.equal(claps([500, 900]), 1); });
 test('one clap does not', () => { assert.equal(claps([500]), 0); });
 test('claps too far apart do not', () => { assert.equal(claps([500, 1600]), 0); });
+test('two barks do not (they keep sounding, a clap dies away)', () => {
+  let fired = 0; const d = createClapDetector({ onDoubleClap: () => fired++ });
+  for (let t = 0; t < 3000; t += 12) {
+    const bark = [500, 950].some(b => t >= b && t < b + 250);
+    d.frame(bark ? 0.8 : 0.02, bark ? 0.35 : 0.01, t);
+  }
+  assert.equal(fired, 0);
+});
 test('steady loud noise does not', () => {
   let fired = 0; const d = createClapDetector({ onDoubleClap: () => fired++ });
   for (let t = 0; t < 3000; t += 12) d.frame(0.7, 0.5, t);
@@ -213,6 +221,12 @@ test('"close" is a safe action and never a popup; delete-like actions still ask'
   assert.equal(c.risky, false);
   assert.equal(normalize([{ type: 'run_command', command: 'Remove-Item x' }])[0].risky, true);
   assert.equal(normalize([{ type: 'keys', combo: 'shift+delete', risky: true }])[0].risky, true);
+});
+test('noise that Whisper turns into words is ignored; real speech is kept', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'speech.js'), 'utf8');
+  const notSpeech = new Function('return ' + src.match(/function notSpeech\(t\) \{[\s\S]*?\n  \}/)[0])();
+  for (const n of ['Woo-hoo! Woo-hoo!', 'Woof woof', 'Ha ha ha', 'Hmm.', '[Music]', 'Thank you.', 'um', '']) assert.equal(notSpeech(n), true, n);
+  for (const n of ['Open YouTube', 'Hey Jarvis', 'Wow, open Chrome', 'Thank you, close it', 'no']) assert.equal(notSpeech(n), false, n);
 });
 test('clear commands go straight to the right action, without the brain', () => {
   const { match } = require('../src/intents');
