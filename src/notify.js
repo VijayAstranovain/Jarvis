@@ -50,6 +50,21 @@ function whoSays(n) {
   return `${who} messaged you on ${n.app}.`;
 }
 
+// How a person triages messages: noise stays quiet, urgent things now, long ones in two lines at most.
+const TRIAGE = `Sort these like a good personal assistant would, then brief him.
+- Nothing needs him (promotions, OTPs, delivery spam, routine group chatter, "ok", stickers): answer exactly QUIET.
+- Urgent (money or bank alerts, emergencies, family needing him, someone waiting for him right now, servers or sites down): start with URGENT:
+- Otherwise start with NOTE:
+Then say who and what about, one short sentence per person, like "Chaitanya messaged you on WhatsApp about tomorrow's meeting." A long message gets its point in at most two short sentences. Several from one group: just the main point. A link or file: say what it is. If they are waiting for an answer, end with "They're waiting for your reply." Never read messages word for word. Under 40 words.`;
+function triage(out, items) {
+  const t = String(out || '').trim();
+  if (/^QUIET\b/i.test(t)) return { level: 'quiet', text: '' };
+  const m = t.match(/^(URGENT|NOTE)\s*:\s*([\s\S]+)/i);
+  if (m) return { level: m[1].toLowerCase() === 'urgent' ? 'urgent' : 'normal', text: m[2].trim() };
+  if (t) return { level: 'normal', text: t };
+  return { level: 'normal', text: items.length === 1 ? whoSays(items[0]) : `${items.length} new messages, from ${[...new Set(items.map(n => n.title || n.app))].slice(0, 3).join(', ')}.` };
+}
+
 // Keeps the last few, gives each a ref (N1, N2, …) so "reply to that" or "reply to Janu" can find it.
 function createInbox({ max = 12, now = () => Date.now() } = {}) {
   let items = [], next = 1;
@@ -93,12 +108,15 @@ function replyRoute(item, { hermesReady = false } = {}) {
 
 // The notify_check and notify_reply actions. Runs only after the approval card was answered yes.
 // deps: inbox, hermesReady() → bool, hermes.ask, hub.reply, openExternal, copy(text), openApp(name)
-function createNotifications({ inbox, hermesReady = async () => false, hermes, hub, openExternal, copy, openApp }) {
+function createNotifications({ inbox, hermesReady = async () => false, hermes, hub, openExternal, copy, openApp, summarize }) {
   return {
     check() {
       const items = inbox.list().slice(-5);
       if (!items.length) return 'Nothing new has come in.';
-      return items.map(i => announce(i)).join('. ') + '.';
+      if (!summarize) return items.map(i => announce(i)).join('. ') + '.';
+      // A summary, not a read-out: who, what about, what's waiting on him.
+      const data = items.map(n => `${n.app} | from: ${n.title || 'unknown'} | ${String(n.body).slice(0, 1200)}`).join('\n');
+      return summarize(data, 'Say who messaged and what about, most important first, one short sentence each; skip promotions and OTPs unless nothing else came in. Say who is waiting for a reply. Never read messages word for word. Under 50 words.').catch(() => items.map(whoSays).join(' '));
     },
     async reply({ ref, text } = {}) {
       text = String(text || '').trim();
@@ -117,4 +135,4 @@ function createNotifications({ inbox, hermesReady = async () => false, hermes, h
   };
 }
 
-module.exports = { whoSays, DEFAULT_APPS, createNotifications, parseLine, watchedApps, isWatched, announce, createInbox, replyRoute };
+module.exports = { whoSays, TRIAGE, triage, DEFAULT_APPS, createNotifications, parseLine, watchedApps, isWatched, announce, createInbox, replyRoute };
