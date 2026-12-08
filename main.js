@@ -109,7 +109,7 @@ function createWindow() {
     setTimeout(() => { say(`Online, ${cfg.name}.`); checkBrain(); }, 600);
   });
 }
-const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false) });
+const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false), showCards: cfg.showCards === true });
 const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '' }); if (tray) tray.setContextMenu(trayMenu()); };
 
 function trayMenu() {
@@ -173,7 +173,7 @@ async function wake(source, confidence) {
   if (sleeping) {
     if (!LOUD_WAKES.has(source)) { log(`asleep, ignored ${source}`); return; }
     // The Windows listener mishears often; asleep, only a clear "Jarvis" counts.
-    if (source === 'wake-word' && typeof confidence === 'number' && confidence < (cfg.sleepWakeConfidence || 0.85)) { log(`asleep, ignored a faint "Jarvis" (${confidence})`); return; }
+    if (source === 'wake-word' && typeof confidence === 'number' && confidence < (cfg.sleepWakeConfidence || 0.6)) { log(`asleep, ignored a faint "Jarvis" (${confidence})`); return; }
     sleeping = false; send('wake-up'); log(`woke via ${source}`);
   }
   if (source === 'unsleep') return;
@@ -565,7 +565,7 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(cfg.hotkey || 'Control+Space', () => wake('hotkey')); } catch (e) { log('hotkey failed: ' + e.message); }
 }
-function startWakeWord() { if (cfg.wakeWord && !wakeMuted) speech.startWake(c => wake('wake-word', c)); }
+function startWakeWord() { if (!cfg.wakeWord) { log('wake word is off in Settings'); return; } if (!wakeMuted) speech.startWake(c => wake('wake-word', c)); }
 
 let radarTimer = null;
 function restartRadar() {
@@ -687,7 +687,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };

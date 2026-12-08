@@ -135,10 +135,12 @@
   function dismiss(el) { if (!el || !el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 360); }
 
   let stepsCard = null;
-  J.on('heard', t => { stepsCard = null; addHistory('You', t); if (panel.hidden) card('heard', esc(t), 10000); });
-  J.on('reply', t => { addHistory('Jarvis', t); if (!panel.hidden) return; card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
-  J.on('working', t => card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000));
-  J.on('error', t => { addHistory('Jarvis', t); card('error', esc(t), 9000); });
+  // Words on screen only if he turns them on (Settings › Voice): by default only approvals, reminders and alerts pop up.
+  const showWords = () => cfg.showCards === true || mode.quiet;
+  J.on('heard', t => { stepsCard = null; addHistory('You', t); if (panel.hidden && showWords()) card('heard', esc(t), 10000); });
+  J.on('reply', t => { addHistory('Jarvis', t); if (!panel.hidden || !showWords()) return; card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
+  J.on('working', t => { if (showWords()) card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000); });
+  J.on('error', t => { addHistory('Jarvis', t); if (showWords()) card('error', esc(t), 9000); });
   J.on('alert', a => card('alert ' + (a.level === 'amber' ? 'amber' : ''), `<b>${esc(a.title)}</b><span>${esc(a.detail || '')}</span>`, 30000));
   J.on('nap', () => { deep = true; goSleep(); });
   J.on('wake-up', () => { deep = false; wakeUp(true); });

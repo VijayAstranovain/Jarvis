@@ -102,9 +102,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
       wake = psFile(scriptsDir, 'wake.ps1');
       lineReader(wake, line => {
         if (line.startsWith('WAKE')) onWake(parseFloat(line.slice(5)) || undefined);
+        else if (line.startsWith('READY')) log('wake word listening (' + line.slice(6) + ')');
+        else if (line.startsWith('NEAR')) log('wake word: almost (' + line.slice(5) + ')');
         else if (line.startsWith('ERROR')) log('Wake word unavailable: ' + line.slice(6));
       });
-      wake.on('close', code => { if (wake && code !== null && restarts++ < 5) setTimeout(launch, 3000); });
+      if (wake.stderr) wake.stderr.on('data', d => log('wake word error: ' + String(d).trim().slice(0, 300)));
+      wake.on('close', code => { log('wake word listener stopped (' + code + ')'); if (wake && code !== null && code !== 2 && restarts++ < 5) setTimeout(launch, 3000); });
     };
     launch();
   }
