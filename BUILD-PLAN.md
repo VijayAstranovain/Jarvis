@@ -45,7 +45,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [ ] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
 - [ ] #7 Fix 7: Hide transcripts; fewer windows; just act (Mon 7 Dec). No transcript or chat history on screen by default. Only the face, plus a card when he needs an OK. Optional 'show conversation' in Settings.
 - [ ] #8 Fix 8: Wake by click, clap or 'Hey Jarvis' (Mon 7 Dec). 'Hey Jarvis, open camera, let's have a video call' works in one go. Name detection with Groq Whisper (unfinished work on branch wip/smart-wake), offline fallback, clap and click. Unfinished work for this is on branch `wip/smart-wake`: build on it.
-- [ ] #9 F1: Self-update without interrupting (Tue 8 Dec). After 'Test on Windows' passes on main, build and publish the installer automatically. Installed Jarvis checks every 2 h, downloads quietly, installs only when idle and not on a call.
+- [x] #9 F1: Self-update without interrupting (Tue 8 Dec). After 'Test on Windows' passes on main, build and publish the installer automatically. Installed Jarvis checks every 2 h, downloads quietly, installs only when idle and not on a call.
 - [ ] #10 F3: Interrupt Jarvis while he speaks (Tue 8 Dec). Mic stays open while he talks; when the user starts speaking he stops and listens (echo-cancelled so he ignores his own voice).
 
 ## P1
@@ -100,3 +100,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 7 Dec: #2 Male/female voice (PR #54, v0.6.4). One Male/Female choice for every voice, with Preview. Cause: the female Sarvam names were old ones Sarvam now rejects, so he fell back to the male Windows voice.
 - 7 Dec: #3 English stays English (PR #55, v0.6.5). On Auto each sentence's language is checked; a doubtful guess is heard again in the last language used. Never translated.
 - 7 Dec: #56 Microphone (PR #57, v0.6.6). Settings › Hearing lists every microphone with a Test bar; a broken one falls back to the others; when he can't hear he says why.
+- 8 Dec: #9 Self-update (PR #60, v0.6.8; release fix PR #61). Checks every 2 h, downloads quietly, installs when idle and not on a call; 'Jarvis, update yourself' checks now. Needs a GitHub account in Accounts (private repo).
