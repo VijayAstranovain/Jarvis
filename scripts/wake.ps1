@@ -15,7 +15,11 @@ try {
   $engine.SetInputToDefaultAudioDevice()
 
   $words = New-Object System.Speech.Recognition.Choices
-  $words.Add([string[]]@('Jarvis', 'Hey Jarvis', 'OK Jarvis', 'Hi Jarvis', 'Jarvis wake up', 'Jarvis are you there', 'Javis', 'Hey Javis', 'Jervis', 'Hey Jervis'))
+  # His name is set in Settings › General (Jarvis by default, or Raghav, …).
+  $name = $env:JARVIS_WAKE_NAME; if (-not $name) { $name = 'Jarvis' }
+  $phrases = @($name, "Hey $name", "OK $name", "Hi $name", "$name wake up", "$name are you there")
+  if ($name -eq 'Jarvis') { $phrases += @('Javis', 'Hey Javis', 'Jervis', 'Hey Jervis') }
+  $words.Add([string[]]$phrases)
   $builder = New-Object System.Speech.Recognition.GrammarBuilder
   $builder.Culture = $pick.Culture
   $builder.Append($words)
@@ -37,7 +41,7 @@ try {
     if (-not $r) { continue }
     $text = $r.Text
     # Dictation sometimes wins but still wrote the name down: that counts too.
-    $named = $text -match '\b(hey |ok |hi )?(jarvis|javis|jervis|jarvi|jar vis)\b'
+    $named = ($text -match '\b(hey |ok |hi )?(jarvis|javis|jervis|jarvi|jar vis)\b' -and $name -eq 'Jarvis') -or ($text -match ('\b' + [regex]::Escape($name) + '\b'))
     if (($r.Grammar.Name -eq 'wake' -and $r.Confidence -ge $threshold) -or ($r.Grammar.Name -eq 'other' -and $named -and $text.Split(' ').Count -le 4)) {
       [Console]::Out.WriteLine('WAKE ' + [Math]::Max($r.Confidence, 0.6)); [Console]::Out.Flush()
     } elseif ($r.Grammar.Name -eq 'wake' -or $named) {

@@ -2,8 +2,9 @@
 // Returns a plan like the brain's, or null to let the brain decide.
 const plan = (say, actions) => ({ say, addressed: true, actions, remember: '' });
 
-function match(raw) {
-  const t = String(raw || '').trim().replace(/^(hey |ok |okay )?jarvis[,.!]?\s*/i, '').replace(/[.!?]+$/, '');
+function match(raw, name = 'Jarvis') {
+  const who = String(name || 'Jarvis').replace(/[^\p{L} ]/gu, '') || 'Jarvis';
+  const t = String(raw || '').trim().replace(new RegExp(`^(hey |ok |okay |hi )?(jarvis|${who})[,.!]?\\s*`, 'i'), '').replace(/[.!?]+$/, '');
   if (!t || t.length > 120) return null;
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);

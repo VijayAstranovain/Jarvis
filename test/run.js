@@ -316,6 +316,11 @@ test('messages are triaged: noise stays quiet, urgent goes first, the rest is a 
   assert.equal(triage('', one).text, 'Chaitanya messaged you on WhatsApp.');
   assert.equal(triage('', [...one, { app: 'Teams', title: 'Ravi', body: 'y' }]).text, '2 new messages, from Chaitanya, Ravi.');
 });
+test('a different name works: "Hey Raghav, turn on the fan"', () => {
+  const { match } = require('../src/intents');
+  assert.equal(match('Hey Raghav, turn on the fan', 'Raghav').actions[0].target, 'fan');
+  assert.equal(match('Raghav, is my Azure site up?', 'Raghav').actions[0].type, 'azure_overview');
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);
