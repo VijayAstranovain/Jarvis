@@ -73,7 +73,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'radar', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -107,6 +107,23 @@ app.whenReady().then(async () => {
     const mc = await js(`window.acc.call('config')`);
     ok(ms.ok && mc.data.cfg.micLabel === 'Microphone Array', 'the chosen microphone is saved');
     await js(`window.acc.call('saveConfig', { micId: '', micLabel: '' })`);
+    // #59 Notifications page: on/off, speak, and which apps; the app list saves.
+    await js(`document.querySelector('[data-v="notifications"]').click()`); await wait(500);
+    ok(await js(`!!document.querySelector('[data-k="notifications"]') && !!document.querySelector('[data-k="speakNotifications"]') && !!document.querySelector('input[data-k="notifyApps"]')`), 'Notifications page lets you pick apps to watch');
+    await js(`window.acc.call('saveConfig', { notifyApps: 'WhatsApp, Teams' })`);
+    ok((await js(`window.acc.call('config')`)).data.cfg.notifyApps === 'WhatsApp, Teams', 'the apps to watch are saved');
+    // An incoming message shows as a card on the overlay.
+    overlay.webContents.send('alert', { title: 'WhatsApp · Janu', detail: 'Are you coming home?', level: 'amber' }); await wait(600);
+    ok(await ojs(`/Janu/.test(document.getElementById('feed').textContent)`), 'a message that came in shows as a card');
+    if (process.platform === 'win32') {
+      const { execFileSync } = require('child_process');
+      const ps1 = path.join(__dirname, '..', 'scripts', 'notifications.ps1');
+      const parse = execFileSync('powershell.exe', ['-NoProfile', '-Command', `$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('${ps1}', [ref]$null, [ref]$e); $e.Count`], { encoding: 'utf8', timeout: 60000 }).trim();
+      ok(parse === '0', 'the notifications reader script parses (' + parse + ' errors)');
+      let first = '';
+      try { execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1], { encoding: 'utf8', timeout: 12000 }); } catch (e) { first = String(e.stdout || e.message).split('\n')[0]; }
+      say('NOTE notifications reader on this machine says: ' + (first || '(nothing)').slice(0, 160));
+    }
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);

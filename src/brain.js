@@ -17,7 +17,8 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.onCall ? `The user is on a ${ctx.onCall} call right now. Your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
-    ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : ''
+    ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
+    ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : ''
   ].filter(Boolean).join('\n\n');
   return `You are Jarvis, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
@@ -241,7 +242,8 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
-    ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : ''
+    ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
+    ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : ''
   ].filter(Boolean).join('\n\n');
   return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }

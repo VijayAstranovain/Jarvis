@@ -12,6 +12,7 @@
     voice: { nav: 'Voice', icon: ic('<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>'), title: 'Voice', intro: 'How Jarvis sounds when he talks back.' },
     brain: { nav: 'Brain', icon: ic('<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V4.5A2.5 2.5 0 0 0 9 4ZM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/>'), title: 'Brain', intro: 'What Jarvis thinks with. Your existing Claude plan works; nothing extra to pay.' },
     privacy: { nav: 'Privacy & calls', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/>'), title: 'Privacy & calls', intro: 'Camera, calls, and what needs your OK.' },
+    notifications: { nav: 'Notifications', icon: ic('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'), title: 'Notifications', intro: 'Jarvis tells you when a message comes in on the PC, and replies for you. Nothing is ever sent without your OK.' },
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
@@ -137,6 +138,12 @@
       ])
     ].join('');
 
+    if (v === 'notifications') return group('', [
+      row('Watch notifications', 'Reads the Windows notifications of the apps below. Windows may ask once to allow it.', toggle('notifications')),
+      row('Say them out loud', 'Off: a card only. He stays quiet on calls, in meetings and while you talk.', toggle('speakNotifications')),
+      row('Apps to watch', 'Comma-separated, for example WhatsApp, Teams, Outlook. Type “all” for every app.', text('notifyApps', 'WhatsApp, Teams, Outlook, Mail')),
+      row('Replying', 'Say “reply to that saying I’m on my way”. You see the reply and say yes or tap Allow before it goes. WhatsApp goes through Hermes when it’s running; otherwise a draft opens.', '')
+    ]);
     if (v === 'radar') return group('', [
       row('Radar', `Checks every ${c.radar.everyMinutes} minutes.`, `<button class="sw ${c.radar.enabled ? 'on' : ''}" role="switch" aria-checked="${c.radar.enabled}" data-radar="enabled"><i></i></button>`),
       row('How often', 'Minutes between checks.', `<input class="f txt num" type="number" min="15" step="15" data-radar="everyMinutes" value="${c.radar.everyMinutes}">`),

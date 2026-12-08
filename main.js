@@ -1,6 +1,6 @@
 // Jarvis for Windows: an always-on orb at the edge of the screen.
 // Wake it by saying "Jarvis", clapping twice, pressing Ctrl+Space, or clicking the orb.
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -17,6 +17,7 @@ const { parseYesNo } = require('./src/approval');
 const { createHermes } = require('./src/hermes');
 const { createLagTimer } = require('./src/lag');
 const { isEcho } = require('./renderer/bargein');
+const notify = require('./src/notify');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -76,6 +77,13 @@ const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.s
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
 const hermes = createHermes({ getConfig: () => cfg, saveSecret: k => { cfg.hermesApiKey = k; store.save(cfg); }, log });
+// Notifications and messages (#59): what came in, and replies that only go after your OK.
+const inbox = notify.createInbox();
+const notifications = notify.createNotifications({
+  inbox, hermes, hub, hermesReady: () => hermes.health(),
+  openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t),
+  openApp: name => execute({ type: 'open_app', name: String(name).toLowerCase() })
+});
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
 // ---------------------------------------------------------------- window
@@ -186,7 +194,7 @@ const execute = actions.createExecutor({
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
-  hermes,
+  hermes, notifications,
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
   nap: () => goToSleep('brain'),
@@ -242,7 +250,7 @@ async function handle(text, { force = false, image = null, voice = false } = {})
       const ep = early.ep;
       early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
     };
-    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext() },
+    const plan = await brain.think(text, cfg, memory, { onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -407,6 +415,40 @@ async function pollCalls() {
     if (ok && onCall.length) startMeeting(`${apps[0]} call`, { auto: true });
   }
   if (!now && meeting && meetingAuto) say(await stopMeeting());
+}
+
+// ---------------------------------------------------------------- notifications (#59)
+// Reads the Windows notifications for the apps you picked (Settings › Notifications), tells you briefly, and keeps
+// them so "reply to that saying …" works. Nothing is ever sent without the Needs your OK card.
+let notifyProc = null, notifyRestarts = 0, notifyWarned = false;
+function startNotifications() {
+  stopNotifications();
+  if (cfg.notifications === false || process.platform !== 'win32' || process.env.JARVIS_SMOKE) return;
+  const p = notifyProc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, 'notifications.ps1')], { windowsHide: true });
+  let buf = '';
+  p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) onNotifyLine(line); } });
+  p.on('error', e => log('notifications: ' + e.message));
+  // Exit code 2: Windows said no. Don't keep asking; anything else restarts a few times.
+  p.on('close', code => { if (notifyProc !== p) return; notifyProc = null; if (code !== 2 && notifyRestarts++ < 5) setTimeout(startNotifications, 15000); });
+}
+function stopNotifications() { if (notifyProc) { const p = notifyProc; notifyProc = null; try { p.kill(); } catch {} } }
+function onNotifyLine(line) {
+  const r = notify.parseLine(line);
+  if (r.ready) { log('notifications: watching'); notifyRestarts = 0; return; }
+  if (r.error) { log('notifications: ' + r.error); if (r.denied && !notifyWarned) { notifyWarned = true; send('error', r.error); } return; }
+  if (!r.note || !notify.isWatched(r.note.app, cfg)) return;
+  const item = inbox.add(r.note);
+  if (!item) return;
+  log(`notification ${item.ref} from ${item.app}`);
+  send('alert', { title: item.title ? `${item.app} · ${item.title}` : item.app, detail: item.body.slice(0, 240), level: 'amber' });
+  if (cfg.speakNotifications === false || quiet() || busy || sleeping || voiceAsk) return;
+  setState('speaking');
+  speech.speak(notify.announce(item) + '.').then(() => {
+    if (busy || voiceAsk) return;
+    // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
+    if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
+    else setState('idle');
+  });
 }
 
 // ---------------------------------------------------------------- brain + updates
@@ -626,7 +668,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -742,6 +784,7 @@ function setupAccountsIpc() {
     if ('radar' in patch) restartRadar();
     if ('updateToken' in patch) setupUpdates();
     if (patch.hermes === false) hermes.stop();
+    if ('notifications' in patch) { notifyRestarts = 0; notifyWarned = false; startNotifications(); }
     pushConfig(); pushMode();
     return true;
   });
@@ -792,6 +835,7 @@ app.whenReady().then(() => {
   startWakeWord();
   restartRadar();
   setupUpdates();
+  startNotifications();
   setInterval(pollCalls, 10000);
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
@@ -804,5 +848,5 @@ app.on('second-instance', (_e, argv) => {
   argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
 });
 app.on('will-quit', () => {
-  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); hermes.stop(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
+  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); hermes.stop(); stopNotifications(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());
