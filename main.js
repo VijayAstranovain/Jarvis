@@ -73,12 +73,12 @@ const vault = {
   dec: s => { try { return s.startsWith('v1:') ? safeStorage.decryptString(Buffer.from(s.slice(3), 'base64')) : Buffer.from(s.slice(2), 'base64').toString(); } catch (e) { log('could not decrypt a secret: ' + e.message); return ''; } }
 };
 const accounts = accountsLib.createStore(store.dir, vault);
+const { createVoiceprints } = require('./src/voiceprint');
 const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
 const homeSvc = require('./src/services/home');
-const { createVoiceprints } = require('./src/voiceprint');
 const intents = require('./src/intents');
 const hermes = createHermes({ getConfig: () => cfg, saveSecret: k => { cfg.hermesApiKey = k; store.save(cfg); }, log });
 // Notifications and messages (#59): what came in, and replies that only go after your OK.
