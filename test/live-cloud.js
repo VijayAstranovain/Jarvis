@@ -11,7 +11,8 @@ const { normalize } = require('../src/actions');
 const groq = process.env.GROK_KEY || '', openrouter = process.env.OPEN_ROUTER_KEY || '';
 const memory = { facts: [], history: [] };
 let failed = 0;
-const check = async (name, fn) => { try { await fn(); console.log('PASS ' + name); } catch (e) { failed++; console.log('FAIL ' + name + ': ' + e.message); } };
+// A free service that has used up its daily quota is not a bug in Jarvis (the app moves to the other service): skip, don't fail.
+const check = async (name, fn) => { try { await fn(); console.log('PASS ' + name); } catch (e) { if (/\b429\b.*(per day|tokens per d|TPD|quota)/i.test(e.message)) { console.log('SKIP ' + name + ': free daily quota used up'); return; } failed++; console.log('FAIL ' + name + ': ' + e.message); } };
 
 (async () => {
   if (groq && !groq.startsWith('gsk_')) console.log(`NOTE GROK_KEY does not look like a Groq key (Groq keys start with gsk_; this one starts with ${groq.slice(0, 4)}). If it is an xAI Grok key, it can't be used for hearing.`);
