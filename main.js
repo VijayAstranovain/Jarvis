@@ -205,6 +205,16 @@ const execute = actions.createExecutor({
   quit: () => quitJarvis(),
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } },
   home: { ready: () => homeSvc.ready(cfg), control: a => homeSvc.control(cfg, a) },
+  watchVideo: async (url, question) => {
+    const yt = require('./src/services/youtube');
+    const link = /^https?:/i.test(String(url || '')) ? url : (yt.lastLink(lastVideo, memory.history.slice(-12).map(h => h.text).join('\n'), clipboard.readText()) || '');
+    if (!link) return 'Which video, sir? Paste or say the YouTube link.';
+    lastVideo = link;
+    const v = await yt.watch(link);
+    log(`watched ${v.id}: "${v.title}" (${v.transcript ? v.transcript.length + ' chars of captions, ' + v.language : 'no captions'})`);
+    const data = `Title: ${v.title}\nChannel: ${v.channel}${v.minutes ? `\nLength: ${v.minutes} minutes` : ''}\nDescription: ${String(v.description).slice(0, 3000)}\n\n${v.transcript ? 'What is said in the video (captions):\n' + v.transcript : '(No captions: judge only from the title and description, and say so.)'}`;
+    return brain.summarize(`the YouTube video "${v.title}"`, data, cfg, question ? `He asked: "${question}". Answer that first; then the most useful thing he can take from it.` : 'Say what it is about and the most useful thing he can take from it.');
+  },
   joinCall: async link => {
     if (link === 'new') { await shell.openExternal('https://meet.google.com/new'); if (!meeting) startMeeting('Video call'); return 'Meet is opening; allow the camera when it asks.'; }
     let url = /^https?:/i.test(String(link || '')) ? link : findMeetingLink([clipboard.readText(), inbox.context(), hub.mailContext()].join('\n'));
@@ -223,10 +233,12 @@ function findMeetingLink(text) {
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
 let gen = 0, phase = 'idle', queued = null;
+let lastVideo = '';   // the last YouTube link he gave or Jarvis opened, for "watch that video"
 async function handle(text, { force = false, image = null, voice = false, speaker = null } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
   const guest = speaker && speaker.role && speaker.role !== 'owner';
+  { const yl = text.match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/\S+/i); if (yl) lastVideo = yl[0]; }
   if (voiceAsk && guest && parseYesNo(text) !== null) { log(`approval by ${speaker.name} ignored: only ${voiceprints.owner() || 'the owner'} can approve`); return; }
   if (voiceAsk) {
     const yn = parseYesNo(text);
