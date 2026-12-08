@@ -19,6 +19,7 @@ const CATALOG = {
   open_app:    { risky: false, fields: '{"name": "chrome | vs code | whatsapp | spotify | settings | any installed app"}' },
   open_url:    { risky: false, fields: '{"url": "https://..."}' },
   web_search:  { risky: false, fields: '{"query": "..."}' },
+  learn_skill: { risky: true,  fields: '{"skill": "what he should learn, in his words", "source": "a link or where to look, if given"} adds it to his build list on GitHub; the next daily build makes and tests it and it arrives by self-update' },
   watch_video: { risky: false, fields: '{"url": "a YouTube link, or last for the video he just shared or opened", "question": "what he wants to know, if anything"} watches (reads) a YouTube video and tells him what it is about' },
   youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
   email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
@@ -80,6 +81,7 @@ function describe(a) {
     case 'open_url': return `Open ${a.url}`;
     case 'web_search': return `Search the web for “${a.query}”`;
     case 'watch_video': return 'Watch the video';
+    case 'learn_skill': return `Learn a new skill: ${String(a.skill || '').slice(0, 200)}`;
     case 'youtube': return `Search YouTube for “${a.query}”`;
     case 'email_draft': return `Draft an email to ${a.to || 'someone'}`;
     case 'whatsapp_draft': return `Draft a WhatsApp message`;
@@ -155,7 +157,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -243,6 +245,7 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
         if (hermes || home) throw new Error('Lights need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
         throw new Error('Smart home is not connected. Add Home Assistant in Settings › Hermes.');
       }
+      case 'learn_skill': if (!learnSkill) throw new Error('Learning new skills is not available here.'); return learnSkill(String(a.skill || ''), String(a.source || ''));
       case 'watch_video': if (!watchVideo) throw new Error('Watching videos is not available here.'); return watchVideo(a.url || 'last', a.question || '');
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;

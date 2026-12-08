@@ -24,6 +24,8 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 ## Rules
 
+- Every run first builds open cards labelled `skill-request` (skills Vijay asked Jarvis to learn by voice), oldest first, then continues the schedule.
+
 - Build it, add unit tests (`npm test`) and, for anything on screen, a check in `test/smoke.js`.
 - Anything that sends, posts, pays, deletes, restarts, locks/unlocks or changes an account or a device is a risky action: it always asks first (tap or spoken yes).
 - Secrets only in the user's local settings, never in the repo. Never scan or test systems the user doesn't own or have permission for (the home Wi-Fi scan is the user's own network).

@@ -22,6 +22,9 @@ function match(raw, name = 'Jarvis') {
   if (/\b(watch|summari[sz]e|explain)\b.*\b(video|youtube)\b|\bwhat (is|was) (that|this|the) video about\b|\bwhat did you learn\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: 'last', question: t }]);
   // Big jobs, the way he'd ask Claude: "build me a landing page for …", "research the best CRM and write a report".
   if (/^(please )?(build|make|create|design|develop|code|write|research|prepare|draft)\b/i.test(t) && /\b(website|web ?site|landing page|page|app|application|script|tool|program|code|report|document|doc|proposal|presentation|deck|plan|research|comparison|brochure|blog|article|resume|spreadsheet|dashboard)\b/i.test(t) && t.split(/\s+/).length >= 4) return plan('On it. I\'ll tell you when it\'s ready.', [{ type: 'deep_task', task: t }]);
+  if (/^(please )?(update yourself|check for updates?|upgrade yourself|install (the )?updates?)$/i.test(t)) return plan('Checking for updates.', [{ type: 'update_self' }]);
+  // New skills: "learn how to …", "go to GitHub and find a skill for …", "update yourself with …", "add a skill to …".
+  if ((m = t.match(/^(?:please )?(?:learn(?: how)? to|learn|teach yourself(?: to| how to)?|add (?:a |the )?skill (?:to|for)|update yourself (?:with|to|so you can)|go to github and (?:search|find|look) (?:for )?(?:a |the )?skill (?:to|for)?)\s+(.{4,})$/i))) return plan('Adding that to my build list.', [{ type: 'learn_skill', skill: m[1] }]);
   // Calls: "join my meeting", "join the Google Meet", "let's have a virtual meeting".
   if (/\b(virtual meeting|video call|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
   if ((m = t.match(/\bjoin\b.*?(https?:\/\/\S+)/i))) return plan('Joining.', [{ type: 'join_call', link: m[1] }]);
