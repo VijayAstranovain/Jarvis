@@ -61,8 +61,21 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
     const cands = process.platform === 'win32'
       ? [path.join(home, '.local', 'bin', 'hermes.exe'), path.join(home, '.hermes', 'bin', 'hermes.exe'), path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'hermes', 'bin', 'hermes.exe')]
       : [path.join(home, '.local', 'bin', 'hermes')];
-    const found = cands.find(p => fs.existsSync(p));
+    let found = cands.find(p => fs.existsSync(p));
     if (found) return found;
+    // The Windows installer keeps Hermes in %LOCALAPPDATA%\hermes (inside a venv): look a few folders deep.
+    if (process.platform === 'win32') {
+      const roots = [path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'hermes'), hermesDir()];
+      const seek = (dir, depth) => {
+        if (depth < 0) return null;
+        let items = []; try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+        const exe = items.find(e => e.isFile() && /^hermes\.(exe|cmd)$/i.test(e.name));
+        if (exe) return path.join(dir, exe.name);
+        for (const e of items) if (e.isDirectory() && !/^(node_modules|skills|logs|sessions|memories|cache|\.git)$/i.test(e.name)) { const f = seek(path.join(dir, e.name), depth - 1); if (f) return f; }
+        return null;
+      };
+      for (const r of roots) { found = seek(r, 4); if (found) return found; }
+    }
     const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['hermes'], { windowsHide: true });
     return r.status === 0 ? String(r.stdout).split(/\r?\n/)[0].trim() : null;
   }
