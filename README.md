@@ -77,6 +77,16 @@ The free Windows recognizer (used without a Groq or OpenAI key, and for the "Jar
 
 With a Groq or OpenAI key, Jarvis hears you with Whisper. On **Auto** (Settings › Hearing › Language you speak) each sentence's language is detected and checked: if English comes back in Hindi or Urdu script, as some other language, or in mixed scripts, Jarvis hears that clip again in the language you used last. Telugu and Hindi stay in their own script. Nothing is ever translated. Pick a fixed language there to skip the check.
 
+## Messages: he tells you what came in, and replies for you
+
+When a WhatsApp, Teams, Outlook, Mail, Gmail or Telegram notification pops up on the PC, Jarvis shows it as a card and says it briefly (*"WhatsApp from Janu: are you coming home?"*), then listens a few seconds in case you want to answer.
+
+- *"Reply saying I'm on my way"*, *"reply to Ravi: call me at five"*, *"what came in?"*
+- **Nothing is sent without your OK.** The reply is shown on a *Needs your OK* card and read out; say yes or tap Allow.
+- WhatsApp replies are sent through Hermes when it's running (Settings › Hermes); otherwise a WhatsApp draft opens and you press send. Mail replies go from your mailbox in Accounts. Other apps: Jarvis opens the app with the reply on the clipboard.
+- Settings › **Notifications**: turn it off, keep it to cards only, or choose the apps (type "all" for every app). He stays quiet on calls and in meetings.
+- Windows may ask once to let Jarvis read notifications (Settings › Privacy & security › Notifications). If it's blocked, Jarvis says so.
+
 ## Meeting mode: silent notes on any call
 
 Say **"Jarvis, take notes"**. When Jarvis notices a WhatsApp, Teams, Zoom, Meet or Phone Link call, it also offers to start notes itself.

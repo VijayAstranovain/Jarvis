@@ -649,6 +649,64 @@ test('interrupting can be turned off in Settings › Voice and is on by default'
   assert.match(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), /interruptByVoice: 'bool'/);
 });
 
+// ---- #59 notifications and replies
+const N = require('../src/notify');
+test('notification lines from Windows are read; a refusal says how to allow it', () => {
+  assert.deepEqual(N.parseLine('NOTE {"id":7,"app":"WhatsApp","title":"Janu","body":"Are you coming home?"}').note, { id: 7, app: 'WhatsApp', title: 'Janu', body: 'Are you coming home?' });
+  const e = N.parseLine('ERROR access Denied');
+  assert.ok(e.denied && /Privacy & security › Notifications/.test(e.error));
+  assert.ok(N.parseLine('READY').ready);
+  assert.deepEqual(N.parseLine('NOTE {broken'), {});
+});
+test('only the apps you picked are told; Jarvis and Windows notices never', () => {
+  const cfg = { notifyApps: 'WhatsApp, Teams' };
+  assert.ok(N.isWatched('WhatsApp', cfg)); assert.ok(N.isWatched('Microsoft Teams', cfg));
+  assert.ok(!N.isWatched('Outlook', cfg)); assert.ok(!N.isWatched('Jarvis', { notifyApps: 'all' })); assert.ok(!N.isWatched('Windows Security', { notifyApps: 'all' }));
+  assert.ok(N.isWatched('Slack', { notifyApps: 'all' }));
+  assert.ok(N.isWatched('Outlook', {}));   // default list
+});
+test('he says who it is from and the first line, briefly', () => {
+  assert.equal(N.announce({ app: 'WhatsApp', title: 'Janu', body: 'Are you coming home?\nAlso get milk' }), 'WhatsApp from Janu: Are you coming home?');
+  assert.ok(N.announce({ app: 'Teams', title: 'Ravi', body: 'x'.repeat(400) }).length < 150);
+});
+test('repeats are skipped and "that", a name or N2 finds the message', () => {
+  let t = 1000; const box = N.createInbox({ now: () => t });
+  const a = box.add({ app: 'WhatsApp', title: 'Janu', body: 'Coming?' });
+  assert.equal(box.add({ app: 'WhatsApp', title: 'Janu', body: 'Coming?' }), null);
+  t += 60000; const b = box.add({ app: 'Teams', title: 'Ravi Kumar', body: 'Call at 5?' });
+  assert.equal(box.find('that'), b); assert.equal(box.find('janu'), a); assert.equal(box.find(a.ref), a); assert.equal(box.find('teams'), b);
+  assert.equal(box.find('nobody'), null);
+  assert.match(box.context(), /N1 · WhatsApp · Janu: Coming\? \(1 min ago\)\nN2 · Teams · Ravi Kumar/);
+});
+test('replying to a notification always asks first', () => {
+  assert.equal(normalize([{ type: 'notify_reply', ref: 'N1', text: 'ok', risky: false }])[0].risky, true);
+  assert.equal(normalize([{ type: 'notify_check' }])[0].risky, false);
+});
+test('the brain sees what came in and how to reply', () => {
+  const p = buildPrompt('reply to that saying on my way', { name: 'sir' }, { facts: [], history: [] }, { messages: 'N1 · WhatsApp · Janu: Coming?' });
+  assert.ok(p.includes('N1 · WhatsApp · Janu') && p.includes('notify_reply'));
+});
+atest('a WhatsApp reply goes through Hermes when it runs, else as a draft; other apps via the clipboard', async () => {
+  const box = N.createInbox(); box.add({ app: 'WhatsApp', title: 'Janu', body: 'Coming?' }); box.add({ app: 'Slack', title: 'Asha', body: 'Ping' });
+  const did = [];
+  const mk = ready => N.createNotifications({ inbox: box, hermesReady: async () => ready, hermes: { ask: async r => did.push('hermes ' + r) }, openExternal: async u => did.push('open ' + u), copy: t => did.push('copy ' + t), openApp: async n => did.push('app ' + n) });
+  assert.match(await mk(true).reply({ ref: 'Janu', text: 'On my way' }), /Sent to Janu/);
+  assert.equal(did.pop(), 'hermes Send a WhatsApp message to Janu: "On my way"');
+  assert.match(await mk(false).reply({ ref: 'Janu', text: 'On my way' }), /Pick Janu and press send/);
+  assert.match(did.pop(), /^open whatsapp:\/\/send\?text=On%20my%20way$/);
+  assert.match(await mk(false).reply({ ref: 'that', text: 'Done' }), /clipboard/);
+  assert.deepEqual(did.slice(-2), ['copy Done', 'app Slack']);
+  await assert.rejects(mk(false).reply({ ref: 'nobody', text: 'x' }), /don't have a message/);
+  assert.match(mk(false).check(), /WhatsApp from Janu: Coming\?\. Slack from Asha: Ping\./);
+});
+test('notifications can be switched off, kept silent, or limited to some apps in Settings', () => {
+  const ex = require('../config.example.json');
+  assert.equal(ex.notifications, true); assert.equal(ex.speakNotifications, true); assert.match(ex.notifyApps, /WhatsApp/);
+  const sp = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
+  assert.ok(/toggle\('notifications'\)/.test(sp) && /text\('notifyApps'/.test(sp));
+  assert.match(fs.readFileSync(path.join(__dirname, '../scripts/notifications.ps1'), 'utf8'), /UserNotificationListener/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

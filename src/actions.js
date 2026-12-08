@@ -49,6 +49,8 @@ const CATALOG = {
   azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""} always asks first' },
   hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
   hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456} always asks first' },
+  notify_check: { risky: false, fields: '{} says what came in lately on the PC (WhatsApp, Teams, mail notifications …)' },
+  notify_reply: { risky: true,  fields: '{"ref": "N2, or the sender\'s name, or that", "text": "the full reply"} replies to a notification he told you about; always asks first' },
   hermes:      { risky: false, fields: '{"request": "the full request in plain words"} hands it to Hermes, your back office: memory across days, routines and recurring reminders (morning briefing), phone messages (WhatsApp, Telegram), smart home (Home Assistant). Anything that sends, unlocks or switches something asks first' },
   run_command: { risky: true,  fields: '{"command": "a PowerShell command", "summary": "what it does in a few plain words, e.g. check your processor, memory and disk space"} always asks first' },
   deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
@@ -105,6 +107,8 @@ function describe(a) {
     case 'hosting_do': return `Hostinger: ${String(a.kind || '').replace('_', ' ')} #${a.id}`;
     case 'run_command': return a.summary ? `${String(a.summary).charAt(0).toUpperCase() + String(a.summary).slice(1)}\n(runs a PowerShell command)` : `Run a PowerShell command:\n${String(a.command).slice(0, 300)}`;
     case 'deep_task': return `Big job: ${a.task}`;
+    case 'notify_check': return 'Check what came in';
+    case 'notify_reply': return `Reply to ${a.ref || 'that message'}\n\n${String(a.text || '').slice(0, 400)}`;
     case 'hermes': return `Ask Hermes: ${String(a.request || '').slice(0, 300)}`;
     case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
     default: return a.type;
@@ -144,12 +148,14 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf }) {
+function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
       case 'update_self': return updateSelf ? updateSelf() : 'Updating is not available here.';
       case 'open_accounts': openAccounts(); return null;
+      case 'notify_check': return notifications ? notifications.check() : 'Notifications are not set up.';
+      case 'notify_reply': if (!notifications) throw new Error('Notifications are not set up.'); return notifications.reply(a);
       case 'email_triage': return needHub().triage(a);
       case 'email_search': return needHub().search(a);
       case 'email_send': return needHub().send(a);
