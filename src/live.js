@@ -11,7 +11,7 @@ SAY: what you say out loud: one or two short spoken sentences, no markdown, in t
 JSON: {"actions":[{"type":"...","risky":false, ...fields}],"remember":""}`;
 
 function systemPrompt(cfg) {
-  return `You are Jarvis, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
+  return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler.
 
 You can act on the computer with these actions:

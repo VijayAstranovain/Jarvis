@@ -94,12 +94,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
   // "stop" from outside: also ends any sentences still waiting their turn.
   function stopSpeaking() { epoch++; cut(); }
 
-  function startWake(onWake) {
+  function startWake(onWake, name = 'Jarvis') {
     stopWake();
     wakeHandler = onWake;
     let restarts = 0;
     const launch = () => {
-      wake = psFile(scriptsDir, 'wake.ps1');
+      wake = psFile(scriptsDir, 'wake.ps1', { JARVIS_WAKE_NAME: String(name || 'Jarvis').replace(/[^\p{L} '-]/gu, '').trim() || 'Jarvis' });
       lineReader(wake, line => {
         if (line.startsWith('WAKE')) onWake(parseFloat(line.slice(5)) || undefined);
         else if (line.startsWith('READY')) log('wake word listening (' + line.slice(6) + ')');

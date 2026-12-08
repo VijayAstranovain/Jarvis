@@ -167,6 +167,7 @@ function listenForAnswer() {
 }
 
 // ---------------------------------------------------------------- talking
+const nameRx = () => String(cfg.wakeName || 'Jarvis').toLowerCase().replace(/[^a-z\u0c00-\u0c7f ]/g, '') || 'jarvis';
 let curState = 'idle', lastTalkAt = 0;   // lastTalkAt: when he last spoke to Jarvis or Jarvis answered
 function setState(s) { curState = s; if (s !== 'idle') lastTalkAt = Date.now(); send('state', { state: s }); }
 async function say(text) { if (!text) return; send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
@@ -249,8 +250,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
   // Sleep and quit never wait on the brain.
-  if (!image && /^(jarvis[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( jarvis)?[.!]?$/i.test(text)) { send('heard', text); goToSleep('voice'); return; }
-  if (!image && /^(jarvis[, ]+)?(quit|exit|close yourself|shut yourself down|quit jarvis)( jarvis)?[.!]?$/i.test(text)) { send('heard', text); quitJarvis(); return; }
+  if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); goToSleep('voice'); return; }
+  if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(quit|exit|close yourself|shut yourself down|quit (?:jarvis|${nameRx()}))( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); quitJarvis(); return; }
   if (/^(stop|cancel|never ?mind|shut up|wait)\.?$/i.test(text) && !image) {
     speech.stopSpeaking(); if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState('idle'); return;
   }
@@ -285,7 +286,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
       early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
     };
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
-    const quick = image ? null : intents.match(text);
+    const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
     const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
       { live, log, onSay });
@@ -607,7 +608,7 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(cfg.hotkey || 'Control+Space', () => wake('hotkey')); } catch (e) { log('hotkey failed: ' + e.message); }
 }
-function startWakeWord() { if (!cfg.wakeWord) { log('wake word is off in Settings'); return; } if (!wakeMuted) speech.startWake(c => wake('wake-word', c)); }
+function startWakeWord() { if (!cfg.wakeWord) { log('wake word is off in Settings'); return; } if (!wakeMuted) speech.startWake(c => wake('wake-word', c), cfg.wakeName || 'Jarvis'); }
 
 let radarTimer = null;
 function restartRadar() {
@@ -742,7 +743,7 @@ function openAccounts(view) {
 const SECRET_KEYS = ['homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
-  wakeWord: 'bool', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
+  wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',

@@ -21,7 +21,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : ''
   ].filter(Boolean).join('\n\n');
-  return `You are Jarvis, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
+  return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
 
 Current time: ${now}
