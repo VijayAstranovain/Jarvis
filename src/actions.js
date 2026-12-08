@@ -237,7 +237,8 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
       case 'quit': if (quit) quit(); return null;
       case 'home': {
         if (home && home.ready()) return home.control(a);
-        if (hermes) return hermes.ask(`Turn ${a.state || 'on'} the ${a.target}`);
+        if (hermes && (!hermes.installed || hermes.installed())) return hermes.ask(`Turn ${a.state || 'on'} the ${a.target}`);
+        if (hermes || home) throw new Error('Lights need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
         throw new Error('Smart home is not connected. Add Home Assistant in Settings › Hermes.');
       }
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
