@@ -328,6 +328,14 @@ test('"build me …" and "research … and write a report" become a big job (whi
   for (const said of ['Make a note to call Janu', 'create a reminder for 5 pm', 'build']) assert.notEqual((match(said) || { actions: [{}] }).actions[0].type, 'deep_task', said);
   assert.equal(normalize([{ type: 'deep_task', task: 'x' }])[0].risky, true);
 });
+test('"learn how to …" becomes a skill card for the next build (and asks first)', () => {
+  const { match } = require('../src/intents');
+  assert.equal(match('Learn how to edit videos in CapCut').actions[0].skill, 'edit videos in CapCut');
+  assert.equal(match('Go to GitHub and find a skill for reading PDFs').actions[0].type, 'learn_skill');
+  assert.equal(match('Nandu, update yourself with a Telegram skill', 'Nandu').actions[0].skill, 'a Telegram skill');
+  assert.equal(normalize([{ type: 'learn_skill', skill: 'x' }])[0].risky, true);
+  assert.equal(match('update yourself').actions[0].type, 'update_self');
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);

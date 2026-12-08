@@ -1,7 +1,7 @@
 {
   "name": "jarvis-os",
   "productName": "Jarvis",
-  "version": "0.6.12",
+  "version": "0.6.13",
   "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
   "author": "Astranova",
   "main": "main.js",

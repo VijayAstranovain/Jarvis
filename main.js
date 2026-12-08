@@ -208,6 +208,21 @@ const execute = actions.createExecutor({
   quit: () => quitJarvis(),
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } },
   home: { ready: () => homeSvc.ready(cfg), control: a => homeSvc.control(cfg, a) },
+  // "Learn how to …": a card on GitHub; the next daily build makes it, tests it on Windows, and it arrives by self-update.
+  learnSkill: async (skill, source) => {
+    if (!skill.trim()) throw new Error('What should I learn?');
+    const token = await resolveUpdateToken().catch(() => '');
+    if (!token) throw new Error('I need your GitHub account for that. Add it in Accounts.');
+    const pub = (require('./package.json').build.publish || [])[0] || {};
+    const res = await fetch(`https://api.github.com/repos/${pub.owner}/${pub.repo}/issues`, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'User-Agent': 'Jarvis' },
+      body: JSON.stringify({ title: 'Skill: ' + skill.slice(0, 120), labels: ['skill-request', 'P1'], body: `${cfg.name} asked by voice on ${new Date().toLocaleString('en-IN')}:\n\n> ${skill}${source ? '\n\nWhere to look: ' + source : ''}\n\nBuild it, test it on Windows, release it; it reaches the PC by self-update.` })
+    });
+    if (!res.ok) throw new Error(`GitHub said ${res.status}.`);
+    const card = await res.json();
+    log(`learn: card #${card.number} ${skill}`);
+    return `Added to my build list as card ${card.number}. The next daily build makes it, and it reaches me by update.`;
+  },
   watchVideo: async (url, question) => {
     const yt = require('./src/services/youtube');
     const link = /^https?:/i.test(String(url || '')) ? url : (yt.lastLink(lastVideo, memory.history.slice(-12).map(h => h.text).join('\n'), clipboard.readText()) || '');
