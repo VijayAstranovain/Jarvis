@@ -214,6 +214,44 @@ test('"close" is a safe action and never a popup; delete-like actions still ask'
   assert.equal(normalize([{ type: 'run_command', command: 'Remove-Item x' }])[0].risky, true);
   assert.equal(normalize([{ type: 'keys', combo: 'shift+delete', risky: true }])[0].risky, true);
 });
+test('clear commands go straight to the right action, without the brain', () => {
+  const { match } = require('../src/intents');
+  const t = (said, type) => { const p = match(said); assert.ok(p, said); assert.equal(p.actions[0].type, type, said); return p.actions[0]; };
+  t('Is my Azure website up?', 'azure_overview');
+  t('Jarvis, check my Hostinger domains', 'hosting_overview');
+  t('Any new notifications or messages on my phone?', 'notify_check');
+  assert.deepEqual(t('Turn on the living room lights', 'home'), { type: 'home', target: 'living room lights', state: 'on' });
+  assert.equal(t('switch the fan off', 'home').state, 'off');
+  assert.equal(t('bedroom lights off', 'home').target, 'bedroom lights');
+  assert.equal(t("Come on Jarvis, let's have a virtual meeting", 'join_call').link, 'new');
+  assert.equal(t('Join my Google Meet call', 'join_call').link, 'next');
+  assert.equal(t('join https://meet.google.com/abc-defg-hij', 'join_call').link, 'https://meet.google.com/abc-defg-hij');
+  for (const s of ['Turn off the computer', 'turn on bluetooth', 'Send a WhatsApp to Janu', 'What time is it?', 'reply to that message']) assert.equal(match(s), null, s);
+});
+test('lights are just done; locks and doors ask first', () => {
+  assert.equal(normalize([{ type: 'home', target: 'living room lights', state: 'on' }])[0].risky, false);
+  assert.equal(normalize([{ type: 'home', target: 'front door lock', state: 'on' }])[0].risky, true);
+  assert.equal(normalize([{ type: 'home', target: 'garage', state: 'on' }])[0].risky, true);
+});
+test('home finds the right Home Assistant devices by name', () => {
+  const { pick, domainOf } = require('../src/services/home');
+  const states = [
+    { entity_id: 'light.living_room', attributes: { friendly_name: 'Living Room Light' } },
+    { entity_id: 'light.bedroom', attributes: { friendly_name: 'Bedroom Light' } },
+    { entity_id: 'fan.living_room', attributes: { friendly_name: 'Living Room Fan' } },
+    { entity_id: 'sensor.temp', attributes: { friendly_name: 'Living Room Temperature' } }];
+  assert.deepEqual(pick(states, 'living room lights', domainOf('living room lights')).map(s => s.entity_id), ['light.living_room']);
+  assert.deepEqual(pick(states, 'the fan', domainOf('the fan')).map(s => s.entity_id), ['fan.living_room']);
+});
+atest('home falls back to Hermes when Home Assistant is not set up; join_call is wired', async () => {
+  const { createExecutor } = require('../src/actions');
+  let asked = '', joined = '';
+  const ex = createExecutor({ openExternal() {}, schedule() {}, home: { ready: () => false }, hermes: { ask: async r => { asked = r; return 'done'; } }, joinCall: async l => { joined = l; return null; } });
+  await ex({ type: 'home', target: 'bedroom lights', state: 'off' });
+  assert.match(asked, /off the bedroom lights/);
+  await ex({ type: 'join_call', link: 'new' });
+  assert.equal(joined, 'new');
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);

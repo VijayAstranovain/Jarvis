@@ -1,6 +1,7 @@
 // Notifications and messages (#59): what came in on the PC, told briefly, and replies that only go after your OK.
 // scripts/notifications.ps1 reads the Windows notifications; this decides which ones matter and how a reply is sent.
-const DEFAULT_APPS = 'WhatsApp, Teams, Outlook, Mail, Gmail, Telegram';
+// Phone Link mirrors the phone's notifications onto the PC, so phone messages come in too.
+const DEFAULT_APPS = 'WhatsApp, Teams, Outlook, Mail, Gmail, Telegram, Phone Link';
 // Never announced: Jarvis himself, and Windows' own system notices.
 const IGNORE = /^(jarvis|electron|windows|settings|microsoft store|security|windows security|onedrive|focus assist|notification)$/i;
 const MAIL_APPS = /outlook|mail|gmail|zoho/i;

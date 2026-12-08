@@ -141,7 +141,7 @@
     if (v === 'notifications') return group('', [
       row('Watch notifications', 'Reads the Windows notifications of the apps below. Windows may ask once to allow it.', toggle('notifications')),
       row('Say them out loud', 'Off: a card only. He stays quiet on calls, in meetings and while you talk.', toggle('speakNotifications')),
-      row('Apps to watch', 'Comma-separated, for example WhatsApp, Teams, Outlook. Type “all” for every app.', text('notifyApps', 'WhatsApp, Teams, Outlook, Mail')),
+      row('Apps to watch', 'Comma-separated, for example WhatsApp, Teams, Outlook. Type “all” for every app.', text('notifyApps', 'WhatsApp, Teams, Outlook, Mail, Phone Link')),
       row('Replying', 'Say “reply to that saying I’m on my way”. You see the reply and say yes or tap Allow before it goes. WhatsApp goes through Hermes when it’s running; otherwise a draft opens.', '')
     ]);
     if (v === 'radar') return group('', [
@@ -156,6 +156,11 @@
         row('Use Hermes', 'Jarvis hands it requests about routines, reminders, phone messages, the home and long-term memory.', toggle('hermes')),
         row('Start with Jarvis', 'Runs quietly in the background on this PC only.', toggle('hermesAutoStart')),
         row('Set up', 'Installs Hermes with its official Windows installer, in a window you can watch.', `<div class="btns"><button data-hermes="hermesInstall">Install</button><button data-hermes="hermesStart">Start</button><button data-hermes="hermesTest">Test</button></div>`)
+      ]),
+      group('Smart home', [
+        row('Home Assistant address', 'Your Home Assistant on the Wi-Fi, for example http://homeassistant.local:8123. Then “Jarvis, turn on the living room lights” just works.', text('homeAssistantUrl', 'http://homeassistant.local:8123')),
+        row('Home Assistant token', 'In Home Assistant: your profile › Security › Long-lived access tokens › Create. Kept encrypted on this PC.', key('homeAssistantToken')),
+        row('Locks and doors', 'Lights, fans, TV and plugs are just done. Locks, doors, garage and alarms always ask you first.', status(true, 'Always on'))
       ]),
       group('Safety', [
         row('Asks you first', 'Anything Hermes would send, post, pay, unlock or switch waits for your tap or spoken yes. Hermes’s own command approval stays on.', status(true, 'Always on')),
