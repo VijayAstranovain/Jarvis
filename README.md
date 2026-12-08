@@ -41,7 +41,7 @@ Everything happens on this PC. Video is never sent anywhere or saved. A **green 
 | **Ctrl + Space** | Works from any app |
 | Click the face › Talk | Or Type, if you'd rather not speak |
 
-Say **"stop"** to cut it off mid-sentence.
+**Interrupt him by talking.** While Jarvis speaks, just start talking: he stops at once and listens, and your first words are kept. His own voice is filtered out (echo cancelling), and a clip that is only his own words is ignored. Coughs and claps don't count. It works best with a natural voice or headphones; with the Windows voice you need to speak a little louder than him. Turn it off in Settings › Voice › *Interrupt him by talking*. Saying **"stop"** still just stops him.
 
 ## Fast brain
 

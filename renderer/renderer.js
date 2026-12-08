@@ -434,6 +434,71 @@
     rec.start(250);
   });
 
+  // ---------- talking over him (#10) ----------
+  // While his voice plays, an echo-cancelled microphone stays open (renderer/bargein.js decides when it's you).
+  // The moment you start talking he stops, and this keeps recording until you pause, so your first words are kept.
+  let barge = null, bargeTry = 0, bargeOffTimer = null;
+  function bargeClose(b) {
+    clearInterval(b.timer);
+    try { b.rec.ondataavailable = null; if (b.rec.state !== 'inactive') b.rec.stop(); } catch {}
+    b.mic.stream.getTracks().forEach(t => t.stop()); b.ac.close().catch(() => {});
+  }
+  async function bargeArm(kind) {
+    clearTimeout(bargeOffTimer);
+    if (barge) { if (!barge.captured && barge.kind !== kind) { barge.kind = kind; barge.det = window.JarvisBargeIn.createBargeDetector({ kind }); } return; }
+    const my = ++bargeTry;
+    let mic;
+    try { mic = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true, autoGainControl: false }); }
+    catch (e) { J.send('notice', 'interrupt listener: ' + e.message); return; }
+    if (my !== bargeTry || barge) { mic.stream.getTracks().forEach(t => t.stop()); return; }   // he finished talking meanwhile
+    const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(mic.stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const b = barge = { mic, ac, kind, det: window.JarvisBargeIn.createBargeDetector({ kind }), captured: false, rec: null, chunks: [], recAt: 0, loudAt: -1e9, quietBar: 0.01 };
+    const fresh = () => {
+      if (b.rec) { b.rec.ondataavailable = null; try { b.rec.stop(); } catch {} }
+      const r = new MediaRecorder(mic.stream, { mimeType: 'audio/webm;codecs=opus' }), chunks = [];
+      r.ondataavailable = e => e.data.size && chunks.push(e.data);
+      b.rec = r; b.chunks = chunks; b.recAt = performance.now(); r.start(250);
+    };
+    fresh();
+    b.timer = setInterval(() => {
+      const now = performance.now(), { rms } = levelOf(an, buf);
+      if (!b.captured) {
+        const bar = b.det.bar();
+        if (rms > bar * 0.6) b.loudAt = now;
+        if (b.det.frame(rms, now)) {
+          b.captured = true; b.startedAt = now; b.loudAt = now;
+          b.quietBar = Math.max(0.006, Math.min(0.02, bar * 0.5));   // his voice stops now, so your pause is quieter than this
+          J.send('barge-in');
+          return;
+        }
+        // Keep the clip short: start a fresh one in a quiet moment, so it begins just before you speak.
+        if (now - b.recAt > 4000 && now - b.loudAt > 600) fresh();
+        return;
+      }
+      if (rms > b.quietBar) b.loudAt = now;
+      if (now - b.loudAt > 1500 || now - b.startedAt > 20000) {
+        clearInterval(b.timer);
+        const rec = b.rec, chunks = b.chunks;
+        rec.onstop = async () => {
+          bargeClose(b);
+          if (barge === b) barge = null;
+          if (!chunks.length) { J.send('barge-empty'); return; }
+          J.send('barge-audio', new Uint8Array(await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer()));
+        };
+        rec.stop();
+      }
+    }, 30);
+  }
+  function bargeDisarm() {
+    bargeTry++;
+    clearTimeout(bargeOffTimer);
+    // A short gap between two sentences keeps the microphone open; a captured clip always finishes.
+    bargeOffTimer = setTimeout(() => { if (barge && !barge.captured) { bargeClose(barge); barge = null; } }, 900);
+  }
+  J.on('talking', t => (t && t.kind ? bargeArm(t.kind) : bargeDisarm()));
+
   // ---------- meeting mode: record "You" (mic) and "Call" (speakers) in short clips ----------
   // Each clip is cut at a pause in speech, so sentences aren't split, and silent clips are never sent.
   function clipRecorder(stream, source, { threshold, minMs = 8000, maxMs = 25000 }) {

@@ -583,6 +583,72 @@ atest('a microphone blocked by Windows privacy stops at once with the fix', asyn
   assert.equal(calls, 1);
 });
 
+// ---- #10 interrupt Jarvis while he speaks
+const Barge = require('../renderer/bargein');
+// A made-up microphone: his voice coming back (echo) and, from `youAt` ms, you talking over him.
+function bargeRun(kind, { echo, you = 0, youAt = Infinity, youFor = 3000, ms = 5000 }) {
+  const d = Barge.createBargeDetector({ kind });
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let t = 0; t < ms; t += 30) {
+    const syllable = 0.5 + 0.5 * Math.abs(Math.sin(t / 90));       // speech rises and falls
+    let rms = echo * syllable * (0.7 + 0.6 * rnd()) + 0.002;
+    if (t >= youAt && t < youAt + youFor) rms += you * (0.6 + 0.4 * syllable);
+    if (d.frame(rms, t)) return t;
+  }
+  return null;
+}
+test('his own natural voice (echo-cancelled) never interrupts him', () => { assert.equal(bargeRun('natural', { echo: 0.008 }), null); });
+test('his Windows voice through the speakers never interrupts him', () => { assert.equal(bargeRun('windows', { echo: 0.06 }), null); });
+test('you talking over his natural voice stops him within half a second', () => {
+  const at = bargeRun('natural', { echo: 0.008, you: 0.06, youAt: 2000 });
+  assert.ok(at !== null && at - 2000 <= 500, 'stopped at ' + at);
+});
+test('you talking over the Windows voice stops him too', () => {
+  const at = bargeRun('windows', { echo: 0.05, you: 0.35, youAt: 2000 });
+  assert.ok(at !== null && at - 2000 <= 700, 'stopped at ' + at);
+});
+test('a cough or a clap does not interrupt him', () => {
+  assert.equal(bargeRun('natural', { echo: 0.008, you: 0.2, youAt: 2000, youFor: 120 }), null);
+  assert.equal(bargeRun('windows', { echo: 0.05, you: 0.4, youAt: 2000, youFor: 200 }), null);
+});
+test('talking right as he starts is not missed after he settles', () => {
+  assert.equal(bargeRun('natural', { echo: 0.008, you: 0.06, youAt: 0, youFor: 200 }), null);   // learning his level
+  assert.notEqual(bargeRun('natural', { echo: 0.008, you: 0.06, youAt: 600 }), null);
+});
+test('a clip of his own words is ignored; your interruptions are not', () => {
+  const said = 'Opening Chrome for you, sir. Then I will read your mail.';
+  assert.ok(Barge.isEcho('Then I will read your mail', said));
+  assert.ok(Barge.isEcho('', said));
+  assert.ok(!Barge.isEcho('stop', said));
+  assert.ok(!Barge.isEcho('wait', said));
+  assert.ok(!Barge.isEcho('no, open my mail in Edge instead', said));
+  assert.ok(!Barge.isEcho('what is the weather in Hyderabad', said));
+  assert.ok(!Barge.isEcho('ఆపు, వేరే పని చెయ్యి', said));
+});
+atest('the overlay is told exactly while his voice plays, and when it stops', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, events = [];
+  global.fetch = async (_url, opts) => ({ ok: true, json: async () => ({ audios: [Buffer.from(JSON.parse(opts.body).text).toString('base64')] }) });
+  const player = { play: async () => { events.push('play'); await new Promise(r => setTimeout(r, 5)); }, stop() {} };
+  try {
+    const sp = createSpeech('/x', () => ({ speakReplies: true, voiceProvider: 'sarvam', sarvamApiKey: 'k' }), () => false, () => {}, player, k => events.push(k));
+    await sp.speak('Opening Chrome for you, sir. Then I will read your mail.');
+    assert.deepEqual(events, ['natural', 'play', 'play', null]);
+    events.length = 0;
+    const p = sp.speak('This is a long sentence to talk over. And another one.');
+    await new Promise(r => setTimeout(r, 2));
+    sp.stopSpeaking();                                  // you talked over him
+    await p;
+    assert.equal(events[events.length - 1], null);
+    assert.equal(events.filter(e => e === 'play').length <= 1, true);
+  } finally { global.fetch = realFetch; }
+});
+test('interrupting can be turned off in Settings › Voice and is on by default', () => {
+  assert.equal(require('../config.example.json').interruptByVoice, true);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('interruptByVoice'\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), /interruptByVoice: 'bool'/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

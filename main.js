@@ -16,6 +16,7 @@ const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
 const { createHermes } = require('./src/hermes');
 const { createLagTimer } = require('./src/lag');
+const { isEcho } = require('./renderer/bargein');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -58,7 +59,12 @@ const player = {
   },
   stop() { send('stop-audio'); }
 };
-const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player);
+// While his voice plays, the overlay listens (echo-cancelled) for you talking over him (#10).
+const canInterrupt = () => cfg.interruptByVoice !== false && cfg.speakReplies !== false && !quiet() && !sleeping;
+const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player, kind => send('talking', { kind: kind && canInterrupt() ? kind : null }));
+// What he said lately, so a clip of his own voice coming back through the mic is recognised and ignored.
+let spokeLately = { text: '', at: 0 }, bargeCapturing = false;
+const rememberSpoken = text => { const fresh = Date.now() - spokeLately.at < 60000; spokeLately = { text: ((fresh ? spokeLately.text + ' ' : '') + text).slice(-1200), at: Date.now() }; };
 const live = createLiveBrain({ command: brain.claudeCommand, getConfig: () => cfg, log });
 // Account secrets are encrypted with Windows' own data protection (DPAPI), tied to your Windows sign-in.
 const vault = {
@@ -136,7 +142,7 @@ function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000, voice = '', on
   });
   if (voice && cfg.voiceApprove !== false && !quiet()) {
     voiceAsk = id;
-    say(voice).then(() => { if (voiceAsk === id) listenForAnswer(); });
+    say(voice).then(() => { if (voiceAsk === id && !bargeCapturing) listenForAnswer(); });   // talked over the question: that clip is the answer
   }
   return answer;
 }
@@ -149,9 +155,9 @@ function listenForAnswer() {
 
 // ---------------------------------------------------------------- talking
 function setState(s) { send('state', { state: s }); }
-async function say(text) { if (!text) return; send('reply', text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy) setState('idle'); }
+async function say(text) { if (!text) return; send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
-function speakPart(text) { if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
+function speakPart(text) { rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
 
 async function wake(source, confidence) {
   if (sleeping) {
@@ -283,9 +289,9 @@ async function handle(text, { force = false, image = null, voice = false } = {})
     send('error', hint); speech.speak(hint);
   } finally {
     if (current()) {
-      busy = false; phase = 'idle'; setState('idle');
+      busy = false; phase = 'idle'; if (!bargeCapturing) setState('idle');
       if (queued) { const q = queued; queued = null; setTimeout(() => handle(q.text, q), 50); }
-      else if (followUp && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
+      else if (followUp && !bargeCapturing && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
     }
   }
   if (notForMe && current()) {
@@ -535,6 +541,29 @@ ipcMain.on('audio', async (_e, bytes) => {
   }
   catch (e) { setState('idle'); send('error', 'Hearing failed: ' + e.message); log('transcribe failed: ' + e.message); }
 });
+// You talked over him (#10): he stops mid-sentence at once and the overlay keeps recording until you pause.
+ipcMain.on('barge-in', () => {
+  if (!canInterrupt()) return;
+  log('barge-in: you started talking, so I stopped');
+  bargeCapturing = speech.hasWhisper();
+  speech.stopSpeaking();
+  lag.start('barge-in');
+  setState('listening');
+  // No Whisper key: the overlay's clip can't be heard, so listen with Windows instead.
+  if (!speech.hasWhisper()) speech.listenOffline().then(t => { lag.mark('stopped'); handle(t, { voice: true }); }).catch(() => setState(busy ? 'acting' : 'idle'));
+});
+ipcMain.on('barge-empty', () => { if (!bargeCapturing) return; bargeCapturing = false; log('barge-in: nothing to hear after all'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); });
+ipcMain.on('barge-audio', async (_e, bytes) => {
+  bargeCapturing = false;
+  if (!speech.hasWhisper()) return;
+  try {
+    lag.mark('stopped'); setState('thinking');
+    const text = String(await speech.transcribe(Buffer.from(bytes)) || '').trim();
+    log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
+    if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+    handle(text, { voice: true });
+  } catch (e) { setState(busy ? 'acting' : 'idle'); log('barge-in hearing failed: ' + e.message); }
+});
 // He listened but heard nothing: say why instead of going quiet.
 ipcMain.on('audio-empty', (_e, info) => {
   info = info || {};
@@ -597,7 +626,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', interruptByVoice: 'bool', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
