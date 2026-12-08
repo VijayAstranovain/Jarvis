@@ -160,7 +160,7 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
     const res = await fetch(CLOUD[which].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText) })
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) })
     });
     if (!res.ok) { const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status; throw e; }
     if (!onText) { const d = await res.json(); return String(d.choices?.[0]?.message?.content || ''); }
@@ -193,12 +193,18 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
   models = [...models.filter(m => !cool(m)), ...models.filter(cool)];
   let last;
   for (const model of models) {
-    try { return await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }); }
+    try {
+      const out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs });
+      // Thinking models sometimes spend the whole answer thinking and say nothing: that is "Sorry, I didn't catch that" for him. Next model.
+      if (!String(out || '').trim()) { const e = new Error(`${which} ${model} gave an empty answer`); e.status = 'empty'; throw e; }
+      return out;
+    }
     catch (e) {
       last = e;
       if (e.status === 429) cooling[model] = Date.now() + 60000;
       // Gone, busy or rate-limited: try the next model on the list. Anything else (bad key) stops here.
-      if (![400, 404, 408, 413, 429, 500, 502, 503].includes(e.status) && e.name !== 'AbortError') throw e;
+      if (![400, 404, 408, 413, 429, 500, 502, 503, 'empty'].includes(e.status) && e.name !== 'AbortError') throw e;
+      if (e.status === 'empty') cooling[model] = Date.now() + 10 * 60000;
       if (e.status === 404 && lineups[which + (vision ? ':vision' : '')]) lineups[which + (vision ? ':vision' : '')].ids = lineups[which + (vision ? ':vision' : '')].ids.filter(m => m !== model);
     }
   }
