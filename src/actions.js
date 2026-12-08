@@ -247,7 +247,14 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
-      case 'deep_task': return deepTask(String(a.task || ''), docsDir('work'));
+      case 'deep_task': {
+        // Each job gets its own folder in Documents\Jarvis\work, opened when the job is done.
+        const slug = String(a.task || 'job').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'job';
+        const dir = docsDir(require('path').join('work', `${new Date().toISOString().slice(0, 10)}-${slug}`));
+        const out = await deepTask(String(a.task || ''), dir);
+        try { if (require('fs').readdirSync(dir).length) await openExternal('file:///' + dir.replace(/\\/g, '/')); } catch {}
+        return out;
+      }
       case 'hermes': { if (!hermes) throw new Error("Hermes isn't connected. Open Settings › Hermes."); return hermes.ask(String(a.request || '')); }
       case 'shutdown': {
         const mode = a.mode || 'shutdown';

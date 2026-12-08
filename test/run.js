@@ -321,6 +321,13 @@ test('a different name works: "Hey Raghav, turn on the fan"', () => {
   assert.equal(match('Hey Raghav, turn on the fan', 'Raghav').actions[0].target, 'fan');
   assert.equal(match('Raghav, is my Azure site up?', 'Raghav').actions[0].type, 'azure_overview');
 });
+test('"build me …" and "research … and write a report" become a big job (which asks first)', () => {
+  const { match } = require('../src/intents');
+  for (const said of ['Build me a landing page for Cyber Citadel', 'Research the best CRM for small agencies and write a report', 'Create a presentation about our Q1 sales'])
+    assert.equal(match(said).actions[0].type, 'deep_task', said);
+  for (const said of ['Make a note to call Janu', 'create a reminder for 5 pm', 'build']) assert.notEqual((match(said) || { actions: [{}] }).actions[0].type, 'deep_task', said);
+  assert.equal(normalize([{ type: 'deep_task', task: 'x' }])[0].risky, true);
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);
