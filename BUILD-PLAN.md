@@ -34,7 +34,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 ## P0
 
-- [ ] #59 Watch notifications and messages, and reply (Tue 8 Dec, after self-update). Reads Windows notifications for apps Vijay picks, tells him, drafts replies and sends only after his OK; WhatsApp through Hermes.
+- [x] #59 Watch notifications and messages, and reply (Tue 8 Dec, after self-update). Reads Windows notifications for apps Vijay picks, tells him, drafts replies and sends only after his OK; WhatsApp through Hermes.
 - [x] #51 H1: Connect Hermes behind Jarvis (Sun 6 Dec, first). Hermes Agent (Nous Research, MIT, native Windows) takes over memory, learned skills, scheduled jobs (morning briefing, reminders), phone messaging (WhatsApp, Telegram) and the Home Assistant link. Jarvis stays the face, voice and Windows layer; Claude Code stays the main brain. Details on the issue.
 - [x] #1 Fix 1: Cut reply lag (Sun 6 Dec). Jarvis takes too long to answer. Measure each step (hearing, thinking, first spoken word) and get the first word out in under ~1.5 s: stream the reply, speak the first sentence while the rest is prepared, keep the fast brain warm.
 - [x] #2 Fix 2: Male/female voice choice works (Sun 6 Dec). Choosing a male or female voice in Settings › Voice doesn't change anything. Make each voice provider (Sarvam, ElevenLabs, OpenAI, Windows) honour the choice, with a Preview button.
@@ -102,3 +102,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 7 Dec: #56 Microphone (PR #57, v0.6.6). Settings › Hearing lists every microphone with a Test bar; a broken one falls back to the others; when he can't hear he says why.
 - 8 Dec: #9 Self-update (PR #60, v0.6.8; release fix PR #61). Checks every 2 h, downloads quietly, installs when idle and not on a call; 'Jarvis, update yourself' checks now. Needs a GitHub account in Accounts (private repo).
 - 8 Dec: #10 Interrupt him while he speaks (PR #62, v0.6.9). While his voice plays an echo-cancelled mic stays open; start talking and he stops and listens, first words kept. His own words coming back are ignored. Switch: Settings › Voice.
+- 8 Dec: #59 Notifications and replies (PR #63, v0.6.10). Cards and a short spoken line for apps picked in Settings › Notifications; 'reply saying …' asks first, then goes via Hermes (WhatsApp), the mailbox (mail) or the clipboard. Windows refused notification access on the test machine: check on Vijay's PC.
