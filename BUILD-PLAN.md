@@ -44,7 +44,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [x] #56 Microphone: pick the built-in mic, and say why when he can't hear (Mon 7 Dec, reported by Vijay).
 - [x] #4 Fix 4: Better replies, and always confirm after doing a task (Sun 6 Dec). Replies rated ~2/10. Short, natural, useful answers; after every action say what was done (or what failed).
 - [x] #5 Fix 5: Know who is speaking (Mon 7 Dec). Recognise Vijay, Janu (his wife) and guests by voice; answer each by name; stop calling everyone 'sir'. Personal actions (mail, accounts) only for Vijay's voice. Voice samples enrolled once in Settings.
-- [ ] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
+- [x] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
 - [ ] #7 Fix 7: Hide transcripts; fewer windows; just act (Mon 7 Dec). No transcript or chat history on screen by default. Only the face, plus a card when he needs an OK. Optional 'show conversation' in Settings.
 - [ ] #8 Fix 8: Wake by click, clap or 'Hey Jarvis' (Mon 7 Dec). 'Hey Jarvis, open camera, let's have a video call' works in one go. Name detection with Groq Whisper (unfinished work on branch wip/smart-wake), offline fallback, clap and click. Unfinished work for this is on branch `wip/smart-wake`: build on it.
 - [x] #9 F1: Self-update without interrupting (Tue 8 Dec). After 'Test on Windows' passes on main, build and publish the installer automatically. Installed Jarvis checks every 2 h, downloads quietly, installs only when idle and not on a call.
@@ -108,3 +108,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 8 Dec: #11 Video calls and #21 Smart home control (PR #64, v0.6.11). Join a call from a link or the newest Meet/Zoom/Teams link; 'virtual meeting' opens Meet with the camera. Lights and plugs via Home Assistant (falls back to Hermes); locks, doors and alarms ask first.
 - 8 Dec: #5 Know who is speaking (PR #65, v0.6.12). Settings › Who can talk: offline voice recognition, other voices and the TV ignored, only Vijay's voice approves risky actions.
 - 9 Dec: #4 Better replies and confirm after every task (PR #72, v0.6.15). Answers first, no filler; after each task he says what was done ("Chrome is open.") or what failed and why, in plain words.
+- 9 Dec: #6 Remember people introduced by voice (PR #73, v0.6.16). 'Jarvis, my wife Janu is here': remembered, three short questions to learn her voice, then greeted by name. Only his voice can introduce; Settings › Memory › People he knows.
