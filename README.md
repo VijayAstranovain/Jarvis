@@ -52,6 +52,15 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **He speaks sentence by sentence.** The first sentence plays as soon as the brain has written it, and with a natural voice the next sentence's audio is made while the first one plays. After a cancelled or very long conversation a fresh fast session is started straight away, so it's warm before you speak.
 - **Lag is measured.** Every reply writes a line to `jarvis.log` like `lag: hearing 600 ms, thinking to first word 900 ms, you stopped to first word 1500 ms`. Anything over 1.5 s is marked `(slow)`.
 
+## Introduce people: "Jarvis, my wife Janu is here"
+
+- Say **"Jarvis, my wife Janu is here"**, *"this is my friend Ravi"* or *"meet my colleague Suresh"*. He remembers the person (Settings › Memory › *People he knows*).
+- **He learns her voice right then**: he asks her three short questions (*"tell me how your day is going"*…) and learns her voice from the answers. Then: *"Got it, Janu. I'll know your voice from now on."* From then on she can talk to him and he calls her by name. If you answer for her, he asks her to answer; say "stop" to cancel.
+- Next time just say **"Jarvis, Janu is here"** (or *"my wife is here"*): *"Hello Janu, good to see you."*
+- Only your own voice can introduce someone. People you introduce can ask everyday things, but anything risky still waits for your own yes.
+- Learning a voice needs your own voice added first (Settings › Who can talk) and a Groq or OpenAI key for hearing. Without them he still remembers the person.
+- **Forget** someone in Settings › Memory: the person, the line about them and their voice are removed. Voices stay on this PC, encrypted.
+
 ## Short answers, and he always tells you what happened
 
 - **Answers come first, in plain words**: the fact, the number, the name. One or two sentences. No "Certainly, sir!", no "Let me know if you need anything else", no lists or symbols read out.

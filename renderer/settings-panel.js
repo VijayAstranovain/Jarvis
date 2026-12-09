@@ -189,9 +189,16 @@
       ])
     ].join('');
 
-    if (v === 'memory') return C.facts.length
-      ? group(`${C.facts.length} thing${C.facts.length === 1 ? '' : 's'} Jarvis remembers`, C.facts.map((f, i) => row(esc(f), '', `<button class="ghost" data-forget="${i}">Forget</button>`)))
-      : `<div class="hero"><div><b>Nothing yet</b><p>Tell him things like “Jarvis, remember I prefer meetings after 11.”</p></div></div>`;
+    if (v === 'memory') {
+      // People he was introduced to by voice (#6): "Jarvis, my wife Janu is here".
+      const ppl = C.people || [];
+      const who = group('People he knows', ppl.length
+        ? ppl.map(p => row(esc(p.name) + (p.relation ? ` · your ${esc(p.relation)}` : ''), p.voice ? 'Knows the voice' : 'Voice not learned yet: say “Jarvis, ' + esc(p.name) + ' is here” with them beside you', `<button class="ghost" data-forget-person="${esc(p.name)}">Forget</button>`))
+        : [row('Nobody yet', 'Say “Jarvis, my wife Janu is here”: he remembers her, learns her voice from a few sentences, and greets her by name.', '')]);
+      return `<div id="people-list" data-count="${ppl.length}">${who}</div>` + (C.facts.length
+        ? group(`${C.facts.length} thing${C.facts.length === 1 ? '' : 's'} Jarvis remembers`, C.facts.map((f, i) => row(esc(f), '', `<button class="ghost" data-forget="${i}">Forget</button>`)))
+        : `<div class="hero"><div><b>Nothing yet</b><p>Tell him things like “Jarvis, remember I prefer meetings after 11.”</p></div></div>`);
+    }
     return '';
   }
 
@@ -312,6 +319,7 @@
     if (v === 'hermes') hermesHero(main);
     if (v === 'hearing') micSection(main);
     if (v === 'voices') voiceSection(main);
+    q('[data-forget-person]').forEach(b => b.onclick = async () => { const r = await call('forgetPerson', { name: b.dataset.forgetPerson }); C.people = (C.people || []).filter(p => p.name !== b.dataset.forgetPerson); C.facts = r.facts; rerender(); window.toast && window.toast('Forgotten'); });
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });
     const radar = () => { const r = { ...C.cfg.radar }; q('[data-radar]').forEach(el => { const k = el.dataset.radar; r[k] = k === 'enabled' ? el.classList.contains('on') : k === 'watch' ? el.value.split('\n') : Number(el.value); }); return r; };
     q('.sw[data-radar]').forEach(b => b.onclick = async () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); await save({ radar: radar() }); C.cfg.radar = radar(); });

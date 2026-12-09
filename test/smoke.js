@@ -80,6 +80,9 @@ app.whenReady().then(async () => {
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
       await shot(settings, 'settings-' + v);
     }
+    // #6 Memory page lists the people he was introduced to (none yet on a fresh test machine).
+    await js(`document.querySelector('[data-v="memory"]').click()`); await wait(500);
+    ok(await js(`!!document.getElementById('people-list') && /People he knows/.test(document.querySelector('main').textContent)`), 'Memory page shows "People he knows"');
     // Hermes page: its status shows (not installed on a test machine) and its key never reaches the window.
     const hs = await js(`window.acc.call('hermesStatus')`);
     ok(hs.ok && typeof hs.data.running === 'boolean', 'Hermes status answers (' + (hs.ok ? (hs.data.running ? 'running' : hs.data.installed ? 'installed' : 'not installed') : hs.error) + ')');
