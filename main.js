@@ -16,6 +16,7 @@ const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
 const { createHermes } = require('./src/hermes');
 const { createLagTimer } = require('./src/lag');
+const reply = require('./src/reply');
 const { isEcho } = require('./renderer/bargein');
 const notify = require('./src/notify');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
@@ -296,6 +297,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
     let early = null;
     const onSay = s => {
       if (!current()) return;
+      s = reply.cleanSentence(s);   // "Certainly, sir!" and "Let me know if…" are never spoken (#4)
+      if (!s) return;
       if (!early) { const ep = speech.epoch(); early = { ep, done: speakPart(s) }; return; }
       const ep = early.ep;
       early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
@@ -307,38 +310,41 @@ async function handle(text, { force = false, image = null, voice = false, speake
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
-    if (early && plan.addressed) send('reply', plan.say);
+    if (early && plan.addressed && plan.say) send('reply', plan.say);
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
-    memory.history.push({ role: 'user', text }, { role: 'jarvis', text: plan.say });
+    memory.history.push({ role: 'user', text }); if (plan.say) memory.history.push({ role: 'jarvis', text: plan.say });
     if (plan.remember) memory.facts.push(plan.remember);
     store.saveMemory(memory);
 
     const speaking = early ? early.done : say(plan.say);
     const list = actions.normalize(plan.actions);
-    const results = [];
+    const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
     for (const a of list) {
-      if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); continue; }
+      if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); outcomes.push({ a, status: 'skipped', why: 'The camera is off in Settings' }); continue; }
       if (a.risky && cfg.askBeforeRisky !== false) {
         await speaking;   // finish the sentence before asking
         const first = actions.describe(a).split("\n")[0].replace(/:$/, "");
         const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a), yes: 'Allow', no: 'Skip', ttl: 180000, voice: `Shall I ${first.charAt(0).toLowerCase() + first.slice(1)}? Yes or no.` });
-        if (!ok) { send('step', { label: actions.describe(a), status: 'skipped' }); continue; }
+        if (!ok) { send('step', { label: actions.describe(a), status: 'skipped' }); outcomes.push({ a, status: 'skipped' }); continue; }
       }
       send('step', { label: actions.describe(a), status: 'running' });
       try {
         const out = await execute(a);
         send('step', { label: actions.describe(a), status: 'done', detail: a.type === 'look' ? '' : (out || '') });
-        if (out) results.push(out);
+        outcomes.push({ a, status: 'done', out });
       } catch (e) {
         send('step', { label: actions.describe(a), status: 'failed', detail: e.message });
         log(`action ${a.type} failed: ${e.message}`);
+        outcomes.push({ a, status: 'failed', error: e });
       }
     }
     await speaking;
     lag.report();
-    if (results.length) await say(results.join(' ').slice(0, 600));
+    // Always say what was done, or what went wrong (#4). Quiet actions (volume, sleep, lock) say nothing.
+    const confirmation = reply.confirm(outcomes);
+    if (confirmation && current()) { memory.history.push({ role: 'jarvis', text: confirmation }); store.saveMemory(memory); await say(confirmation); }
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
     followUp = voice || /\?\s*$/.test(plan.say);
   } catch (e) {
@@ -346,7 +352,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     log('brain error: ' + e.message);
     const hint = /ENOENT|not recognized|not found|cannot find/i.test(e.message)
       ? `My brain isn't connected yet. Open Settings, Brain: connect Claude, or add a free Groq key.`
-      : `Sorry ${cfg.name}, something went wrong: ${e.message}`;
+      : `Sorry, I couldn't answer that: ${reply.reason(e)}.`;
     send('error', hint); speech.speak(hint);
   } finally {
     if (current()) {

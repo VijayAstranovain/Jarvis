@@ -8,6 +8,7 @@ const path = require('path');
 const { catalogForPrompt } = require('./actions');
 const { parseReply, systemPrompt } = require('./live');
 const { partialSay, createSentenceStream } = require('./lag');
+const { STYLE, polish } = require('./reply');
 
 function buildPrompt(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
@@ -23,6 +24,8 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
   ].filter(Boolean).join('\n\n');
   return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
+
+${STYLE}
 
 Current time: ${now}
 ${situation ? '\n' + situation + '\n' : ''}
@@ -256,17 +259,21 @@ function liveMessage(text, cfg, memory, ctx = {}) {
   return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${ctx.speaker || cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }
 
+// The spoken line, tidied (#4): filler and markdown gone. With actions and nothing worth saying first,
+// he says nothing up front: the confirmation after the actions run says what was done.
+function plan(say, actions, addressed, remember) {
+  actions = Array.isArray(actions) ? actions.slice(0, 8) : [];
+  const raw = String(say || '').trim();
+  return { say: polish(raw) || (actions.length ? '' : raw || 'Done.'), addressed, actions, remember: typeof remember === 'string' ? remember.trim() : '' };
+}
+
 function planFrom(raw) {
   const r = parseReply(raw);
-  if (r.say !== null || r.json) return {
-    say: r.say || 'Done.', addressed: r.toMe !== false,
-    actions: Array.isArray(r.json?.actions) ? r.json.actions.slice(0, 8) : [],
-    remember: typeof r.json?.remember === 'string' ? r.json.remember.trim() : ''
-  };
+  if (r.say !== null || r.json) return plan(r.say, r.json?.actions, r.toMe !== false, r.json?.remember);
   const j = extractJSON(raw);
-  if (j && (j.say || j.actions)) return { say: String(j.say || 'Done.'), addressed: j.addressed !== false, actions: Array.isArray(j.actions) ? j.actions.slice(0, 8) : [], remember: typeof j.remember === 'string' ? j.remember : '' };
+  if (j && (j.say || j.actions)) return plan(j.say, j.actions, j.addressed !== false, j.remember);
   const plain = String(raw || '').replace(/^\s*(TO_ME|SAY|JSON)\s*:.*$/gim, '').trim();
-  return { say: plain.slice(0, 300) || "Sorry, I didn't catch that.", addressed: true, actions: [], remember: '' };
+  return plan(plain.slice(0, 300) || "Sorry, I didn't catch that.", [], true, '');
 }
 
 async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
@@ -290,12 +297,8 @@ async function thinkClaude(text, cfg, memory, ctx, { live, onSay, log = () => {}
       const history = memory.history.slice(-8).map(h => `${h.role === 'user' ? cfg.name : 'Jarvis'}: ${h.text}`).join('\n');
       const raw = await live.ask(liveMessage(text, cfg, memory, ctx), { onSay, history });
       const r = parseReply(raw);
-      if (r.say !== null || r.json) return {
-        say: r.say || 'Done.', addressed: r.toMe !== false,
-        actions: Array.isArray(r.json?.actions) ? r.json.actions.slice(0, 8) : [],
-        remember: typeof r.json?.remember === 'string' ? r.json.remember.trim() : ''
-      };
-      if (raw.trim()) return { say: raw.trim().slice(0, 300), addressed: true, actions: [], remember: '' };
+      if (r.say !== null || r.json) return plan(r.say, r.json?.actions, r.toMe !== false, r.json?.remember);
+      if (raw.trim()) return plan(raw.trim().slice(0, 300), [], true, '');
     } catch (e) { if (e.message === 'cancelled') throw e; log('fast brain unavailable, using the standard one: ' + e.message); }
   }
   // Claude Code missing: complete() hands this to a free brain, which may answer in either format.
