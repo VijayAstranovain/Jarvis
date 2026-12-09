@@ -17,6 +17,7 @@ const { parseYesNo } = require('./src/approval');
 const { createHermes } = require('./src/hermes');
 const { createLagTimer } = require('./src/lag');
 const reply = require('./src/reply');
+const people = require('./src/people');
 const { isEcho } = require('./renderer/bargein');
 const notify = require('./src/notify');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
@@ -249,6 +250,35 @@ function findMeetingLink(text) {
   return all[0] || '';
 }
 
+// People introduced by voice (#6): remembered, their voice learned from their next few sentences, greeted by name.
+const learner = people.createVoiceLearner({
+  enroll: (name, clips) => voiceprints.enroll(name, clips, 'approved'),
+  isOwner: who => Boolean(who && who.known && who.role === 'owner'),
+  log
+});
+function listenForLearner() { if (speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); } else learner.stop(); }
+async function introduce(p, text) {
+  send('heard', text);
+  let person = p;
+  if (!p.name) {
+    const k = (memory.people || []).find(x => x.relation === p.relation);
+    if (!k) { await say(`Welcome. What's your ${p.relation}'s name? Say, this is my ${p.relation}, and the name.`); return; }
+    person = { name: k.name, relation: k.relation };
+  }
+  const isNew = people.remember(memory, person);
+  store.saveMemory(memory);
+  log(`people: ${isNew ? 'met' : 'welcomed back'} ${person.name}${person.relation ? ' (' + person.relation + ')' : ''}`);
+  if (voiceprints.list().some(v => v.name.toLowerCase() === person.name.toLowerCase())) { await say(`Hello ${person.name}, good to see you.`); return; }
+  // Learning a voice needs his own voice added first (so hers isn't mistaken for the owner's), a Whisper key to record, and no call going on.
+  if (!voiceprints.owner() || !speech.hasWhisper() || quiet()) {
+    log(`people: not learning ${person.name}'s voice (${!voiceprints.owner() ? 'his own voice is not added yet' : !speech.hasWhisper() ? 'no Groq or OpenAI key to record' : 'on a call'})`);
+    await say(`Hello ${person.name}, nice to meet you. I'll remember you.`);
+    return;
+  }
+  await say(learner.start(person.name));
+  listenForLearner();
+}
+
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
 let gen = 0, phase = 'idle', queued = null;
@@ -271,6 +301,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (/^(stop|cancel|never ?mind|shut up|wait)\.?$/i.test(text) && !image) {
     speech.stopSpeaking(); if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState('idle'); return;
   }
+  // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
+  const intro = !image && !guest && !busy ? people.parseIntro(text, cfg.wakeName) : null;
+  if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
   if (busy) {
     if (phase === 'thinking') { gen++; live.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); }
     else { queued = { text, force, image, voice }; send('heard', text); send('working', 'Got it. Right after this.'); return; }
@@ -672,8 +705,17 @@ async function whoSpoke() {
 ipcMain.on('audio', async (_e, bytes) => {
   try {
     lag.mark('stopped'); setState('thinking');
+    const clip = lastPcm && Date.now() - lastPcm.t < 8000 ? Float32Array.from(lastPcm.p) : null;
     const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
     log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
+    // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.
+    if (learner.active()) {
+      if (who.known && who.role === 'owner' && /^(stop|cancel|never ?mind|forget it|leave it)\b/i.test(String(text || '').trim())) { learner.stop(); setState('idle'); await say('Okay.'); return; }
+      const r = await learner.clip(clip, who);
+      setState('idle');
+      if (r) { await say(r.say); if (r.listen) listenForLearner(); }
+      return;
+    }
     if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }   // not an approved voice: stay quiet
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
     handle(text, { voice: true, speaker: who });
@@ -710,6 +752,7 @@ ipcMain.on('audio-empty', (_e, info) => {
   info = info || {};
   log('heard nothing: ' + JSON.stringify(info));
   setState('idle');
+  if (learner.active()) { const r = learner.empty(); if (r) say(r.say).then(() => { if (r.listen) listenForLearner(); }); return; }
   if (voiceAsk || info.reason === 'mic' || info.reason === 'follow-up') return;
   const msg = info.reason === 'silent-mic'
     ? `I can't hear anything from the microphone${info.mic ? ' (' + info.mic + ')' : ''}. Check it in Settings › Hearing.`
@@ -860,7 +903,8 @@ function setupAccountsIpc() {
     const safe = {};
     for (const [k, v] of Object.entries(cfg)) if (!SECRET_KEYS.includes(k)) safe[k] = v;
     return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
-      brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length };
+      brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
+      people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
   h('saveConfig', patch => {
     const next = { ...cfg };
@@ -894,6 +938,17 @@ function setupAccountsIpc() {
   }));
   // Settings › Hearing: Windows' own microphone pages (privacy switch, and sound devices).
   h('micSettings', ({ what }) => { if (process.platform === 'win32') shell.openExternal(what === 'sound' ? 'ms-settings:sound' : 'ms-settings:privacy-microphone'); return true; });
+  // Forget a person he was introduced to: the person, the line about them, and their voice (his own tap is the OK).
+  h('forgetPerson', ({ name }) => {
+    const n = String(name || '').toLowerCase();
+    const p = (memory.people || []).find(x => x.name.toLowerCase() === n);
+    memory.people = (memory.people || []).filter(x => x.name.toLowerCase() !== n);
+    if (p) memory.facts = memory.facts.filter(f => f.toLowerCase() !== people.factFor(p).toLowerCase());
+    store.saveMemory(memory);
+    const v = voiceprints.list().find(x => x.name.toLowerCase() === n && x.role !== 'owner');
+    if (v) voiceprints.remove(v.name);
+    return { people: memory.people, facts: memory.facts };
+  });
   h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());

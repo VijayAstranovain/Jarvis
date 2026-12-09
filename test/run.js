@@ -869,6 +869,52 @@ test('every brain gets the speaking rules, and the app speaks the confirmation',
   assert.match(main, /outcomes\.push\(\{ a, status: 'failed'/);
 });
 
+// #6 Remember people introduced by voice.
+test('"my wife Janu is here" is an introduction; ordinary sentences are not', () => {
+  const { parseIntro } = require('../src/people');
+  assert.deepEqual(parseIntro('Jarvis, my wife Janu is here'), { name: 'Janu', relation: 'wife' });
+  assert.deepEqual(parseIntro('Hey Jarvis, Janu is here.'), { name: 'Janu', relation: '' });
+  assert.deepEqual(parseIntro('this is my friend Ravi Kumar'), { name: 'Ravi Kumar', relation: 'friend' });
+  assert.deepEqual(parseIntro('my daughter Anu just came in'), { name: 'Anu', relation: 'daughter' });
+  assert.deepEqual(parseIntro("I'd like you to meet my colleague Suresh, Jarvis"), { name: 'Suresh', relation: 'colleague' });
+  assert.deepEqual(parseIntro('Raghav, meet my mom', 'Raghav'), { name: '', relation: 'mother' });
+  for (const t of ['the plumber is here', 'what is here', 'dinner is here', 'He is here', 'open chrome', 'is it raining here', 'Janu is coming home at 5']) assert.equal(parseIntro(t), null, t);
+});
+test('a person is remembered once, with one line about them', () => {
+  const { remember } = require('../src/people');
+  const m = { facts: [], history: [] };
+  assert.equal(remember(m, { name: 'Janu', relation: 'wife' }), true);
+  assert.equal(remember(m, { name: 'janu', relation: '' }), false);
+  assert.equal(m.people.length, 1); assert.deepEqual(m.facts, ['His wife is Janu.']);
+});
+asyncTests.push(['her voice is learned from three answers; his own voice and silence are handled', async () => {
+  const { createVoiceLearner } = require('../src/people');
+  const learned = [];
+  const l = createVoiceLearner({ enroll: async (n, c) => { learned.push([n, c.length]); }, isOwner: w => w.role === 'owner' });
+  const clip = new Float32Array(16000 * 2);
+  assert.match(l.start('Janu'), /^Hello Janu, nice to meet you\./);
+  assert.ok(l.active());
+  assert.match((await l.clip(clip, { known: true, role: 'owner', name: 'Vijay' })).say, /sounded like you\. Let Janu answer/);
+  assert.equal((await l.clip(new Float32Array(8000), { known: false })).say, 'A little longer, please.');
+  let r = await l.clip(clip, { known: false }); assert.ok(r.listen && /weekend/.test(r.say));
+  r = await l.clip(clip, { known: false }); assert.ok(r.listen && /Hey Jarvis/.test(r.say));
+  r = await l.clip(clip, { known: false });
+  assert.equal(r.say, "Got it, Janu. I'll know your voice from now on."); assert.equal(r.learned, 'Janu');
+  assert.deepEqual(learned, [['Janu', 3]]); assert.equal(l.active(), false);
+  // Nobody answers three times: he gives up politely.
+  l.start('Ravi'); l.empty(); l.empty(); assert.equal(l.empty().say, "I'll learn Ravi's voice another time."); assert.equal(l.active(), false);
+  // Learning stops by itself after 3 minutes.
+  let t = 0; const l2 = createVoiceLearner({ enroll: async () => {}, now: () => t }); l2.start('Anu'); t = 181000; assert.equal(l2.active(), false);
+}]);
+test('the app routes introductions and learning, and Settings › Memory lists people', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(main, /people\.parseIntro\(text, cfg\.wakeName\)/);
+  assert.match(main, /!image && !guest && !busy/);   // a guest's voice can't introduce someone
+  assert.match(main, /voiceprints\.enroll\(name, clips, 'approved'\)/);   // never as the owner
+  assert.match(main, /learner\.active\(\)/); assert.match(main, /h\('forgetPerson'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /People he knows/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
