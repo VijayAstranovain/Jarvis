@@ -43,7 +43,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [x] #3 Fix 3: Auto language: English stays English (Sun 6 Dec). On Auto, English speech is transcribed in mixed scripts/languages. Keep English as English: detect the language per utterance, fall back to the last language used, never translate the transcript.
 - [x] #56 Microphone: pick the built-in mic, and say why when he can't hear (Mon 7 Dec, reported by Vijay).
 - [ ] #4 Fix 4: Better replies, and always confirm after doing a task (Sun 6 Dec). Replies rated ~2/10. Short, natural, useful answers; after every action say what was done (or what failed).
-- [ ] #5 Fix 5: Know who is speaking (Mon 7 Dec). Recognise Vijay, Janu (his wife) and guests by voice; answer each by name; stop calling everyone 'sir'. Personal actions (mail, accounts) only for Vijay's voice. Voice samples enrolled once in Settings.
+- [x] #5 Fix 5: Know who is speaking (Mon 7 Dec). Recognise Vijay, Janu (his wife) and guests by voice; answer each by name; stop calling everyone 'sir'. Personal actions (mail, accounts) only for Vijay's voice. Voice samples enrolled once in Settings.
 - [ ] #6 Fix 6: Remember people introduced by voice (Mon 7 Dec). 'Jarvis, my wife Janu is here' → remember the person, learn her voice from the next sentences, greet her by name.
 - [ ] #7 Fix 7: Hide transcripts; fewer windows; just act (Mon 7 Dec). No transcript or chat history on screen by default. Only the face, plus a card when he needs an OK. Optional 'show conversation' in Settings.
 - [ ] #8 Fix 8: Wake by click, clap or 'Hey Jarvis' (Mon 7 Dec). 'Hey Jarvis, open camera, let's have a video call' works in one go. Name detection with Groq Whisper (unfinished work on branch wip/smart-wake), offline fallback, clap and click. Unfinished work for this is on branch `wip/smart-wake`: build on it.
@@ -52,7 +52,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 ## P1
 
-- [ ] #11 Skill 43: Video calls on command. 'Open camera, start a WhatsApp/Meet call with Janu': opens the camera and the call app; asks before calling anyone.
+- [x] #11 Skill 43: Video calls on command. 'Open camera, start a WhatsApp/Meet call with Janu': opens the camera and the call app; asks before calling anyone.
 - [ ] #12 Skill 14: Browser operator. Works inside websites in his own browser window: logs in, fills forms, clicks through; shows each step; stops for OK before submit, pay or post.
 - [ ] #13 Skill 15: Calendar keeper and morning briefing. Google Calendar read and book (sign-in once in Accounts), warns before meetings, spoken morning briefing. **Via Hermes (#51):** Morning briefing and reminders run as Hermes scheduled jobs; Jarvis adds Google Calendar.
 - [ ] #14 Skill 16: Social media manager. YouTube and Facebook: stats, comments to answer, scheduled posts, content calendar.
@@ -65,7 +65,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 ## P2
 
 - [ ] #20 Skill 50: Auto-discover home devices. Scan the home Wi-Fi, list every device by IP (fridge, TV, washing machine, phones), identify the brand, connect directly where possible, one-time brand login where needed.
-- [ ] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds). **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [x] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds). **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK). **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away. **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions. **Via Hermes (#51):** Through Hermes's Home Assistant link.
@@ -105,3 +105,5 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 8 Dec: #9 Self-update (PR #60, v0.6.8; release fix PR #61). Checks every 2 h, downloads quietly, installs when idle and not on a call; 'Jarvis, update yourself' checks now. Needs a GitHub account in Accounts (private repo).
 - 8 Dec: #10 Interrupt him while he speaks (PR #62, v0.6.9). While his voice plays an echo-cancelled mic stays open; start talking and he stops and listens, first words kept. His own words coming back are ignored. Switch: Settings › Voice.
 - 8 Dec: #59 Notifications and replies (PR #63, v0.6.10). Cards and a short spoken line for apps picked in Settings › Notifications; 'reply saying …' asks first, then goes via Hermes (WhatsApp), the mailbox (mail) or the clipboard. Windows refused notification access on the test machine: check on Vijay's PC.
+- 8 Dec: #11 Video calls and #21 Smart home control (PR #64, v0.6.11). Join a call from a link or the newest Meet/Zoom/Teams link; 'virtual meeting' opens Meet with the camera. Lights and plugs via Home Assistant (falls back to Hermes); locks, doors and alarms ask first.
+- 8 Dec: #5 Know who is speaking (PR #65, v0.6.12). Settings › Who can talk: offline voice recognition, other voices and the TV ignored, only Vijay's voice approves risky actions.
