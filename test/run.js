@@ -389,6 +389,17 @@ test('"learn how to …" becomes a skill card for the next build (and asks first
   assert.equal(normalize([{ type: 'learn_skill', skill: 'x' }])[0].risky, true);
   assert.equal(match('update yourself').actions[0].type, 'update_self');
 });
+test('a language he does not speak with nothing in English behind it is dropped as noise', () => {
+  const { choose } = require('../src/lang');
+  assert.equal(choose({ text: 'E aí', language: 'pt' }, { text: '', language: 'en' }, 'heard as "pt"').text, '');
+  assert.equal(choose({ text: 'Hello', language: 'pt' }, { text: 'Hello.', language: 'en' }, 'heard as "pt"').text, 'Hello.');
+});
+test('with no microphone chosen, the real built-in one comes before Windows default/communications', () => {
+  const mic = require('../renderer/mic.js');
+  const devs = [{ kind: 'audioinput', deviceId: 'default', label: 'Default - Mic' }, { kind: 'audioinput', deviceId: 'communications', label: 'Communications - Mic' }, { kind: 'audioinput', deviceId: 'abc', label: 'Microphone Array (Intel Smart Sound)' }];
+  assert.deepEqual(mic.order(devs, {}), ['abc', '']);
+  assert.deepEqual(mic.order(devs, { id: 'abc' }), ['abc', '']);
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);
@@ -738,18 +749,18 @@ test('your chosen microphone is found by id, or by name when Windows changes the
 });
 test('if a microphone fails, the next tried is Windows default, then built-in ones first', () => {
   assert.deepEqual(Mic.order(DEVS, { id: 'hs1' }), ['hs1', '', 'arr']);
-  assert.deepEqual(Mic.order(DEVS, {}), ['', 'arr', 'hs1']);
+  assert.deepEqual(Mic.order(DEVS, {}), ['arr', 'hs1', '']);
 });
 test('microphone errors say what to do', () => {
   assert.match(Mic.reason({ name: 'NotAllowedError' }).text, /Let desktop apps access your microphone/);
   assert.equal(Mic.reason({ name: 'NotFoundError' }).kind, 'none');
   assert.equal(Mic.reason({ name: 'NotReadableError' }).kind, 'busy');
 });
-atest('a broken default microphone falls back to the built-in one', async () => {
+atest('the built-in microphone is opened first (not the Windows default)', async () => {
   const tried = [];
   const md = { enumerateDevices: async () => DEVS, getUserMedia: async c => { const id = c.audio.deviceId && c.audio.deviceId.exact; tried.push(id || 'default'); if (id !== 'arr') { const e = new Error('busy'); e.name = 'NotReadableError'; throw e; } return { getAudioTracks: () => [{ label: 'Microphone Array' }] }; } };
   const r = await Mic.open({}, { echoCancellation: true }, md);
-  assert.equal(r.deviceId, 'arr'); assert.deepEqual(tried, ['default', 'arr']);
+  assert.equal(r.deviceId, 'arr'); assert.deepEqual(tried, ['arr']);
 });
 atest('a microphone blocked by Windows privacy stops at once with the fix', async () => {
   let calls = 0;

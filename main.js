@@ -750,7 +750,8 @@ ipcMain.on('text', (_e, m) => typeof m === 'string' ? handle(m) : m && handle(St
 ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) { pending.delete(id); r(Boolean(ok)); } });
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
-ipcMain.on('audio-meta', (_e, m) => log('heard audio: ' + JSON.stringify(m || {})));
+let lastMeta = null;
+ipcMain.on('audio-meta', (_e, m) => { lastMeta = m || null; log('heard audio: ' + JSON.stringify(m || {})); });
 // Who is speaking (#5): with voices added in Settings › Voices, only those voices can command Jarvis.
 let lastPcm = null;
 ipcMain.on('audio-pcm', (_e, p) => { lastPcm = { p, t: Date.now() }; });
@@ -768,6 +769,9 @@ ipcMain.on('audio', async (_e, bytes) => {
   try {
     lag.mark('stopped'); setState('thinking');
     const clip = lastPcm && Date.now() - lastPcm.t < 8000 ? Float32Array.from(lastPcm.p) : null;
+    // Too faint to be him talking to Jarvis (a video in another room, people far away): Whisper only invents words from that.
+    const meta = lastMeta; lastMeta = null;
+    if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.035)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
     const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
     log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.
