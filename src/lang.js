@@ -51,6 +51,8 @@ function recheck(heard, last = 'en', allowed = ALLOWED) {
 // Pick between the first guess and the re-check. A clearly wrong first guess always loses;
 // a merely unsure one loses only if the re-check is surer.
 function choose(first, second, why) {
+  // Heard as a language he doesn't speak, and nothing in his own: that was noise or the TV ("E aí", "おやすみなさい").
+  if ((!second || !second.text) && /^(heard as|unexpected script)/.test(why)) return { ...first, text: '' };
   if (!second || !second.text) return first;
   if (/^unsure/.test(why) && first.confidence !== null && second.confidence !== null && second.confidence < first.confidence) return first;
   return second;
