@@ -4,6 +4,7 @@
 const { spawn } = require('child_process');
 const { catalogForPrompt } = require('./actions');
 const { partialSay, createSentenceStream } = require('./lag');
+const { STYLE } = require('./reply');
 
 const FORMAT = `Answer in exactly this shape, three lines, nothing before or after:
 TO_ME: yes or no  (no = these words were probably said to other people, not to you)
@@ -13,6 +14,8 @@ JSON: {"actions":[{"type":"...","risky":false, ...fields}],"remember":""}`;
 function systemPrompt(cfg) {
   return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler.
+
+${STYLE}
 
 You can act on the computer with these actions:
 ${catalogForPrompt()}

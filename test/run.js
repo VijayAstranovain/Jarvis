@@ -829,6 +829,46 @@ test('notifications can be switched off, kept silent, or limited to some apps in
   assert.match(fs.readFileSync(path.join(__dirname, '../scripts/notifications.ps1'), 'utf8'), /UserNotificationListener/);
 });
 
+// #4 Better replies, and always confirm after doing a task.
+test('replies lose filler, markdown and emoji, and keep the answer', () => {
+  const { polish, cleanSentence } = require('../src/reply');
+  assert.equal(polish('Certainly, sir! Opening Chrome for you. Let me know if you need anything else.'), 'Opening Chrome for you.');
+  assert.equal(polish('**The price** is 3.5 lakh. 🙂 Anything else?'), 'The price is 3.5 lakh.');
+  assert.equal(polish('Of course! It is 4 PM in London.'), 'It is 4 PM in London.');
+  assert.equal(polish('Okay. Is there anything else I can help you with, sir?'), '');
+  assert.equal(polish('One. Two. Three. Four.'), 'One. Two. Three.');
+  assert.equal(cleanSentence('Sure thing!'), '');
+  assert.equal(cleanSentence('Sure! Opening Chrome.'), 'Opening Chrome.');
+  assert.equal(cleanSentence('Version 0.6.15 is ready.'), 'Version 0.6.15 is ready.');
+});
+test('a command with only filler says nothing first; the confirmation says what was done', () => {
+  const { planFrom } = require('../src/brain');
+  const p = planFrom('TO_ME: yes\nSAY: Certainly, sir!\nJSON: {"actions":[{"type":"open_app","name":"chrome"}],"remember":""}');
+  assert.equal(p.say, ''); assert.equal(p.actions.length, 1);
+  assert.equal(planFrom('TO_ME: yes\nSAY: Sure! It is sunny in Hyderabad.\nJSON: {"actions":[],"remember":""}').say, 'It is sunny in Hyderabad.');
+});
+test('after actions he always says what was done, or what failed, in plain words', () => {
+  const { confirm } = require('../src/reply');
+  assert.equal(confirm([{ a: { type: 'open_app', name: 'chrome' }, status: 'done' }]), 'Chrome is open.');
+  assert.equal(confirm([{ a: { type: 'reminder', minutes: 10, text: 'call Janu' }, status: 'done' }]), "I'll remind you in 10 minutes.");
+  assert.equal(confirm([{ a: { type: 'open_app', name: 'photoshop' }, status: 'failed', error: new Error('spawn photoshop ENOENT') }]), "I couldn't open photoshop: it isn't installed or I couldn't find it.");
+  assert.equal(confirm([{ a: { type: 'email_triage' }, status: 'failed', error: new Error('Invalid login: 535 bad credentials') }]), "I couldn't check unread mail in all mailboxes: the sign-in or key was refused; check it in Settings.");
+  assert.equal(confirm([{ a: { type: 'note', title: 'x' }, status: 'done', out: 'Saved to notes' }, { a: { type: 'web_search', query: 'x' }, status: 'done' }]), 'Saved to notes. The search results are up.');
+  assert.equal(confirm([{ a: { type: 'open_app', name: 'chrome' }, status: 'done' }, { a: { type: 'youtube', query: 'x' }, status: 'done' }]), 'Both done.');
+  assert.equal(confirm([{ a: { type: 'lock' }, status: 'skipped' }]), 'Okay, I left that.');
+  assert.equal(confirm([{ a: { type: 'look' }, status: 'skipped', why: 'The camera is off in Settings' }]), 'The camera is off in Settings.');
+  // Volume, sleep and lock speak for themselves.
+  assert.equal(confirm([{ a: { type: 'media', cmd: 'mute' }, status: 'done' }, { a: { type: 'nap' }, status: 'done' }]), '');
+});
+test('every brain gets the speaking rules, and the app speaks the confirmation', () => {
+  const { STYLE } = require('../src/reply');
+  const { systemPrompt } = require('../src/live');
+  assert.ok(systemPrompt({ name: 'sir' }).includes(STYLE) && buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }).includes(STYLE));
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(main, /reply\.confirm\(outcomes\)/); assert.match(main, /reply\.cleanSentence\(s\)/);
+  assert.match(main, /outcomes\.push\(\{ a, status: 'failed'/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

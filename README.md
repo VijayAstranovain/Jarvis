@@ -52,6 +52,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **He speaks sentence by sentence.** The first sentence plays as soon as the brain has written it, and with a natural voice the next sentence's audio is made while the first one plays. After a cancelled or very long conversation a fresh fast session is started straight away, so it's warm before you speak.
 - **Lag is measured.** Every reply writes a line to `jarvis.log` like `lag: hearing 600 ms, thinking to first word 900 ms, you stopped to first word 1500 ms`. Anything over 1.5 s is marked `(slow)`.
 
+## Short answers, and he always tells you what happened
+
+- **Answers come first, in plain words**: the fact, the number, the name. One or two sentences. No "Certainly, sir!", no "Let me know if you need anything else", no lists or symbols read out.
+- **After every task he says what was done**: *"Chrome is open."*, *"I'll remind you in 10 minutes."*, *"The WhatsApp message is ready; press send."* Several at once: *"Both done."*
+- **When something fails he says so, and why, in plain words**: *"I couldn't open Photoshop: it isn't installed or I couldn't find it."*, *"I couldn't check your mail: the sign-in was refused; check it in Settings."* If you said no to an OK card: *"Okay, I left that."*
+- Volume, sleep and lock say nothing: you can see or hear that they worked.
+
 ## A natural voice (English, Telugu, Hindi)
 
 Out of the box Jarvis uses the Windows voice. Add one key to config.json for a natural one. **His mouth then moves to the real voice.**
