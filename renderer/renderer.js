@@ -72,10 +72,18 @@
 
   // ---------- the panel ----------
   const history = [];
-  function addHistory(who, text) {
-    history.push({ who, text }); if (history.length > 8) history.shift();
-    $('hist').innerHTML = history.map(h => `<div class="h ${h.who === 'Jarvis' ? 'j' : ''}"><b>${esc(h.who)}</b><span>${esc(h.text)}</span></div>`).join('');
+  // The conversation is kept only while "Show conversation" is on (#7); otherwise the panel shows just its buttons.
+  const HINT = '<p class="empty">Say “Jarvis”, clap twice, or press Ctrl+Space.</p>';
+  function drawHistory() {
+    const on = shows('history');
+    $('hist').classList.toggle('off', !on);
+    $('hist').innerHTML = on && history.length ? history.map(h => `<div class="h ${h.who === 'Jarvis' ? 'j' : ''}"><b>${esc(h.who)}</b><span>${esc(h.text)}</span></div>`).join('') : HINT;
     $('hist').scrollTop = 1e6;
+  }
+  function addHistory(who, text) {
+    if (!shows('history')) { history.length = 0; drawHistory(); return; }
+    history.push({ who, text }); if (history.length > 8) history.shift();
+    drawHistory();
   }
   function openPanel() { if (deep) { deep = false; J.send('wake', 'unsleep'); } wakeUp(true); panel.hidden = false; }
   function closePanel() { panel.hidden = true; $('typebox').hidden = true; }
@@ -140,16 +148,18 @@
   function dismiss(el) { if (!el || !el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 360); }
 
   let stepsCard = null;
-  // Words on screen only if he turns them on (Settings › Voice): by default only approvals, reminders and alerts pop up.
-  const showWords = () => cfg.showCards === true || mode.quiet;
-  J.on('heard', t => { stepsCard = null; addHistory('You', t); if (panel.hidden && showWords()) card('heard', esc(t), 10000); });
-  J.on('reply', t => { addHistory('Jarvis', t); if (!panel.hidden || !showWords()) return; card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
-  J.on('working', t => { if (showWords()) card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000); });
-  J.on('error', t => { addHistory('Jarvis', t); if (showWords()) card('error', esc(t), 9000); });
+  // #7: only the face, plus a card when he needs your OK. Words appear only with "Show conversation" on
+  // (Settings › Voice), on a call (he can't speak there), or when "Speak replies" is off.
+  const shows = kind => window.JarvisOnScreen.shows(kind, { conversation: cfg.showCards === true, quiet: mode.quiet, speaks: cfg.speakReplies !== false });
+  J.on('heard', t => { stepsCard = null; addHistory('You', t); if ((panel.hidden || !shows('history')) && shows('heard')) card('heard', esc(t), 10000); });
+  J.on('reply', t => { addHistory('Jarvis', t); if ((panel.hidden || !shows('history')) && shows('reply')) card('reply', `<span class="who">JARVIS</span>${esc(t)}`, mode.quiet ? 25000 : 14000); });
+  J.on('working', t => { if (shows('working')) card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000); });
+  J.on('error', t => { addHistory('Jarvis', t); if (shows('error')) card('error', esc(t), 9000); });
   J.on('alert', a => card('alert ' + (a.level === 'amber' ? 'amber' : ''), `<b>${esc(a.title)}</b><span>${esc(a.detail || '')}</span>`, 30000));
   J.on('nap', () => { deep = true; goSleep(); });
   J.on('wake-up', () => { deep = false; wakeUp(true); });
   J.on('step', s => {
+    if (!shows('steps')) return;   // he just does it, and says what was done
     if (!stepsCard || !stepsCard.isConnected) stepsCard = card('steps', '', 16000);
     let row = [...stepsCard.children].find(r => r.dataset.label === s.label && !/done|failed|skipped/.test(r.className));
     if (!row) { row = document.createElement('div'); row.dataset.label = s.label; stepsCard.append(row); }
@@ -178,7 +188,7 @@
     panel.querySelector('[data-do=notes]').classList.toggle('on', mode.meeting);
   }
   J.on('state', s => { state = s.state; if (state !== 'idle') wakeUp(); else lastActive = Date.now(); showLabel(); });
-  J.on('config', c => { cfg = { ...cfg, ...c }; if (clap) clap.sensitivity = cfg.clapSensitivity; cfg.presence ? watcher.start() : watcher.stop(); });
+  J.on('config', c => { const was = cfg.showCards; cfg = { ...cfg, ...c }; if (was !== cfg.showCards) { if (!shows('history')) history.length = 0; drawHistory(); } if (clap) clap.sensitivity = cfg.clapSensitivity; cfg.presence ? watcher.start() : watcher.stop(); });
 
   // ---------- Jarvis's natural voice: play it, and move the 3D mouth with its loudness ----------
   let audioCtx = null, voiceSrc = null, voiceId = null;
@@ -607,7 +617,7 @@
       c.getContext('2d').drawImage(video, 0, 0);
       const url = c.toDataURL('image/jpeg', 0.85);
       J.send('frame', { id, data: url.split(',')[1] });
-      card('look', `<div class="t">WHAT I SAW</div><img alt="Camera photo" src="${url}">`, 15000);
+      if (shows('photo')) card('look', `<div class="t">WHAT I SAW</div><img alt="Camera photo" src="${url}">`, 15000);
     } catch (e) {
       J.send('frame', { id, error: /NotFound|Overconstrained/.test(e.name) ? 'No camera found' : 'The camera is blocked or busy' });
     } finally {

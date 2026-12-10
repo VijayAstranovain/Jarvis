@@ -206,6 +206,22 @@ test('every script parses (main, preloads, renderer, inline page scripts)', () =
   }
 });
 
+test('#7 only the face and approvals on screen by default; "Show conversation" brings the words back', () => {
+  const { shows } = require('../renderer/onscreen');
+  const def = { conversation: false, quiet: false, speaks: true };
+  for (const k of ['heard', 'reply', 'working', 'steps', 'error', 'history', 'photo']) assert.equal(shows(k, def), false, k + ' hidden by default');
+  for (const k of ['ask', 'alert', 'meeting', 'mic', 'camera']) assert.equal(shows(k, def), true, k + ' always shown');
+  for (const k of ['heard', 'reply', 'working', 'steps', 'history', 'photo']) assert.equal(shows(k, { ...def, conversation: true }), true, k + ' with Show conversation');
+  // On a call he can't speak, so the words are the answer; the steps and history still stay off.
+  assert.equal(shows('reply', { ...def, quiet: true }), true); assert.equal(shows('heard', { ...def, quiet: true }), true);
+  assert.equal(shows('steps', { ...def, quiet: true }), false); assert.equal(shows('history', { ...def, quiet: true }), false);
+  // "Speak replies" off: the reply must still reach him somehow.
+  assert.equal(shows('reply', { ...def, speaks: false }), true); assert.equal(shows('heard', { ...def, speaks: false }), false);
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  assert.ok(html.indexOf('onscreen.js') > 0 && html.indexOf('onscreen.js') < html.indexOf('renderer.js'), 'onscreen.js loads before renderer.js');
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /Show conversation/);
+});
+
 const asyncTests = [];
 const atest = (name, fn) => asyncTests.push([name, fn]);
 atest('"update yourself" is an action that never needs approval and reports back', async () => {

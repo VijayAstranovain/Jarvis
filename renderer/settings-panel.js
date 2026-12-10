@@ -101,7 +101,7 @@
       return [
         group('', [
           row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
-          row('Show words on screen', 'Off: nothing pops up except approvals, reminders and alerts. He still speaks, and the panel keeps the history.', toggle('showCards')),
+          row('Show conversation', 'Off: only his face, plus a card when he needs your OK (and reminders). What you said, his replies and his steps stay off screen; he just does it and tells you. On: they appear beside the face and in the panel.', toggle('showCards')),
           row('Keep the conversation going', 'After he answers, he listens a few seconds for your reply, so you don’t have to say “Jarvis” again.', toggle('followUp')),
           row('Interrupt him by talking', 'While he speaks, just start talking: he stops and listens. Works best with a natural voice or headphones.', toggle('interruptByVoice')),
           row('Male or female voice', 'Used by every voice below, including the free Windows voice.', `<div class="btns">${select('voiceGender', [['male', 'Male'], ['female', 'Female']])}<button data-preview>Preview</button></div>`, 'gender'),
