@@ -20,6 +20,7 @@ const reply = require('./src/reply');
 const people = require('./src/people');
 const { isEcho } = require('./renderer/bargein');
 const notify = require('./src/notify');
+const wakeword = require('./src/wakeword');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
 if (!process.env.JARVIS_SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -115,7 +116,7 @@ function createWindow() {
   });
 }
 const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false), showCards: cfg.showCards === true, speakReplies: cfg.speakReplies !== false });
-const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '' }); if (tray) tray.setContextMenu(trayMenu()); };
+const pushMode = () => { send('mode', { meeting: Boolean(meeting), quiet: quiet(), call: onCall[0] || '', smartWake: smartWakeOn() }); if (tray) tray.setContextMenu(trayMenu()); };
 
 function trayMenu() {
   return Menu.buildFromTemplate([
@@ -124,7 +125,7 @@ function trayMenu() {
     meeting ? { label: 'Stop notes and write them up', click: () => stopMeeting().then(say) }
             : { label: 'Take meeting notes', click: () => startMeeting('Meeting') },
     { label: 'Watch for me (camera stays on, nothing leaves this PC)', type: 'checkbox', checked: Boolean(cfg.presence), click: i => { cfg.presence = i.checked; store.save(cfg); pushConfig(); } },
-    { label: wakeMuted ? 'Turn wake word on' : 'Mute wake word', click: () => { wakeMuted = !wakeMuted; wakeMuted ? speech.stopWake() : startWakeWord(); pushMode(); } },
+    { label: wakeMuted ? 'Turn wake word on' : 'Mute wake word', click: () => { wakeMuted = !wakeMuted; startWakeWord(); pushMode(); } },
     { type: 'separator' },
     { label: 'Settings…', click: () => openAccounts('general') },
     { label: 'Accounts (mail, GitHub, Azure, hosting)…', click: () => openAccounts('email') },
@@ -662,7 +663,68 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   try { globalShortcut.register(cfg.hotkey || 'Control+Space', () => wake('hotkey')); } catch (e) { log('hotkey failed: ' + e.message); }
 }
-function startWakeWord() { if (!cfg.wakeWord) { log('wake word is off in Settings'); return; } if (!wakeMuted) speech.startWake(c => wake('wake-word', c), cfg.wakeName || 'Jarvis'); }
+// Hearing his name (#8). With a Groq key (free), the overlay cuts what's said near the PC at each pause and each
+// bit is checked for his name with Whisper: accurate with an Indian accent, and "Hey Jarvis, open camera, let's
+// have a video call" is one request. Without a key, or when Groq keeps failing, Windows' offline listener takes over.
+const wakeBudget = wakeword.createBudget(), wakeFallback = wakeword.createFallback(), wakeArm = wakeword.createArm();
+const groqHearing = () => Boolean(cfg.groqApiKey) && !['openai', 'windows'].includes(cfg.transcription);
+function smartWakeOn() { return Boolean(cfg.wakeWord && !wakeMuted && cfg.smartWake !== false && groqHearing() && !wakeFallback.paused()); }
+function startWakeWord() {
+  speech.stopWake();
+  if (!cfg.wakeWord) log('wake word is off in Settings');
+  else if (wakeMuted) log('wake word muted');
+  else if (smartWakeOn()) log('wake word: accurate (Whisper checks speech for "' + (cfg.wakeName || 'Jarvis') + '")');
+  else speech.startWake(c => wake('wake-word', c), cfg.wakeName || 'Jarvis');
+  if (win) pushMode();
+}
+let wakeIdleTimer = null;
+async function onWakeClip(s) {
+  if (!smartWakeOn() || meeting || quiet() || learner.active()) return;
+  const armed = wakeArm.armed();
+  // He's already listening, thinking or talking: those clips belong to the conversation, not to his name.
+  if (!armed && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
+  if (!wakeBudget.take()) {
+    if (wakeBudget.usedToday() >= 1500 && wakeFallback.fail(Date.now(), true)) { log('wake word: daily Groq limit reached, using Windows for now'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
+    return;
+  }
+  let text = '';
+  try { text = String(await speech.transcribe(Buffer.from(s.bytes)) || '').trim(); wakeFallback.ok(); }
+  catch (e) {
+    log('wake check failed: ' + e.message);
+    if (wakeFallback.fail(Date.now(), /\b(401|403|429)\b|quota|limit|invalid/i.test(e.message))) { log('wake word: Groq is failing, Windows listens for the next 10 minutes'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
+    if (wakeArm.armed()) { wakeArm.disarm(); setState('idle'); }
+    return;
+  }
+  if (!text || isEcho(text, spokeLately.text)) return;   // nothing, or his own voice coming back
+  const ask = async request => {
+    const who = await whoClip(s.pcm);
+    if (!who.known) { log('wake: not an approved voice, ignored'); if (wakeArm.armed()) { wakeArm.disarm(); setState('idle'); } return; }
+    wakeArm.disarm(); clearTimeout(wakeIdleTimer);
+    lag.mark('stopped');
+    handle(request, { voice: true, speaker: who });
+  };
+  // The request after a plain "Hey Jarvis".
+  if (wakeArm.armed() && curState === 'listening' && !busy) { log('wake: request ' + JSON.stringify(text.slice(0, 160))); return ask(text); }
+  const called = wakeword.calledIn(text, cfg.wakeName);
+  if (!called || busy || curState !== 'idle') return;
+  log('wake: heard his name: ' + JSON.stringify(text.slice(0, 160)));
+  if (sleeping) { sleeping = false; send('wake-up'); log('woke via his name'); }
+  lag.start('wake');
+  if (called.request) return ask(text);
+  // Just his name: the next thing said is the request (the overlay is still recording, so no word is lost).
+  const who = await whoClip(s.pcm);
+  if (!who.known) { log('wake: not an approved voice, ignored'); return; }
+  speech.stopSpeaking(); setState('listening'); wakeArm.arm();
+  clearTimeout(wakeIdleTimer);
+  wakeIdleTimer = setTimeout(() => { if (curState === 'listening' && !busy && !voiceAsk) { wakeArm.disarm(); setState('idle'); log('wake: nothing said after his name'); } }, 10000);
+}
+// Whose voice a wake clip is (#5): only approved voices can call him.
+async function whoClip(pcm) {
+  if (!voiceprints.count() || cfg.voiceLock === false) return { known: true, open: true };
+  if (!pcm) return { known: true, unchecked: true };
+  try { return await voiceprints.identify(new Float32Array(pcm), cfg.voiceStrictness || 0.45); }
+  catch (e) { log('voiceprint failed: ' + e.message); return { known: true, unchecked: true }; }
+}
 
 let radarTimer = null;
 function restartRadar() {
@@ -759,7 +821,7 @@ ipcMain.on('audio-empty', (_e, info) => {
     : "I didn't hear anything. Press Ctrl+Space and start speaking when the ring turns red.";
   send('error', msg);
 });
-ipcMain.on('segment', (_e, s) => { if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
+ipcMain.on('segment', (_e, s) => { if (s && s.source === 'wake') { if (s.bytes) onWakeClip(s).catch(e => log('wake clip failed: ' + e.message)); return; } if (meeting && s && s.bytes) onSegment(s.source === 'call' ? 'call' : 'you', s.bytes, s.t || Date.now()); });
 ipcMain.on('meeting-stop', () => stopMeeting().then(say));
 ipcMain.on('meeting-toggle', () => { if (meeting) stopMeeting().then(say); else startMeeting('Meeting'); });
 ipcMain.on('open-settings', (_e, what) => {
@@ -810,7 +872,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -919,11 +981,11 @@ function setupAccountsIpc() {
       else next[k] = String(v ?? '').slice(0, 200);
     }
     const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel'].some(k => next[k] !== cfg[k]);
-    const wakeChanged = next.wakeWord !== cfg.wakeWord;
+    const wakeChanged = ['wakeWord', 'smartWake', 'wakeName', 'groqApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();
     if (brainChanged) { live.stop(); if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); }   // ready again before you speak
-    if (wakeChanged) { speech.stopWake(); startWakeWord(); }
+    if (wakeChanged) { wakeFallback.resume(); startWakeWord(); }
     if ('radar' in patch) restartRadar();
     if ('updateToken' in patch) setupUpdates();
     if (patch.hermes === false) hermes.stop();

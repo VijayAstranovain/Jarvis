@@ -222,6 +222,43 @@ test('#7 only the face and approvals on screen by default; "Show conversation" b
   assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /Show conversation/);
 });
 
+test('#8 hears his name in what Whisper wrote: any spelling or script, with or without a request', () => {
+  const { calledIn } = require('../src/wakeword');
+  assert.deepEqual(calledIn("Hey Jarvis, open camera, let's have a video call."), { request: "open camera, let's have a video call" });
+  assert.deepEqual(calledIn('Javis.'), { request: '' });
+  assert.deepEqual(calledIn('Hey Jarvis'), { request: '' });
+  assert.deepEqual(calledIn('Okay Jervis are you online?'), { request: 'are you online?' });
+  assert.deepEqual(calledIn('జార్విస్ యూట్యూబ్ ఓపెన్ చెయ్యి'), { request: 'యూట్యూబ్ ఓపెన్ చెయ్యి' });
+  assert.deepEqual(calledIn('जार्विस'), { request: '' });
+  assert.deepEqual(calledIn('What time is it, Jarvis?'), { request: 'What time is it' });
+  assert.equal(calledIn('Thank you.'), null);
+  assert.equal(calledIn('I was talking to Jarvinder about invoices'), null);
+  assert.equal(calledIn('yesterday I told my brother that Jarvis can open the camera for us'), null, 'talk about him is not a call');
+  // A custom name (Settings › General › His name); Jarvis still works too.
+  assert.deepEqual(calledIn('Hey Raghav, lights off', 'Raghav'), { request: 'lights off' });
+  assert.equal(calledIn('Raghavendra called', 'Raghav'), null);
+});
+test('#8 stays inside Groq\'s free limits, and Windows takes over when Groq keeps failing', () => {
+  const { createBudget, createFallback, createArm } = require('../src/wakeword');
+  const b = createBudget({ perMinute: 3, perDay: 5 }); const t0 = Date.parse('2026-12-10T10:00:00Z');
+  assert.deepEqual([b.take(t0), b.take(t0 + 1), b.take(t0 + 2), b.take(t0 + 3)], [true, true, true, false], 'per minute');
+  assert.equal(b.take(t0 + 61000), true); assert.equal(b.take(t0 + 62000), true); assert.equal(b.take(t0 + 125000), false, 'per day');
+  assert.equal(b.take(t0 + 86400000), true, 'a new day starts again');
+  const f = createFallback({ failures: 3, pauseMs: 1000 });
+  assert.equal(f.fail(t0), false); assert.equal(f.fail(t0), false); assert.equal(f.fail(t0), true); assert.equal(f.paused(t0 + 500), true); assert.equal(f.paused(t0 + 1500), false);
+  assert.equal(f.fail(t0, true), true, 'a refused key or used-up quota switches at once');
+  f.fail(t0 + 2000); f.ok(); f.fail(t0 + 2000); assert.equal(f.paused(t0 + 2000), false, 'a success resets the count');
+  const a = createArm(8000); a.arm(t0); assert.equal(a.armed(t0 + 7000), true); assert.equal(a.armed(t0 + 9000), false);
+});
+test('#8 the overlay records wake clips, main hears them, and Settings offers accurate detection', () => {
+  const r = fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8');
+  assert.match(r, /clipRecorder\(stream, 'wake'/); assert.match(r, /dblclick/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /source === 'wake'/); assert.match(m, /smartWake: smartWakeOn\(\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('smartWake'\)/);
+  assert.equal(require('../config.example.json').smartWake, true);
+});
+
 const asyncTests = [];
 const atest = (name, fn) => asyncTests.push([name, fn]);
 atest('"update yourself" is an action that never needs approval and reports back', async () => {

@@ -63,6 +63,8 @@
     else { togglePanel(); if (face3d) face3d.poke(); }
   });
   buddy.addEventListener('mouseenter', wakeUp);
+  // Double-click the face: he listens straight away (#8).
+  buddy.addEventListener('dblclick', () => { closePanel(); J.send('wake', 'orb'); });
 
   // ---------- click-through: only the face and cards catch the mouse ----------
   let over = false, mouse = { x: -1, y: -1, t: 0 };
@@ -240,7 +242,24 @@
       if (panel.hidden && !asks.size && !mode.meeting && state === 'idle') goSleep();
     }
   }, 2000);
-  J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); if (m.meeting) wakeUp(); showLabel(); });
+  J.on('mode', m => { mode = m; document.body.classList.toggle('quiet', m.quiet); if (m.meeting) wakeUp(); showLabel(); setSmartWake(Boolean(m.smartWake && !m.meeting && !m.quiet)); });
+  // "Hey Jarvis" (#8): with a Groq key, what's said near the PC is cut at each pause and Jarvis checks it for his name.
+  // Silence is never sent; nothing is kept.
+  let wakeRec = null, wakeWant = false, wakeMicKey = '';
+  async function setSmartWake(on) {
+    wakeWant = on;
+    const key = JSON.stringify(micWant());
+    if (on && wakeRec && key !== wakeMicKey) { wakeRec.stop(); wakeRec = null; }   // another microphone was picked
+    if (on && !wakeRec) {
+      try {
+        const { stream } = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+        if (!wakeWant || wakeRec) { stream.getTracks().forEach(t => t.stop()); return; }
+        wakeMicKey = key;
+        wakeRec = clipRecorder(stream, 'wake', { threshold: 0.012, minMs: 0, maxMs: 12000, minVoiced: 6, withPcm: true });
+        stream.getAudioTracks().forEach(t => t.onended = () => { if (wakeRec) { wakeRec.stop(); wakeRec = null; } setTimeout(() => setSmartWake(wakeWant), 1500); });
+      } catch (e) { J.send('notice', 'wake mic: ' + e.message); }
+    } else if (!on && wakeRec) { wakeRec.stop(); wakeRec = null; }
+  }
 
   // ---------- the face ----------
   // A dark glass head with two glowing eyes. They blink, glance around, follow your cursor,
@@ -408,7 +427,7 @@
     } catch (e) { micProblem(e); }
   }
   startMic();
-  J.on('config', () => { if (micKey !== null && JSON.stringify(micWant()) !== micKey) startMic(); });
+  J.on('config', () => { if (micKey !== null && JSON.stringify(micWant()) !== micKey) { startMic(); if (wakeWant) setSmartWake(true); } });
   if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => { if (!micNow) startMic(); });
 
   // ---------- recording one command (used when a Whisper key is set) ----------
@@ -522,7 +541,7 @@
 
   // ---------- meeting mode: record "You" (mic) and "Call" (speakers) in short clips ----------
   // Each clip is cut at a pause in speech, so sentences aren't split, and silent clips are never sent.
-  function clipRecorder(stream, source, { threshold, minMs = 8000, maxMs = 25000 }) {
+  function clipRecorder(stream, source, { threshold, minMs = 8000, maxMs = 25000, minVoiced = 8, withPcm = false }) {
     const ac = new AudioContext();
     const an = ac.createAnalyser(); an.fftSize = 1024;
     ac.createMediaStreamSource(stream).connect(an);
@@ -538,7 +557,10 @@
     async function finish() {
       const mine = chunks, speech = voiced, t = Date.now() - (performance.now() - started);
       if (!stopped) begin();
-      if (speech >= 8 && mine.length) J.send('segment', { source, t, bytes: new Uint8Array(await new Blob(mine, { type: 'audio/webm' }).arrayBuffer()) });
+      if (speech < minVoiced || !mine.length) return;
+      const blob = new Blob(mine, { type: 'audio/webm' });
+      const pcm = withPcm ? await pcm16k(blob) : null;   // whose voice it is (#5)
+      J.send('segment', { source, t, bytes: new Uint8Array(await blob.arrayBuffer()), ...(pcm ? { pcm } : {}) });
     }
     const timer = setInterval(() => {
       if (!rec || rec.state !== 'recording') return;
@@ -548,7 +570,9 @@
       if (Math.sqrt(sum / buf.length) > threshold) { voiced++; quietSince = now; }
       const age = now - started, pause = now - quietSince;
       const flushing = flushAt && now >= flushAt;
-      if (age > maxMs || (age > minMs && pause > 700) || (flushing && pause > 900 && age > 1500) || (flushing && now - flushAt > 12000)) {
+      // A clip that hasn't heard any speech yet just keeps waiting (and is restarted now and then, never sent).
+      if (age > maxMs && !voiced) { rec.onstop = null; rec.stop(); begin(); return; }
+      if (age > maxMs || (age > minMs && pause > 700 && voiced > 0) || (flushing && pause > 900 && age > 1500) || (flushing && now - flushAt > 12000)) {
         if (flushing) flushAt = 0;
         rec.stop();
       }

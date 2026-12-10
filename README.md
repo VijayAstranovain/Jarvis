@@ -37,10 +37,12 @@ Everything happens on this PC. Video is never sent anywhere or saved. A **green 
 
 | How | What happens |
 | --- | --- |
-| Say **"Jarvis"** (or "Hey Jarvis") | Offline wake word, built into Windows |
+| Say **"Hey Jarvis"** (or just "Jarvis") | With a free Groq key, his name is heard in any accent, and **"Hey Jarvis, open camera, let's have a video call"** works in one go. Without a key, Windows' offline listener hears the name and he then listens for your request |
 | **Clap twice** | Double clap within about half a second |
 | **Ctrl + Space** | Works from any app |
-| Click the face › Talk | Or Type, if you'd rather not speak |
+| **Double-click the face** | He listens straight away. A single click opens the panel (Talk, Type, …) |
+
+**How "Hey Jarvis" works with a Groq key** (Settings › General › *Accurate name detection*, on by default): short bits of speech near the PC are sent to Groq's Whisper to check for his name. Silence is never sent and nothing is kept. Say just "Hey Jarvis" and pause, and the next thing you say is the request, from its first word. Only approved voices (Settings › Who can talk) can call him. It stays inside Groq's free limits (about 12 checks a minute, 1,500 a day); if Groq stops answering or the day's limit is reached, Windows' offline listener takes over for ten minutes and then the accurate one is tried again. If you also gave him another name (Settings › General › His name), that name works the same way.
 
 **Interrupt him by talking.** While Jarvis speaks, just start talking: he stops at once and listens, and your first words are kept. His own voice is filtered out (echo cancelling), and a clip that is only his own words is ignored. Coughs and claps don't count. It works best with a natural voice or headphones; with the Windows voice you need to speak a little louder than him. Turn it off in Settings › Voice › *Interrupt him by talking*. Saying **"stop"** still just stops him.
 
