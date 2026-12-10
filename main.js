@@ -212,18 +212,29 @@ const execute = actions.createExecutor({
   meeting: { start: title => startMeeting(title || 'Meeting'), stop: () => stopMeeting(), mark: text => { if (meeting) meeting.mark(text); } },
   home: { ready: () => homeSvc.ready(cfg), control: a => homeSvc.control(cfg, a) },
   // "Learn how to …": a card on GitHub; the next daily build makes it, tests it on Windows, and it arrives by self-update.
-  learnSkill: async (skill, source) => {
+  learnSkill: async (skill, source, auto) => {
     if (!skill.trim()) throw new Error('What should I learn?');
+    const skills = require('./src/skills');
+    if (auto && !skills.allowAuto(autoLearned)) { log('learn: daily limit for self-added skills reached: ' + skill); return "I can't do that yet, sir."; }
     const token = await resolveUpdateToken().catch(() => '');
     if (!token) throw new Error('I need your GitHub account for that. Add it in Accounts.');
     const pub = (require('./package.json').build.publish || [])[0] || {};
-    const res = await fetch(`https://api.github.com/repos/${pub.owner}/${pub.repo}/issues`, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'User-Agent': 'Jarvis' },
-      body: JSON.stringify({ title: 'Skill: ' + skill.slice(0, 120), labels: ['skill-request', 'P1'], body: `${cfg.name} asked by voice on ${new Date().toLocaleString('en-IN')}:\n\n> ${skill}${source ? '\n\nWhere to look: ' + source : ''}\n\nBuild it, test it on Windows, release it; it reaches the PC by self-update.` })
+    const api = `https://api.github.com/repos/${pub.owner}/${pub.repo}/issues`;
+    const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'User-Agent': 'Jarvis' };
+    // Already on the list? Say so instead of adding it twice.
+    try {
+      const open = await (await fetch(api + '?labels=skill-request&state=open&per_page=100', { headers })).json();
+      const same = Array.isArray(open) && open.find(i => skills.similar(i.title, skill));
+      if (same) { log(`learn: already card #${same.number}`); return `That's already on my learning list, card ${same.number}.`; }
+    } catch (e) { log('learn: could not check the list: ' + e.message); }
+    const res = await fetch(api, {
+      method: 'POST', headers,
+      body: JSON.stringify({ title: 'Skill: ' + skill.slice(0, 120), labels: ['skill-request', 'P1'], body: `${auto ? `Jarvis could not do this when ${cfg.name} asked` : `${cfg.name} asked by voice`} on ${new Date().toLocaleString('en-IN')}:\n\n> ${skill}${source ? '\n\nWhere to look: ' + source : ''}\n\nFind an open-source way first (GitHub), else write it. Build it, test it on Windows, release it; it reaches the PC by self-update.` })
     });
     if (!res.ok) throw new Error(`GitHub said ${res.status}.`);
     const card = await res.json();
-    log(`learn: card #${card.number} ${skill}`);
+    if (auto) autoLearned.push(Date.now());
+    log(`learn: card #${card.number} ${skill}${auto ? ' (self-added)' : ''}`);
     return `Added to my build list as card ${card.number}. The next daily build makes it, and it reaches me by update.`;
   },
   watchVideo: async (url, question) => {
@@ -283,7 +294,8 @@ async function introduce(p, text) {
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
 let gen = 0, phase = 'idle', queued = null;
-let lastVideo = '';   // the last YouTube link he gave or Jarvis opened, for "watch that video"
+let lastVideo = '';
+const autoLearned = [];   // when Jarvis added skills to his list by himself (a few a day at most)   // the last YouTube link he gave or Jarvis opened, for "watch that video"
 async function handle(text, { force = false, image = null, voice = false, speaker = null } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
@@ -750,7 +762,8 @@ ipcMain.on('text', (_e, m) => typeof m === 'string' ? handle(m) : m && handle(St
 ipcMain.on('decision', (_e, { id, ok }) => { const r = pending.get(id); if (r) { pending.delete(id); r(Boolean(ok)); } });
 setupAccountsIpc();
 ipcMain.on('frame', (_e, frame) => { const r = pending.get(frame?.id); if (r) { pending.delete(frame.id); r(frame); } });
-ipcMain.on('audio-meta', (_e, m) => log('heard audio: ' + JSON.stringify(m || {})));
+let lastMeta = null;
+ipcMain.on('audio-meta', (_e, m) => { lastMeta = m || null; log('heard audio: ' + JSON.stringify(m || {})); });
 // Who is speaking (#5): with voices added in Settings › Voices, only those voices can command Jarvis.
 let lastPcm = null;
 ipcMain.on('audio-pcm', (_e, p) => { lastPcm = { p, t: Date.now() }; });
@@ -768,6 +781,9 @@ ipcMain.on('audio', async (_e, bytes) => {
   try {
     lag.mark('stopped'); setState('thinking');
     const clip = lastPcm && Date.now() - lastPcm.t < 8000 ? Float32Array.from(lastPcm.p) : null;
+    // Too faint to be him talking to Jarvis (a video in another room, people far away): Whisper only invents words from that.
+    const meta = lastMeta; lastMeta = null;
+    if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.035)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
     const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
     log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.

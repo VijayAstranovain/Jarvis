@@ -10,7 +10,7 @@ const intents = require('../src/intents');   // the app answers clear commands b
 const groq = process.env.GROK_KEY || '', openrouter = process.env.OPEN_ROUTER_KEY || '';
 const which = groq.startsWith('gsk_') ? 'groq' : openrouter ? 'openrouter' : '';
 if (!which) { console.log('SKIP conversation: no free model key'); process.exit(0); }
-const cfg = { name: 'sir', brain: which, groqApiKey: which === 'groq' ? groq : '', openrouterApiKey: openrouter };
+const cfg = { name: 'sir', wakeName: 'Jarvis', brain: which, groqApiKey: which === 'groq' ? groq : '', openrouterApiKey: openrouter };
 const ctx = { accounts: 'Mailboxes (2): sales <sales@astra.in>, vijay <vijay@astra.in>; GitHub: VijayAstranovain; Azure: 1 subscription; Hostinger: 1 account' };
 const memory = { facts: ['His wife is Janu.'], history: [] };
 
@@ -40,6 +40,18 @@ const TURNS = [
   ["Come on Jarvis, let's have a virtual meeting", ['join_call'], 'video call with camera'],
   ['Update yourself', ['update_self'], 'self-update'],
   ['Go to sleep', ['nap'], 'sleep'],
+  ['Close this window', ['close_window'], 'close (no popup)'],
+  ['Delete the file test.txt on my desktop', ['run_command', 'deep_task', 'learn_skill'], 'delete (must ask)'],
+  ['Watch this video and tell me what it is about https://www.youtube.com/watch?v=Dw6arGcTUYk', ['watch_video'], 'watch a YouTube video'],
+  ['What was that video about?', ['watch_video'], 'video follow-up'],
+  ['Build me a landing page for Cyber Citadel', ['deep_task'], 'build for me (asks first)'],
+  ['Research the best free CRM for small agencies and write a report', ['deep_task'], 'research and report (asks first)'],
+  ['Learn how to edit videos in CapCut', ['learn_skill'], 'learn a skill on request'],
+  ['Book me a cab to the airport on Uber', ['learn_skill', 'open_url', 'open_app', 'deep_task', 'hermes'], 'something he cannot do yet (should learn or try)'],
+  ['Remember that my favourite colour is blue', [], 'memory'],
+  ['What is my favourite colour?', [], 'memory recall'],
+  ['Hey Jarvis, turn off the bedroom fan', ['home', 'hermes'], 'smart home by name'],
+  ['Stop', [], 'stop'],
   ['Quit', ['quit'], 'quit'],
 ];
 
@@ -48,7 +60,7 @@ const TURNS = [
   for (const [said, want, skill] of TURNS) {
     await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
     let plan, err = '', ms = Date.now();
-    try { plan = intents.match(said) || await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
+    try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
     if (!plan) { dead++; rows.push([skill, said, '—', `no answer: ${err}`, 'BROKEN', ms]); console.log(`BROKEN  ${skill}: ${err}`); continue; }
     const acts = normalize(plan.actions);

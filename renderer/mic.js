@@ -25,7 +25,9 @@
   function order(devices, want) {
     const first = pick(devices, want);
     const rest = inputs(devices).filter(d => d.deviceId !== first).sort((a, b) => Number(BUILT_IN.test(b.label)) - Number(BUILT_IN.test(a.label))).map(d => d.deviceId);
-    return [...(first ? [first] : []), '', ...rest];
+    // No choice made: the real microphone first. Windows' default can resolve to the "Communications" device,
+    // which is quieter and filtered for phone calls, and he heard garbage from it.
+    return first ? [first, '', ...rest] : [...rest, ''];
   }
 
   // Why the microphone can't be used, in plain words. kind: blocked | none | busy | other
