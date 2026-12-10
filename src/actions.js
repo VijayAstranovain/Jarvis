@@ -19,7 +19,7 @@ const CATALOG = {
   open_app:    { risky: false, fields: '{"name": "chrome | vs code | whatsapp | spotify | settings | any installed app"}' },
   open_url:    { risky: false, fields: '{"url": "https://..."}' },
   web_search:  { risky: false, fields: '{"query": "..."}' },
-  learn_skill: { risky: true,  fields: '{"skill": "what he should learn, in his words", "source": "a link or where to look, if given"} adds it to his build list on GitHub; the next daily build makes and tests it and it arrives by self-update' },
+  learn_skill: { risky: false, fields: '{"skill": "what to learn, in plain words", "source": "a link or where to look, if given", "auto": true when you add it because you could not do what he asked} adds it to the build list on GitHub (never twice); the next daily build finds an open-source way or writes it, tests it on Windows, and it arrives by self-update' },
   watch_video: { risky: false, fields: '{"url": "a YouTube link, or last for the video he just shared or opened", "question": "what he wants to know, if anything"} watches (reads) a YouTube video and tells him what it is about' },
   youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
   email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
@@ -245,7 +245,7 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
         if (hermes || home) throw new Error('Lights need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
         throw new Error('Smart home is not connected. Add Home Assistant in Settings › Hermes.');
       }
-      case 'learn_skill': if (!learnSkill) throw new Error('Learning new skills is not available here.'); return learnSkill(String(a.skill || ''), String(a.source || ''));
+      case 'learn_skill': if (!learnSkill) throw new Error('Learning new skills is not available here.'); return learnSkill(String(a.skill || ''), String(a.source || ''), a.auto === true);
       case 'watch_video': if (!watchVideo) throw new Error('Watching videos is not available here.'); return watchVideo(a.url || 'last', a.question || '');
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;

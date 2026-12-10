@@ -386,7 +386,7 @@ test('"learn how to …" becomes a skill card for the next build (and asks first
   assert.equal(match('Learn how to edit videos in CapCut').actions[0].skill, 'edit videos in CapCut');
   assert.equal(match('Go to GitHub and find a skill for reading PDFs').actions[0].type, 'learn_skill');
   assert.equal(match('Nandu, update yourself with a Telegram skill', 'Nandu').actions[0].skill, 'a Telegram skill');
-  assert.equal(normalize([{ type: 'learn_skill', skill: 'x' }])[0].risky, true);
+  assert.equal(normalize([{ type: 'learn_skill', skill: 'x' }])[0].risky, false, 'adding to his own list is just done');
   assert.equal(match('update yourself').actions[0].type, 'update_self');
 });
 test('a language he does not speak with nothing in English behind it is dropped as noise', () => {
@@ -399,6 +399,16 @@ test('with no microphone chosen, the real built-in one comes before Windows defa
   const devs = [{ kind: 'audioinput', deviceId: 'default', label: 'Default - Mic' }, { kind: 'audioinput', deviceId: 'communications', label: 'Communications - Mic' }, { kind: 'audioinput', deviceId: 'abc', label: 'Microphone Array (Intel Smart Sound)' }];
   assert.deepEqual(mic.order(devs, {}), ['abc', '']);
   assert.deepEqual(mic.order(devs, { id: 'abc' }), ['abc', '']);
+});
+test('the learning list never gets the same skill twice, and self-added ones are capped per day', () => {
+  const { similar, allowAuto } = require('../src/skills');
+  assert.equal(similar('Skill: edit videos in CapCut', 'video editing with capcut'), true);
+  assert.equal(similar('Skill: book train tickets on IRCTC', 'book IRCTC train tickets'), true);
+  assert.equal(similar('Skill: edit videos in CapCut', 'book train tickets'), false);
+  const now = Date.now();
+  assert.equal(allowAuto([now - 1000, now - 2000], now), true);
+  assert.equal(allowAuto([1, 2, 3, 4, 5].map(i => now - i * 1000), now), false);
+  assert.equal(allowAuto([1, 2, 3, 4, 5].map(i => now - 2 * 864e5), now), true);
 });
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
