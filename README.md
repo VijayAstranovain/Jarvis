@@ -17,7 +17,8 @@ Quit or restart it from the tray icon (bottom right, near the clock).
 ## The face
 
 - **Drag it anywhere.** It stays where you leave it, even after a restart. Cards and the panel open beside it.
-- **Click it** to open or close the panel: Talk, Type, Notes, Look, Sleep, plus your recent conversation.
+- **Click it** to open or close the panel: Talk, Type, Notes, Look, Sleep.
+- **Nothing else on screen.** By default you see only the face. No transcript, no chat history, no step lists: he just does it and tells you what was done. A card appears only when he needs your OK, for reminders and messages, and when the microphone has a problem. To see the conversation, turn on Settings › Voice › *Show conversation* (what you said, his replies and his steps then appear beside the face and in the panel). On a call, where he can't speak, his replies show as cards anyway.
 - **It falls asleep** after 45 seconds of nothing: eyes closed, dimmed, smaller, out of your way. Say "Jarvis", clap, press Ctrl+Space or hover it to wake it. You can also say *"Jarvis, go to sleep"*.
 - Its moods, shown by the face and the ring colour: **blue** ready, **red-orange** listening (eyes open, brows up), **purple** thinking (looks up and away), **amber** working, talking mouth when speaking, a smile when a job is done, a worried look when it needs your OK, a **green ring** when looking through the camera, and a **red ring** while taking meeting notes.
 - The face is a real-time 3D head (the "Face Cap" model by Bannaflak, from the three.js examples) in a clay finish, drawn by your graphics card. If a PC can't do 3D, Jarvis falls back to a simple drawn face.

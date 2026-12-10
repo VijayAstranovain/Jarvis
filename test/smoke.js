@@ -64,6 +64,16 @@ app.whenReady().then(async () => {
     const inside = await ojs(`[...document.querySelectorAll('#feed > *')].every(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; })`);
     ok(inside, 'cards stay inside the screen');
     ok(await ojs(`!document.querySelector('#feed .heard') && !!document.querySelector('#feed .ask, #feed [class*="ask"]')`), 'only the approval pops up; what he heard and said stays off screen');
+    // #7: no transcript and no steps on screen by default; the panel shows no conversation.
+    overlay.webContents.send('step', { label: 'Open Chrome', status: 'running' });
+    overlay.webContents.send('working', 'Working on it'); await wait(400);
+    ok(await ojs(`!document.querySelector('#feed .steps') && !document.querySelector('#feed .reply')`), 'his steps and replies stay off screen');
+    await ojs(`document.getElementById('panel').hidden = false`); await wait(200);
+    ok(await ojs(`!document.querySelector('#hist .h') && /Say/.test(document.getElementById('hist').textContent)`), 'the panel shows no conversation by default');
+    await ojs(`document.getElementById('panel').hidden = true`);
+    overlay.webContents.send('config', { showCards: true }); overlay.webContents.send('reply', 'Chrome is open.'); await wait(400);
+    ok(await ojs(`/Chrome is open/.test(document.getElementById('feed').textContent)`), '"Show conversation" on shows his reply');
+    overlay.webContents.send('config', { showCards: false }); await wait(200);
     // #10: the interrupt listener is loaded and arms and disarms while he talks, without errors.
     ok(await ojs(`typeof (window.JarvisBargeIn || {}).createBargeDetector === 'function'`), 'the listener for talking over him is loaded');
     overlay.webContents.send('talking', { kind: 'natural' }); await wait(1500);
