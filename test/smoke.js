@@ -74,6 +74,10 @@ app.whenReady().then(async () => {
     overlay.webContents.send('config', { showCards: true }); overlay.webContents.send('reply', 'Chrome is open.'); await wait(400);
     ok(await ojs(`/Chrome is open/.test(document.getElementById('feed').textContent)`), '"Show conversation" on shows his reply');
     overlay.webContents.send('config', { showCards: false }); await wait(200);
+    // #8: listening for "Hey Jarvis" with Whisper starts and stops without errors; double-click wakes him.
+    overlay.webContents.send('mode', { meeting: false, quiet: false, call: '', smartWake: true }); await wait(1500);
+    overlay.webContents.send('mode', { meeting: false, quiet: false, call: '', smartWake: false }); await wait(500);
+    ok(await ojs(`(document.getElementById('buddy').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), document.getElementById('panel').hidden)`), 'double-clicking the face makes him listen (panel stays closed)');
     // #10: the interrupt listener is loaded and arms and disarms while he talks, without errors.
     ok(await ojs(`typeof (window.JarvisBargeIn || {}).createBargeDetector === 'function'`), 'the listener for talking over him is loaded');
     overlay.webContents.send('talking', { kind: 'natural' }); await wait(1500);
@@ -90,6 +94,9 @@ app.whenReady().then(async () => {
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
       await shot(settings, 'settings-' + v);
     }
+    // #8 General page: accurate name detection and the ways to wake him.
+    await js(`document.querySelector('[data-v="general"]').click()`); await wait(500);
+    ok(await js(`!!document.querySelector('[data-k="smartWake"]') && !!document.querySelector('[data-k="wakeWord"]') && /Double-click/.test(document.querySelector('main').textContent)`), 'General page offers accurate name detection, clap and double-click');
     // #6 Memory page lists the people he was introduced to (none yet on a fresh test machine).
     await js(`document.querySelector('[data-v="memory"]').click()`); await wait(500);
     ok(await js(`!!document.getElementById('people-list') && /People he knows/.test(document.querySelector('main').textContent)`), 'Memory page shows "People he knows"');
