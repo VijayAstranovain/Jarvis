@@ -989,6 +989,70 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /People he knows/);
 });
 
+// ---- #12 Browser operator
+{
+  const B = require('../src/browser');
+  test('browser: send, pay, post, delete and plain submit buttons need his OK; search and next do not', () => {
+    const click = item => B.riskOf({ do: 'click', ref: 1 }, { ref: 1, ...item });
+    assert.ok(click({ kind: 'button', type: 'button', label: 'Place order' }));
+    assert.ok(click({ kind: 'button', type: 'button', label: 'Pay ₹499' }));
+    assert.ok(click({ kind: 'button', type: 'button', label: 'Post' }));
+    assert.ok(click({ kind: 'link', label: 'Delete account' }));
+    assert.ok(click({ kind: 'button', type: 'submit', label: 'Continue', inForm: true }));
+    assert.equal(click({ kind: 'button', type: 'submit', label: 'Google Search', inForm: true }), '');
+    assert.equal(click({ kind: 'button', type: 'button', label: 'Next' }), '');
+    assert.equal(click({ kind: 'link', label: 'Orders' }), '');
+    assert.ok(B.riskOf({ do: 'press', key: 'Enter', ref: 2 }, { ref: 2, kind: 'field', type: 'text', label: 'Message', inForm: true }));
+    assert.equal(B.riskOf({ do: 'press', key: 'Enter', ref: 2 }, { ref: 2, kind: 'field', type: 'search', label: 'Search Amazon', inForm: true }), '');
+  });
+  test('browser: reads the step out of chatter, and starts from a site name or a search', () => {
+    assert.deepEqual(B.parseStep('Next: {"do":"Click","ref":"4","say":"Opening orders"} ok'), { do: 'click', ref: 4, say: 'Opening orders' });
+    assert.equal(B.parseStep('no json'), null);
+    assert.equal(B.startUrl('irctc.co.in', ''), 'https://irctc.co.in');
+    assert.equal(B.startUrl('', 'track my Amazon order'), 'https://www.google.com/search?q=track%20my%20Amazon%20order');
+    const p = B.stepPrompt('find the price', { title: 'Shop', url: 'https://x.in', text: 'Hello', items: [{ ref: 1, kind: 'field', type: 'search', label: 'Search', value: 'tea' }] }, ['Clicked “Shop”'], 'sir');
+    assert.match(p, /\[1\] field \(search\): Search = “tea”/); assert.match(p, /1\. Clicked “Shop”/);
+  });
+  const fakePage = (pages) => {
+    let i = 0; const did = [];
+    return { did, open: async u => did.push('open ' + u), settle: async () => {}, snapshot: async () => pages[Math.min(i++, pages.length - 1)],
+      click: async r => did.push('click ' + r), type: async (r, t) => did.push(`type ${r} ${t}`), select: async (r, v) => did.push(`select ${r} ${v}`),
+      press: async (r, k) => did.push(`press ${r} ${k}`), scroll: async d => did.push('scroll ' + d), banner: async t => did.push('banner ' + t) };
+  };
+  const form = { title: 'Contact', url: 'https://shop.example/contact', text: '', items: [{ ref: 1, kind: 'field', type: 'text', label: 'Name' }, { ref: 2, kind: 'field', type: 'password', label: 'Password' }, { ref: 3, kind: 'button', type: 'submit', label: 'Send message', inForm: true }] };
+  atest('browser: fills a form, shows each step, and stops before sending when he says no', async () => {
+    const steps = ['{"do":"type","ref":1,"text":"Vijay","say":"Typing your name"}', '{"do":"click","ref":3}'];
+    const page = fakePage([form]); const asked = [];
+    const out = await B.operate({ goal: 'send the contact form', url: 'shop.example/contact' }, { page, think: async () => steps.shift(), approve: async (t, short) => { asked.push(short); return false; }, signIn: async () => true });
+    assert.deepEqual(page.did.filter(d => !d.startsWith('banner')), ['open https://shop.example/contact', 'type 1 Vijay']);
+    assert.ok(page.did.includes('banner Typing your name'));
+    assert.match(asked[0], /press “Send message” on shop\.example/);
+    assert.match(out, /stopped before/);
+  });
+  atest('browser: never types a password, and clicks send only after his OK', async () => {
+    const steps = ['{"do":"type","ref":2,"text":"secret"}', '{"do":"click","ref":3}', '{"do":"done","answer":"Your message is sent."}'];
+    const page = fakePage([form]); let signIns = 0;
+    const out = await B.operate({ goal: 'x' }, { page, think: async () => steps.shift(), approve: async () => true, signIn: async () => { signIns++; return true; } });
+    assert.ok(!page.did.some(d => d.includes('secret')));
+    assert.equal(signIns, 1); assert.ok(page.did.includes('click 3')); assert.equal(out, 'Your message is sent.');
+  });
+  atest('browser: asks him to sign in himself, gives up after too many steps, and rejects a made-up button', async () => {
+    let page = fakePage([form]);
+    const out = await B.operate({ goal: 'x' }, { page, think: async () => '{"do":"login"}', approve: async () => true, signIn: async () => false });
+    assert.match(out, /sign in to shop\.example/);
+    page = fakePage([form]);
+    assert.match(await B.operate({ goal: 'x' }, { page, maxSteps: 3, think: async () => '{"do":"scroll","dir":"down"}', approve: async () => true, signIn: async () => true }), /took 3 steps/);
+    page = fakePage([form]);
+    await assert.rejects(B.operate({ goal: 'x' }, { page, think: async () => '{"do":"click","ref":99}', approve: async () => true, signIn: async () => true }), /kept changing/);
+  });
+  test('browser: the brain knows the browse action, and it is wired into the app', () => {
+    assert.ok(require('../src/actions').CATALOG.browse);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }), /use "browse" with the goal/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /persist:jarvis-browser/); assert.match(main, /browse: \(goal, url\) => browseFor/);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

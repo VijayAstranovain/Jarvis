@@ -17,7 +17,8 @@ const APPS = {
 // type -> { risky: always ask?, fields: description for the brain }
 const CATALOG = {
   open_app:    { risky: false, fields: '{"name": "chrome | vs code | whatsapp | spotify | settings | any installed app"}' },
-  open_url:    { risky: false, fields: '{"url": "https://..."}' },
+  open_url:    { risky: false, fields: '{"url": "https://..."} only shows a page' },
+  browse:      { risky: false, fields: '{"goal": "what to get done on the website, in plain words", "url": "where to start (a link or site like irctc.co.in), if known"} works inside websites in his browser window: searches a site, fills forms, clicks through, checks an order, showing each step. He signs in himself once; anything that submits, pays, posts, sends or deletes asks him first by itself' },
   web_search:  { risky: false, fields: '{"query": "..."}' },
   learn_skill: { risky: false, fields: '{"skill": "what to learn, in plain words", "source": "a link or where to look, if given", "auto": true when you add it because you could not do what he asked} adds it to the build list on GitHub (never twice); the next daily build finds an open-source way or writes it, tests it on Windows, and it arrives by self-update' },
   watch_video: { risky: false, fields: '{"url": "a YouTube link, or last for the video he just shared or opened", "question": "what he wants to know, if anything"} watches (reads) a YouTube video and tells him what it is about' },
@@ -79,6 +80,7 @@ function describe(a) {
   switch (a.type) {
     case 'open_app': return `Open ${a.name}`;
     case 'open_url': return `Open ${a.url}`;
+    case 'browse': return `Work on the website: ${String(a.goal || '').slice(0, 160)}`;
     case 'web_search': return `Search the web for “${a.query}”`;
     case 'watch_video': return 'Watch the video';
     case 'learn_skill': return `Learn a new skill: ${String(a.skill || '').slice(0, 200)}`;
@@ -157,7 +159,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -190,6 +192,7 @@ function createExecutor({ openExternal, schedule, deepTask, look, meeting, nap, 
         if (!/^https?:\/\//i.test(url)) throw new Error('Only web links can be opened');
         await openExternal(url); return null;
       }
+      case 'browse': if (!browse) throw new Error('The browser operator is not available here.'); return browse(String(a.goal || ''), String(a.url || ''));
       case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;
       case 'youtube': await openExternal('https://www.youtube.com/results?search_query=' + encodeURIComponent(a.query || '')); return null;
       case 'email_draft': {

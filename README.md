@@ -64,6 +64,14 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Learning a voice needs your own voice added first (Settings › Who can talk) and a Groq or OpenAI key for hearing. Without them he still remembers the person.
 - **Forget** someone in Settings › Memory: the person, the line about them and their voice are removed. Voices stay on this PC, encrypted.
 
+## Work inside websites: "Jarvis, on irctc.co.in check my booking"
+
+- Ask for something that happens **inside** a website: *"go to amazon.in and find the cheapest 1 kg Tata tea"*, *"fill the contact form on astranova.in with my details"*, *"check my order status on Flipkart"*.
+- Jarvis opens his own **Jarvis browser** window and works in it step by step: reads the page, types, picks options, clicks through. A strip at the bottom of the page shows what he's doing right now.
+- **He never types passwords or codes.** When a site needs you to sign in he asks you to do it yourself and tap Done. The window remembers your sign-ins (kept on this PC only), so it's once per site.
+- **Anything that sends, pays, posts, books or deletes waits for your OK**: a card with what he's about to press and what he has done so far. Say yes or tap Allow; say no and he stops with the page left open for you.
+- At most 15 steps per request; then he stops and leaves the page open. Websites get no camera, microphone, location or notifications from this window.
+
 ## Short answers, and he always tells you what happened
 
 - **Answers come first, in plain words**: the fact, the number, the name. One or two sentences. No "Certainly, sir!", no "Let me know if you need anything else", no lists or symbols read out.

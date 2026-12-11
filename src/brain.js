@@ -48,6 +48,7 @@ Rules:
 - Never send, post, pay, buy, delete, or shut down by yourself. Draft it and let the user press send, or mark the action "risky": true so the user is asked first.
 - Use "look" only when the user asks you to look, see, read or check something with the camera or on the screen.
 - Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
+- To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
 - For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). To send or reply, write the complete message in "body"; the user approves it first.
 - Use "hermes" (your back office) only when the user asks you for something from earlier days, a routine or recurring reminder like a morning briefing, a phone message on WhatsApp or Telegram, or the smart home. Never for words said to someone else.
@@ -390,4 +391,4 @@ async function deepTask(task, cfg, workDir) {
   return String(raw).trim().slice(0, 600);
 }
 
-module.exports = { askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

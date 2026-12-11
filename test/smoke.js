@@ -158,6 +158,31 @@ app.whenReady().then(async () => {
     ok(!JSON.stringify(st.data).includes('abcdefghijkl'), 'passwords are never sent to the window');
     ok(st.data.encrypted || process.platform !== 'win32', 'passwords are encrypted with Windows (DPAPI)');
     await js(`window.acc.call('remove', { id: '${st.data.accounts[0] && st.data.accounts[0].id}' })`);
+    // #12 Browser operator: a real page in his Jarvis browser window. Fills a field, never types the password,
+    // shows its step on the page, and doesn't press "Place order" until he says yes.
+    {
+      const http = require('http');
+      const html = `<!doctype html><title>Shop</title><form onsubmit="event.preventDefault()"><label>Name <input id="n"></label><label>Password <input id="p" type="password"></label>
+        <button type="button" id="o" onclick="document.title='ORDERED'">Place order</button></form><p>Tea, 250 g</p>`;
+      const srv = http.createServer((_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(html); });
+      await new Promise(r => srv.listen(0, '127.0.0.1', r));
+      const site = `http://127.0.0.1:${srv.address().port}/`;
+      const J = global.jarvisSmoke;
+      let seen = '';
+      const script = () => { const s = ['{"do":"type","ref":1,"text":"Vijay","say":"Typing your name"}', '{"do":"type","ref":2,"text":"hunter2"}', '{"do":"click","ref":3}', '{"do":"done","answer":"Ordered."}']; return async p => { seen = seen || p; return s.shift() || '{"do":"done","answer":"x"}'; }; };
+      let asked = '';
+      const out1 = await Promise.race([J.browseFor('order tea', site, { think: script(), approve: async (_t, short) => { asked = short; return false; }, signIn: async () => true }), wait(60000).then(() => 'timed out')]);
+      const bw = J.browserWindow();
+      const bjs = s => bw.webContents.executeJavaScript(s);
+      ok(/\[1\] field \(text\): Name/.test(seen) && /\[3\] button: Place order/.test(seen), 'browser operator reads the page (' + (seen.match(/\[\d\][^\n]*/g) || []).slice(0, 3).join(' · ') + ')');
+      ok(await bjs(`document.getElementById('n').value === 'Vijay' && document.getElementById('p').value === ''`), 'browser operator fills a field and never types a password');
+      ok(/Place order/.test(asked) && /stopped before/.test(out1) && await bjs(`document.title !== 'ORDERED'`), 'browser operator asks before "Place order" and stops on no');
+      ok(/Jarvis ·/.test(await bjs(`(document.getElementById('jarvis-strip') || {}).textContent || ''`)), 'each step shows on a strip at the bottom of the page');
+      await shot(bw, 'browser-operator');
+      const out2 = await Promise.race([J.browseFor('order tea', site, { think: script(), approve: async () => true, signIn: async () => true }), wait(60000).then(() => 'timed out')]);
+      ok(out2 === 'Ordered.' && await bjs(`document.title === 'ORDERED'`), 'browser operator presses it after his OK (' + out2 + ')');
+      bw.close(); srv.close();
+    }
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   } catch (e) { problems.push(e.message); say('FAIL ' + e.stack); }
   if (problems.length) { try { say('--- jarvis.log ---\n' + fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8').split('\n').slice(-40).join('\n')); } catch {} }

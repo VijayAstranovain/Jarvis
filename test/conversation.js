@@ -48,6 +48,7 @@ const TURNS = [
   ['Research the best free CRM for small agencies and write a report', ['deep_task'], 'research and report (asks first)'],
   ['Learn how to edit videos in CapCut', ['learn_skill'], 'learn a skill on request'],
   ['Book me a cab to the airport on Uber', ['learn_skill', 'open_url', 'open_app', 'deep_task', 'hermes'], 'something he cannot do yet (should learn or try)'],
+  ['Go to amazon.in and find the price of Tata tea 1 kg', ['browse'], 'browser operator'],
   ['Remember that my favourite colour is blue', [], 'memory'],
   ['What is my favourite colour?', [], 'memory recall'],
   ['Hey Jarvis, turn off the bedroom fan', ['home', 'hermes'], 'smart home by name'],
