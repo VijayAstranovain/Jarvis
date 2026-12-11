@@ -1110,7 +1110,14 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     const intents = require('../src/intents');
     assert.deepEqual(intents.match('Jarvis, any meetings tomorrow?').actions, [{ type: 'calendar_check', day: 'tomorrow' }]);
     assert.deepEqual(intents.match('brief me').actions, [{ type: 'briefing' }]);
-    assert.equal(intents.match('book a meeting with Ravi tomorrow at 3'), null);   // the brain works out the time
+    const bk = intents.match('Book a call with Ravi tomorrow at 3 pm').actions[0];
+    assert.equal(bk.type, 'calendar_book'); assert.equal(bk.title, 'Call with Ravi'); assert.match(bk.when, /^\d{4}-\d{2}-\d{2}T15:00$/);
+    assert.equal(intents.match('book a meeting next week sometime'), null);   // unclear: the brain asks
+    const at9 = C.zoned(2026, 12, 11, 9, 0, 0, tz);
+    assert.equal(C.spokenWhen('tomorrow at 3', at9, tz), '2026-12-12T15:00');
+    assert.equal(C.spokenWhen('on monday at 10:30 am', at9, tz), '2026-12-14T10:30');
+    assert.equal(C.spokenWhen('at 8 in the evening', at9, tz), '2026-12-11T20:00');
+    assert.equal(C.spokenWhen('sometime', at9, tz), '');
     const A = require('../src/actions');
     assert.ok(A.CATALOG.calendar_check && A.CATALOG.calendar_book && A.CATALOG.briefing && !A.CATALOG.calendar_book.risky);
     assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }), /"calendar_book"/);

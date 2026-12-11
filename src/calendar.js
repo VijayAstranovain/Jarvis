@@ -215,6 +215,23 @@ function parseWhen(when, tz = null) {
   return zoned(+m[1], +m[2], +m[3], +m[4], +m[5], 0, tz);
 }
 
+// "tomorrow at 3 pm", "on Monday at 10:30", "today at 4" -> "2026-12-12T15:00" (his clock). '' when unclear.
+function spokenWhen(text, now = Date.now(), tz = null) {
+  const t = String(text || '').toLowerCase();
+  const tm = t.match(/\bat (\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?|in the morning|in the evening|in the afternoon)?\b/);
+  if (!tm) return '';
+  let h = Number(tm[1]); const mi = Number(tm[2] || 0); const ap = tm[3] || '';
+  if (h > 23 || mi > 59) return '';
+  if (/^p|evening|afternoon/.test(ap) && h < 12) h += 12;
+  else if (/^a|morning/.test(ap) && h === 12) h = 0;
+  else if (!ap && h >= 1 && h <= 7) h += 12;   // "at 3" means the afternoon
+  const dm = t.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
+  const [from] = dayRange(dm ? dm[1] : 'today', now, tz);
+  const p = partsIn(from + 12 * 36e5, tz);
+  const pad = n => String(n).padStart(2, '0');
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(h)}:${pad(mi)}`;
+}
+
 // Fetches and caches the calendar. getUrl() returns the private address (or '').
 function createCalendar({ getUrl, fetchImpl = (...a) => fetch(...a), ttlMs = 10 * 60000, now = () => Date.now(), tz = null }) {
   let cache = null, cachedUrl = '', at = 0;
@@ -248,4 +265,4 @@ function createCalendar({ getUrl, fetchImpl = (...a) => fetch(...a), ttlMs = 10 
   return { ready, events, day, upcoming };
 }
 
-module.exports = { parseICS, between, dayRange, speakDay, dueSoon, warningLine, bookUrl, parseWhen, createCalendar, zoned, tzName, LINK };
+module.exports = { spokenWhen, parseICS, between, dayRange, speakDay, dueSoon, warningLine, bookUrl, parseWhen, createCalendar, zoned, tzName, LINK };

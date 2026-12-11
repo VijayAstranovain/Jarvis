@@ -17,6 +17,14 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Booking: "book a call with Ravi tomorrow at 3 pm" -> a filled-in event he saves himself.
+  if ((m = t.match(/^(?:please )?(?:book|schedule|set up|add|create|put)\s+(?:a |an |my )?(call|meeting|appointment|catch-?up|demo|review|lunch|event)\b(?:\s+with\s+(.+?))?\s+(?:for |on )?(?:(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?at\s+(.+)$/i))) {
+    const when = require('./calendar').spokenWhen(`${m[3] || ''} at ${m[4]}`);
+    if (when) {
+      const title = `${m[1].charAt(0).toUpperCase() + m[1].slice(1)}${m[2] ? ' with ' + m[2].replace(/\s+(?:in|on) (?:my |the )?calendar$/i, '').replace(/\b\w/g, c => c.toUpperCase()) : ''}`;
+      return plan('', [{ type: 'calendar_book', title, when, minutes: /lunch/i.test(m[1]) ? 60 : 30 }]);
+    }
+  }
   // Calendar: "what's on my calendar today", "any meetings tomorrow", "brief me".
   if (/^(brief me|(give me )?(my |the )?(morning )?briefing|how does my day look( like)?|what does my day look like|what'?s my day like)$/i.test(t)) return plan('', [{ type: 'briefing' }]);
   if (/\b(calendar|schedule|agenda|meetings?)\b/i.test(t) && /\b(what|what's|whats|any|do i have|show|read|check|how)\b/i.test(t) && !/\b(book|add|create|set ?up|schedule (a|an|my)|move|cancel)\b/i.test(t)) {
