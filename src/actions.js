@@ -30,6 +30,9 @@ const CATALOG = {
   media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down"}' },
   open_path:   { risky: false, fields: '{"path": "C:\\\\Users\\\\...\\\\file or folder"}' },
   note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
+  calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
+  calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
+  briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
   lock:        { risky: true,  fields: '{} locks the PC; asks first' },
   screenshot:  { risky: false, fields: '{} saves a screenshot to Pictures\\\\Jarvis' },
@@ -92,6 +95,9 @@ function describe(a) {
     case 'media': return `Media: ${a.cmd}`;
     case 'open_path': return `Open ${a.path}`;
     case 'note': return `Save note “${a.title}”`;
+    case 'calendar_check': return `Check your calendar${a.day && a.day !== 'today' ? ' for ' + a.day : ''}`;
+    case 'calendar_book': return `Book “${String(a.title || 'a meeting').slice(0, 80)}”${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
+    case 'briefing': return 'Give your briefing';
     case 'reminder': return `Remind you in ${a.minutes} min`;
     case 'lock': return 'Lock the PC';
     case 'screenshot': return 'Take a screenshot';
@@ -159,7 +165,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -193,6 +199,9 @@ function createExecutor({ browse, openExternal, schedule, deepTask, look, meetin
         await openExternal(url); return null;
       }
       case 'browse': if (!browse) throw new Error('The browser operator is not available here.'); return browse(String(a.goal || ''), String(a.url || ''));
+      case 'calendar_check': if (!calendar) throw new Error('The calendar is not set up.'); return (await calendar.day(String(a.day || 'today'))).text;
+      case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
+      case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();
       case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;
       case 'youtube': await openExternal('https://www.youtube.com/results?search_query=' + encodeURIComponent(a.query || '')); return null;
       case 'email_draft': {

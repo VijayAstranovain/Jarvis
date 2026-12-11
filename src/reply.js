@@ -64,6 +64,7 @@ function doneLine(a) {
     case 'meeting_mark': return 'Highlighted.';
     case 'close_window': return a.app && !/^(this|that|it|window|current)$/i.test(a.app) ? `${cap(a.app)} is closed.` : 'Closed it.';
     case 'open_accounts': return 'Accounts are open.';
+    case 'calendar_book': return 'The event is filled in; press Save to book it.';
     case 'join_call': return a.link === 'new' ? "The video call is open and I'm taking notes." : "The call is open and I'm taking notes.";
     case 'home': return `${cap(a.target || 'It')} is ${a.state || 'on'}.`;
     case 'keys': case 'media': case 'nap': case 'quit': case 'lock': case 'shutdown': return null;

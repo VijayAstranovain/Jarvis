@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -145,6 +145,15 @@ app.whenReady().then(async () => {
       try { execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1], { encoding: 'utf8', timeout: 12000 }); } catch (e) { first = String(e.stdout || e.message).split('\n')[0]; }
       say('NOTE notifications reader on this machine says: ' + (first || '(nothing)').slice(0, 160));
     }
+    // #13 Calendar page: the private address is saved but never shown, the warning time saves, Test explains what's missing.
+    await js(`document.querySelector('[data-v="calendar"]').click()`); await wait(500);
+    ok(await js(`!!document.querySelector('input[data-key="calendarIcsUrl"]') && !!document.querySelector('[data-k="morningBriefing"]') && !!document.querySelector('[data-do="calendarTest"]') && /Secret address in iCal format/.test(document.querySelector('main').textContent)`), 'Calendar page asks for the private address, warning time and morning briefing');
+    const ct = await js(`window.acc.call('calendarTest')`);
+    ok(!ct.ok && /private address/.test(ct.error), 'Calendar Test says to paste the address first (' + (ct.error || '') + ')');
+    await js(`window.acc.call('saveConfig', { calendarIcsUrl: 'https://calendar.google.com/calendar/ical/smoke/private-secret123/basic.ics', meetingWarnMinutes: '5' })`);
+    const cc = await js(`window.acc.call('config')`);
+    ok(cc.data.has.calendarIcsUrl && cc.data.cfg.meetingWarnMinutes === 5 && !JSON.stringify(cc.data).includes('secret123'), 'the calendar address is kept on the PC and never sent to the window');
+    await js(`window.acc.call('saveConfig', { calendarIcsUrl: '', meetingWarnMinutes: 10 })`);
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);

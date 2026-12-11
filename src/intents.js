@@ -17,6 +17,12 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Calendar: "what's on my calendar today", "any meetings tomorrow", "brief me".
+  if (/^(brief me|(give me )?(my |the )?(morning )?briefing|how does my day look( like)?|what does my day look like|what'?s my day like)$/i.test(t)) return plan('', [{ type: 'briefing' }]);
+  if (/\b(calendar|schedule|agenda|meetings?)\b/i.test(t) && /\b(what|what's|whats|any|do i have|show|read|check|how)\b/i.test(t) && !/\b(book|add|create|set ?up|schedule (a|an|my)|move|cancel)\b/i.test(t)) {
+    const day = (t.match(/\b(today|tomorrow|this week|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i) || ['today'])[0].toLowerCase();
+    return plan('', [{ type: 'calendar_check', day: day === 'this week' ? 'week' : day }]);
+  }
   // Videos: "watch this video and tell me what it's about", "what is that video about", or a pasted link with "watch".
   if ((m = t.match(/(https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/\S+)/i)) && /\b(watch|summar|learn|about|explain|tell me)\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: m[1], question: t.replace(m[1], '').trim() }]);
   if (/\b(watch|summari[sz]e|explain)\b.*\b(video|youtube)\b|\bwhat (is|was) (that|this|the) video about\b|\bwhat did you learn\b/i.test(t)) return plan('Watching it.', [{ type: 'watch_video', url: 'last', question: t }]);

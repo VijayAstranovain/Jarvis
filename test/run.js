@@ -1053,6 +1053,82 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// ---- #13 Calendar keeper and morning briefing
+{
+  const C = require('../src/calendar');
+  const tz = 'Asia/Kolkata';
+  const ICS = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Asia/Kolkata:20261201T100000\r\nDTEND;TZID=Asia/Kolkata:20261201T101500\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR\r\nEXDATE;TZID=Asia/Kolkata:20261214T100000\r\nSUMMARY:Standup\r\nUID:standup@x\r\nDESCRIPTION:Join: https://meet.google.com/abc-defg-hij\\nAgenda\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Asia/Kolkata:20261216T113000\r\nDTEND;TZID=Asia/Kolkata:20261216T114500\r\nRECURRENCE-ID;TZID=Asia/Kolkata:20261216T100000\r\nSUMMARY:Standup (moved)\r\nUID:standup@x\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20261211T083000Z\r\nDTEND:20261211T093000Z\r\nSUMMARY:Lunch with Ravi\\, Astra\r\nLOCATION:Cafe\r\nUID:lunch@x\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261211\r\nDTEND;VALUE=DATE:20261212\r\nSUMMARY:Janu's birthday\r\nUID:bday@x\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;TZID=India Standard Time:20261211T163000\r\nDURATION:PT1H\r\nSUMMARY:Review\r\nUID:rev@x\r\nSTATUS:CONFIRMED\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20261211T120000Z\r\nSUMMARY:Cancelled thing\r\nSTATUS:CANCELLED\r\nUID:c@x\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Asia/Kolkata:20261101T090000\r\nDTEND;TZID=Asia/Kolkata:20261101T093000\r\nRRULE:FREQ=MONTHLY;BYDAY=2FR;COUNT=3\r\nSUMMARY:Board call\r\nUID:board@x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+  const ev = C.parseICS(ICS, { tz });
+  const now = C.zoned(2026, 12, 11, 9, 0, 0, tz);
+  const day = d => { const [f, t, l] = C.dayRange(d, now, tz); return C.speakDay(C.between(ev, f, t), l, { now, tz }); };
+  test('calendar: says the day in one line, in his time, with weekly repeats and time zones', () => {
+    assert.equal(day('today'), "5 things today: Janu's birthday all day, Board call at 9 AM, Standup at 10 AM, Lunch with Ravi, Astra at 2 PM and Review at 4:30 PM.");
+    assert.equal(day('tomorrow'), 'Nothing on your calendar tomorrow.');
+    const later = C.zoned(2026, 12, 11, 15, 0, 0, tz); const [f, t, l] = C.dayRange('today', later, tz);
+    assert.equal(C.speakDay(C.between(ev, f, t), l, { now: later, tz }), "2 things today still to come: Janu's birthday all day and Review at 4:30 PM.");
+  });
+  test('calendar: skipped, moved and cancelled meetings, monthly "2nd Friday" and a fixed number of repeats', () => {
+    assert.equal(day('monday'), 'Nothing on your calendar on Monday.');                 // Monday's standup was skipped
+    assert.equal(day('2026-12-16'), 'One thing on Wednesday, 16 December: Standup (moved) at 11:30 AM.');
+    const all = C.between(ev, C.zoned(2026, 11, 1, 0, 0, 0, tz), C.zoned(2027, 6, 1, 0, 0, 0, tz));
+    assert.deepEqual(all.filter(o => o.title === 'Board call').map(o => o.start.toISOString().slice(0, 10)), ['2026-11-13', '2026-12-11', '2027-01-08']);
+    assert.ok(!all.some(o => /Cancelled/.test(o.title)));
+    assert.equal(all.find(o => o.title === 'Standup').link, 'https://meet.google.com/abc-defg-hij');
+  });
+  test('calendar: warns once before a meeting, with "join the call" when it has a link', () => {
+    const warned = new Set(), at = C.zoned(2026, 12, 11, 9, 52, 0, tz);
+    const soon = C.dueSoon(C.between(ev, at, at + 11 * 60000), at, 10, warned);
+    assert.deepEqual(soon.map(o => o.title), ['Standup']);
+    assert.equal(C.warningLine(soon[0], at), 'In 8 minutes: Standup. Say "join the call" to join.');
+    warned.add(soon[0].uid + '@' + soon[0].start.getTime());
+    assert.equal(C.dueSoon(C.between(ev, at, at + 11 * 60000), at, 10, warned).length, 0);
+  });
+  test('calendar: booking opens a filled-in Google Calendar event (he presses Save)', () => {
+    const u = new URL(C.bookUrl({ title: 'Call with Ravi', start: C.parseWhen('2026-12-12T15:00', tz), minutes: 30, guests: 'ravi@astra.in, not-an-email' }));
+    assert.equal(u.hostname, 'calendar.google.com'); assert.equal(u.searchParams.get('action'), 'TEMPLATE');
+    assert.equal(u.searchParams.get('dates'), '20261212T093000Z/20261212T100000Z'); assert.equal(u.searchParams.get('add'), 'ravi@astra.in');
+    assert.throws(() => C.bookUrl({ title: 'x', start: C.parseWhen('tomorrow') }), /When should it be/);
+    assert.equal(C.tzName('India Standard Time'), 'Asia/Kolkata');
+  });
+  atest('calendar: fetched once and kept, friendly errors, last copy used when offline', async () => {
+    let calls = 0, fail = false, t = now;
+    const fetchImpl = async () => { calls++; if (fail) throw new Error('fetch failed'); return { ok: true, status: 200, text: async () => ICS }; };
+    let url = '';
+    const cal = C.createCalendar({ getUrl: () => url, fetchImpl, now: () => t, tz });
+    assert.equal(cal.ready(), false);
+    await assert.rejects(cal.day('today'), /Settings › Calendar/);
+    url = 'webcal://calendar.google.com/calendar/ical/x/private-y/basic.ics';
+    assert.match((await cal.day('today')).text, /^5 things today/);
+    await cal.day('tomorrow'); assert.equal(calls, 1);
+    fail = true; t += 11 * 60000; assert.match((await cal.day('today')).text, /things today/); assert.equal(calls, 2);
+    const bad = C.createCalendar({ getUrl: () => 'https://x/y.ics', fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' }), tz });
+    await assert.rejects(bad.day(), /refused the calendar address/);
+    const notIcs = C.createCalendar({ getUrl: () => 'https://x/y', fetchImpl: async () => ({ ok: true, status: 200, text: async () => '<html>' }), tz });
+    await assert.rejects(notIcs.day(), /isn't a calendar/);
+  });
+  test('calendar: quick commands, the brain knows the calendar actions, and the app wires them', () => {
+    const intents = require('../src/intents');
+    assert.deepEqual(intents.match('Jarvis, any meetings tomorrow?').actions, [{ type: 'calendar_check', day: 'tomorrow' }]);
+    assert.deepEqual(intents.match('brief me').actions, [{ type: 'briefing' }]);
+    assert.equal(intents.match('book a meeting with Ravi tomorrow at 3'), null);   // the brain works out the time
+    const A = require('../src/actions');
+    assert.ok(A.CATALOG.calendar_check && A.CATALOG.calendar_book && A.CATALOG.briefing && !A.CATALOG.calendar_book.risky);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }), /"calendar_book"/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /SECRET_KEYS = \['calendarIcsUrl'/);   // the address never reaches the settings window
+    assert.match(main, /calendarLib\.dueSoon/); assert.match(main, /lastBriefed\(\) !== today\(\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /Secret address in iCal format/);
+  });
+  atest('calendar: the executor reads the day and opens a booking', async () => {
+    const opened = [];
+    const ex = require('../src/actions').createExecutor({ openExternal: async u => opened.push(u), calendar: { day: async () => ({ text: 'One thing today: Standup at 10 AM.' }), bookUrl: a => C.bookUrl({ ...a, start: C.parseWhen(a.when, tz) }) }, briefing: async () => 'Good morning, sir.' });
+    assert.equal(await ex({ type: 'calendar_check', day: 'today' }), 'One thing today: Standup at 10 AM.');
+    assert.equal(await ex({ type: 'calendar_book', title: 'Call', when: '2026-12-12T15:00' }), null);
+    assert.match(opened[0], /calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=Call/);
+    assert.equal(await ex({ type: 'briefing' }), 'Good morning, sir.');
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

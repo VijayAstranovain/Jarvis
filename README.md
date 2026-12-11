@@ -64,6 +64,14 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Learning a voice needs your own voice added first (Settings › Who can talk) and a Groq or OpenAI key for hearing. Without them he still remembers the person.
 - **Forget** someone in Settings › Memory: the person, the line about them and their voice are removed. Voices stay on this PC, encrypted.
 
+## Calendar: what's on, a warning before meetings, and a morning briefing
+
+- **Connect it once:** Settings › Calendar. In Google Calendar open Settings › your calendar › Integrate calendar, copy the **Secret address in iCal format** and paste it there. It stays on this PC (never shown again) and is read every 10 minutes. Press **Test** to check it.
+- *"What's on my calendar today?"*, *"any meetings tomorrow?"*, *"what's my schedule this week?"*: *"3 things today: Standup at 10 AM, Lunch with Ravi at 2 PM and Review at 4:30 PM."* Repeating, moved and skipped meetings are handled.
+- **Before each meeting** (10 minutes by default, Settings › Calendar › Warn me before) a card pops up and he says *"In 10 minutes: Standup. Say join the call to join."* On a call he only shows the card.
+- **Book:** *"Book a call with Ravi tomorrow at 3"* opens Google Calendar with the event filled in. You press **Save**, and Google asks you before sending any invite.
+- **Morning briefing:** once a day after 8:30 (your choice) and before noon, the first time he sees you, he tells you your day, plus Hermes's reminders when Hermes is running. Say *"brief me"* any time. Turn it off in Settings › Calendar.
+
 ## Work inside websites: "Jarvis, on irctc.co.in check my booking"
 
 - Ask for something that happens **inside** a website: *"go to amazon.in and find the cheapest 1 kg Tata tea"*, *"fill the contact form on astranova.in with my details"*, *"check my order status on Flipkart"*.

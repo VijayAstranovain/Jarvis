@@ -15,6 +15,7 @@
     privacy: { nav: 'Privacy & calls', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/>'), title: 'Privacy & calls', intro: 'Camera, calls, and what needs your OK.' },
     notifications: { nav: 'Notifications', icon: ic('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'), title: 'Notifications', intro: 'Jarvis tells you when a message comes in on the PC, and replies for you. Nothing is ever sent without your OK.' },
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
+    calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
   };
@@ -24,7 +25,7 @@
   const toggle = k => `<button class="sw ${C.cfg[k] ? 'on' : ''}" role="switch" aria-checked="${Boolean(C.cfg[k])}" data-k="${k}"><i></i></button>`;
   const select = (k, opts) => `<select class="f sel" data-k="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(C.cfg[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const text = (k, ph = '') => `<input class="f txt" data-k="${k}" value="${esc(C.cfg[k])}" placeholder="${esc(ph)}">`;
-  const key = (k, help) => `<div class="keybox"><input class="f txt" type="password" data-key="${k}" placeholder="${C.has[k] ? 'Saved •••••••• (paste to replace)' : 'Paste key'}" autocomplete="off">${C.has[k] ? `<button class="ghost" data-clear="${k}">Remove</button>` : ''}${help ? `<a data-help="${help}">Get a key ↗</a>` : ''}</div>`;
+  const key = (k, help, ph = 'Paste key') => `<div class="keybox"><input class="f txt" type="password" data-key="${k}" placeholder="${C.has[k] ? 'Saved •••••••• (paste to replace)' : ph}" autocomplete="off">${C.has[k] ? `<button class="ghost" data-clear="${k}">Remove</button>` : ''}${help ? `<a data-help="${help}">Get a key ↗</a>` : ''}</div>`;
   const group = (title, rows) => `<section class="sgroup">${title ? `<h3>${title}</h3>` : ''}<div class="scard">${rows.join('')}</div></section>`;
   const status = (ok, t) => `<span class="pill ${ok ? 'ok' : 'bad'}"><i></i>${esc(t)}</span>`;
 
@@ -175,6 +176,23 @@
       `<div class="srow col"><div class="stext"><div class="stitle">What to watch</div><div class="sdesc">One per line: markets, competitors, topics, places.</div></div><textarea class="f" data-radar="watch" rows="6">${esc(c.radar.watch.join('\n'))}</textarea></div>`
     ]);
 
+    if (v === 'calendar') return [
+      group('', [
+        row('Your calendar', `In Google Calendar: <a data-help="gcal">Settings ↗</a> › your calendar › Integrate calendar › <b>Secret address in iCal format</b>. Copy it and paste it here once. It stays on this PC, never shown again.`, key('calendarIcsUrl', '', 'Paste the address')),
+        row('Check it', 'Reads the next seven days.', `<div class="btns"><button data-do="calendarTest">Test</button></div>`)
+      ]),
+      group('Before meetings', [
+        row('Warn me before', 'Minutes before a meeting starts. A card and a short spoken line; with a Meet, Zoom or Teams link, say “join the call”. 0 turns it off.', `<input class="f txt num" type="number" min="0" max="60" step="1" data-k="meetingWarnMinutes" value="${esc(c.meetingWarnMinutes ?? 10)}">`)
+      ]),
+      group('Morning briefing', [
+        row('Morning briefing', 'Once a day, the first time he sees you after the time below (before noon): your day, plus Hermes’s reminders when Hermes is on. Say “brief me” any time.', toggle('morningBriefing')),
+        row('From', 'Your time, for example 08:30.', text('briefingTime', '08:30'))
+      ]),
+      group('Booking', [
+        row('“Book a call with Ravi tomorrow at 3”', 'Opens Google Calendar with the event filled in. You press Save, and Google asks you before any invite goes out.', status(true, 'Asks you'))
+      ])
+    ].join('');
+
     if (v === 'hermes') return [
       `<div class="hero" id="hermes-hero"><div><b>Checking Hermes…</b><p>One moment.</p></div></div>`,
       group('', [
@@ -311,7 +329,7 @@
     q('[data-go]').forEach(a => a.onclick = () => { const b = document.querySelector(`#nav [data-v="${a.dataset.go}"]`); if (b) b.click(); });
     q('[data-do]').forEach(b => b.onclick = async () => {
       const d = b.dataset.do;
-      try { const r = await call(d); window.toast && window.toast(d === 'checkUpdates' && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
+      try { const r = await call(d); window.toast && window.toast((d === 'checkUpdates' || d === 'calendarTest') && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
     q('[data-hermes]').forEach(b => b.onclick = async () => {
