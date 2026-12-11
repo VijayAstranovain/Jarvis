@@ -54,7 +54,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 - [x] #11 Skill 43: Video calls on command. 'Open camera, start a WhatsApp/Meet call with Janu': opens the camera and the call app; asks before calling anyone.
 - [x] #12 Skill 14: Browser operator. Works inside websites in his own browser window: logs in, fills forms, clicks through; shows each step; stops for OK before submit, pay or post.
-- [ ] #13 Skill 15: Calendar keeper and morning briefing. Google Calendar read and book (sign-in once in Accounts), warns before meetings, spoken morning briefing. **Via Hermes (#51):** Morning briefing and reminders run as Hermes scheduled jobs; Jarvis adds Google Calendar.
+- [x] #13 Skill 15: Calendar keeper and morning briefing. Google Calendar read and book (sign-in once in Accounts), warns before meetings, spoken morning briefing. **Via Hermes (#51):** Morning briefing and reminders run as Hermes scheduled jobs; Jarvis adds Google Calendar.
 - [ ] #14 Skill 16: Social media manager. YouTube and Facebook: stats, comments to answer, scheduled posts, content calendar.
 - [ ] #15 Skill 17: WhatsApp follow-ups. Drafts and sends follow-ups to leads and clients after OK.
 - [ ] #16 Skill 18: File clerk. Finds, renames and sorts files and downloads; never deletes without OK.
@@ -112,3 +112,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 10 Dec: #7 Hide transcripts (PR #75, v0.6.17). Only the face, plus a card when he needs your OK, reminders, messages and mic problems. No transcript, panel history or step lists; Settings › Voice › *Show conversation* brings them back. On a call or with Speak replies off, replies still show.
 - 10 Dec: #8 Wake by 'Hey Jarvis', clap or double-click (PR #76, v0.6.18; built on wip/smart-wake). With a Groq key his name is checked with Whisper: any accent, and 'Hey Jarvis, open camera, let's have a video call' is one request. Approved voices only; stays inside Groq's free limits; Windows' offline listener takes over when Groq fails. Double-click the face to talk.
 - 11 Dec: #12 Browser operator (PR #78, v0.6.20). Works inside websites in his own Jarvis browser window, one step at a time with a strip on the page; never types passwords (he signs in himself, once per site); asks before anything that submits, pays, posts, sends or deletes.
+- 11 Dec: #13 Calendar keeper and morning briefing (PR #79, v0.6.21). Reads his calendar from its private iCal address (Settings › Calendar, kept on the PC); warns before meetings with 'join the call'; 'book a call with Ravi tomorrow at 3' opens a filled-in Google Calendar event he saves himself; spoken morning briefing with Hermes's reminders.
