@@ -92,6 +92,9 @@ const notifications = notify.createNotifications({
   openApp: name => execute({ type: 'open_app', name: String(name).toLowerCase() }),
   summarize: (data, how) => brain.summarize('his recent messages', data, cfg, how)
 });
+// Calendar (#13): his calendar's private address lives in local settings; read, warned before meetings, briefed in the morning.
+const calendarLib = require('./src/calendar');
+const calendar = calendarLib.createCalendar({ getUrl: () => cfg.calendarIcsUrl || '' });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
 // ---------------------------------------------------------------- window
@@ -201,6 +204,8 @@ async function wake(source, confidence) {
 
 const execute = actions.createExecutor({
   browse: (goal, url) => browseFor(goal, url),
+  calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
+  briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
@@ -257,6 +262,58 @@ const execute = actions.createExecutor({
     return null;
   }
 });
+// ---------------------------------------------------------------- calendar and morning briefing (#13)
+let soonLink = { url: '', until: 0 };   // the meeting link he was just warned about, for "join the call"
+const warned = new Set();
+let lastSeen = { present: true, at: Date.now() }, briefingNow = false;
+const briefingFile = () => path.join(store.dir, 'briefing.json');
+const lastBriefed = () => { try { return JSON.parse(fs.readFileSync(briefingFile(), 'utf8')).day || ''; } catch { return ''; } };
+const today = () => new Date().toLocaleDateString('en-CA');
+// Today's calendar, plus Hermes's reminders when Hermes is running. Spoken as is.
+async function briefingText() {
+  const h = new Date().getHours();
+  const parts = [`${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${cfg.name}.`];
+  if (calendar.ready()) {
+    try { parts.push((await calendar.day('today')).text); } catch (e) { parts.push(`I couldn't read your calendar: ${reply.reason(e)}.`); }
+  } else parts.push('Your calendar is not connected yet; add it in Settings, Calendar.');
+  if (cfg.hermes !== false && await hermes.health().catch(() => false)) {
+    try {
+      const r = await hermes.ask("Which of my reminders or routines are due today? One short sentence. If none, reply exactly: none.", { timeoutMs: 25000 });
+      if (r && !/^\s*none\.?\s*$/i.test(r)) parts.push(r);
+    } catch (e) { log('briefing: hermes ' + e.message); }
+  }
+  try { fs.writeFileSync(briefingFile(), JSON.stringify({ day: today() })); } catch {}
+  return parts.join(' ');
+}
+async function calendarTick() {
+  if (!calendar.ready()) return;
+  const now = Date.now();
+  // A warning before each meeting: a card always, spoken unless he's on a call or taking notes.
+  const mins = Number(cfg.meetingWarnMinutes ?? 10);
+  if (mins > 0) {
+    try {
+      for (const o of calendarLib.dueSoon(await calendar.upcoming(mins), now, mins, warned)) {
+        warned.add(o.uid + '@' + o.start.getTime());
+        const line = calendarLib.warningLine(o, now);
+        if (o.link) soonLink = { url: o.link, until: o.start.getTime() + 30 * 60000 };
+        send('alert', { title: 'Coming up', detail: line, level: 'amber' });
+        log('calendar: warned ' + o.title);
+        if (!quiet() && !sleeping) say(line);
+      }
+    } catch (e) { log('calendar: ' + e.message); }
+  }
+  // The morning briefing: once a day, after his time and before noon, when he's here and Jarvis is free.
+  const [hh, mm] = String(cfg.briefingTime || '08:30').split(':').map(Number);
+  const d = new Date(now), after = d.getHours() * 60 + d.getMinutes() >= (hh || 0) * 60 + (mm || 0);
+  const here = !(cfg.presence && cfg.camera !== false) || lastSeen.present;
+  if (cfg.morningBriefing !== false && !briefingNow && after && d.getHours() < 12 && here && !sleeping && !busy && !quiet() && lastBriefed() !== today()) {
+    briefingNow = true;
+    try { const text = await briefingText(); log('briefing given'); if (!busy && !quiet()) await say(text); }
+    catch (e) { log('briefing failed: ' + e.message); }
+    finally { briefingNow = false; }
+  }
+}
+
 // ---------------------------------------------------------------- browser operator (#12)
 // His own Jarvis browser window: sign-ins are kept (its own profile on this PC), each step shows on a strip at the
 // bottom of the page, he types passwords himself, and anything that submits, pays, posts or deletes asks first.
@@ -307,6 +364,7 @@ if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
+  if (soonLink.url && Date.now() < soonLink.until) return soonLink.url;   // the meeting he was just warned about
   const all = String(text || '').match(/https?:\/\/(?:meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}|[\w.-]*zoom\.us\/j\/\S+|teams\.microsoft\.com\/l\/meetup-join\/\S+|teams\.live\.com\/meet\/\S+)/gi) || [];
   return all[0] || '';
 }
@@ -898,6 +956,7 @@ ipcMain.on('played', (_e, id) => { const r = pending.get(id); if (r) { pending.d
 // You sat back down after a while away: a short greeting, unless you're on a call or it's quiet time.
 let lastGreet = 0;
 ipcMain.on('presence', (_e, p) => {
+  lastSeen = { present: Boolean(p && p.present), at: Date.now() };
   if (!p || !p.present) { log('presence: away'); return; }
   if (sleeping) return;
   log(`presence: back after ${Math.round((p.awayMs || 0) / 60000)} min`);
@@ -931,13 +990,13 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
+const SECRET_KEYS = ['calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -947,6 +1006,7 @@ const HELP = {
   zohoImap: 'https://mail.zoho.in/zm/#settings/all/mailaccounts',
   github: 'https://github.com/settings/tokens/new?scopes=repo,notifications,read:org&description=Jarvis',
   hostinger: 'https://hpanel.hostinger.com/profile/api',
+  gcal: 'https://calendar.google.com/calendar/r/settings',
   groq: 'https://console.groq.com/keys',
   openai: 'https://platform.openai.com/api-keys',
   openrouter: 'https://openrouter.ai/settings/keys',
@@ -1086,6 +1146,12 @@ function setupAccountsIpc() {
     if (paths[what]) shell.openPath(paths[what]);
   });
   h('hermesStatus', () => hermes.status());
+  h('calendarTest', async () => {
+    if (!calendar.ready()) throw new Error('Paste your calendar\'s private address first.');
+    await calendar.events(true);
+    const { list } = await calendar.day('week');
+    return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
+  });
   h('hermesInstall', () => { hermes.install(); return true; });
   h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
   h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));
@@ -1121,6 +1187,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
