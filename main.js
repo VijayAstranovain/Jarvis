@@ -200,6 +200,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
+  browse: (goal, url) => browseFor(goal, url),
   openExternal: url => shell.openExternal(url),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
@@ -256,6 +257,54 @@ const execute = actions.createExecutor({
     return null;
   }
 });
+// ---------------------------------------------------------------- browser operator (#12)
+// His own Jarvis browser window: sign-ins are kept (its own profile on this PC), each step shows on a strip at the
+// bottom of the page, he types passwords himself, and anything that submits, pays, posts or deletes asks first.
+const browserOp = require('./src/browser');
+let browserWin = null;
+function browserWindow() {
+  if (browserWin && !browserWin.isDestroyed()) return browserWin;
+  const ses = session.fromPartition('persist:jarvis-browser');
+  // Websites get nothing extra from this window: no camera, microphone, location or notifications.
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen' || permission === 'clipboard-sanitized-write'));
+  browserWin = new BrowserWindow({ width: 1200, height: 860, title: 'Jarvis browser', autoHideMenuBar: true, show: false, icon: path.join(__dirname, 'assets', 'icon-256.png'),
+    webPreferences: { partition: 'persist:jarvis-browser', contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  brand(browserWin);
+  // Links that open a new tab stay in this window, so Jarvis can keep working on them.
+  browserWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) browserWin.loadURL(url); return { action: 'deny' }; });
+  browserWin.on('closed', () => { browserWin = null; });
+  return browserWin;
+}
+function browserPage() {
+  const w = () => { const b = browserWindow(); if (!b.isVisible()) b.showInactive(); return b; };
+  const run = js => w().webContents.executeJavaScript(js, true);
+  return {
+    open: async url => { await w().loadURL(url).catch(e => { if (!/ERR_ABORTED/.test(e.message)) throw e; }); },
+    settle: async () => { const wc = w().webContents; for (let i = 0; i < 30 && wc.isLoading(); i++) await wait(500); await wait(700); },
+    snapshot: () => run(browserOp.PAGE_JS.snapshot),
+    click: ref => run(browserOp.PAGE_JS.click(ref)),
+    type: (ref, text) => run(browserOp.PAGE_JS.type(ref, text)),
+    select: (ref, value) => run(browserOp.PAGE_JS.select(ref, value)),
+    press: (ref, key) => run(browserOp.PAGE_JS.press(ref, key)),
+    scroll: dir => run(browserOp.PAGE_JS.scroll(dir)),
+    banner: text => run(browserOp.PAGE_JS.banner(text)).catch(() => {})
+  };
+}
+let browsing = false;
+async function browseFor(goal, url, { think, approve, signIn } = {}) {
+  if (browsing) throw new Error("I'm already working in the browser.");
+  browsing = true;
+  try {
+    return await browserOp.operate({ goal, url }, {
+      page: browserPage(), log, name: cfg.name,
+      think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
+      approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
+      signIn: signIn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
+    });
+  } finally { browsing = false; }
+}
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), browseFor, browserWindow: () => browserWin };
+
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
   const all = String(text || '').match(/https?:\/\/(?:meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}|[\w.-]*zoom\.us\/j\/\S+|teams\.microsoft\.com\/l\/meetup-join\/\S+|teams\.live\.com\/meet\/\S+)/gi) || [];
