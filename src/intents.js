@@ -17,6 +17,19 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Social (#14): "how is my YouTube doing", "Facebook page stats", "any comments to answer", "what's on my content calendar".
+  if (/\bcontent (calendar|plan)\b/i.test(t) && /\b(what|what's|whats|show|read|check|any|how)\b/i.test(t)) {
+    const range = (t.match(/\b(today|tomorrow|this month|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i) || ['week'])[0].toLowerCase();
+    return plan('', [{ type: 'content_calendar', range: range.replace('this ', '') }]);
+  }
+  if (/\bcomments?\b/i.test(t) && /\b(any|new|check|read|show|what|answer|reply to|waiting|pending)\b/i.test(t) && !/\b(saying|say|write|post)\b/i.test(t) && t.split(/\s+/).length <= 10) {
+    const p = /you ?tube/i.test(t) && !/face ?book/i.test(t) ? 'youtube' : /face ?book/i.test(t) && !/you ?tube/i.test(t) ? 'facebook' : 'all';
+    return plan('', [{ type: 'social_comments', platform: p }]);
+  }
+  if (/\b(you ?tube( channel)?|my channel|face ?book( page)?|my page|socials?|social media)\b/i.test(t) && /\b(how|stats?|statistics|numbers|doing|subscribers?|followers?|views|check|performance|growth)\b/i.test(t) && !/\b(post|upload|search|play|open|watch|video about|reply)\b/i.test(t)) {
+    const p = /you ?tube|my channel/i.test(t) && !/face ?book/i.test(t) ? 'youtube' : /face ?book|my page/i.test(t) && !/you ?tube/i.test(t) ? 'facebook' : 'all';
+    return plan('', [{ type: 'social_check', platform: p }]);
+  }
   // Booking: "book a call with Ravi tomorrow at 3 pm" -> a filled-in event he saves himself.
   if ((m = t.match(/^(?:please )?(?:book|schedule|set up|add|create|put)\s+(?:a |an |my )?(call|meeting|appointment|catch-?up|demo|review|lunch|event)\b(?:\s+with\s+(.+?))?\s+(?:for |on )?(?:(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?at\s+(.+)$/i))) {
     const when = require('./calendar').spokenWhen(`${m[3] || ''} at ${m[4]}`);

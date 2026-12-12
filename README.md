@@ -72,6 +72,15 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **Book:** *"Book a call with Ravi tomorrow at 3"* opens Google Calendar with the event filled in. You press **Save**, and Google asks you before sending any invite.
 - **Morning briefing:** once a day after 8:30 (your choice) and before noon, the first time he sees you, he tells you your day, plus Hermes's reminders when Hermes is running. Say *"brief me"* any time. Turn it off in Settings › Calendar.
 
+## Social media: "Jarvis, how is my YouTube doing?"
+
+- **Connect once** in Settings › **Social**: your YouTube channel (its @handle) with a free YouTube key, and your Facebook Page ID with a Page token. Both stay on this PC, never shown again. Press **Test**.
+- *"How is my YouTube doing?"*, *"Facebook page stats"*, *"how are my socials?"*: *"YouTube: 1,240 subscribers, and 3 comments waiting for an answer. Your latest video, Plots in Shadnagar, has 820 views."*
+- *"Any comments to answer?"*: who said what, briefly. Then *"reply to Kiran saying yes, it's DTCP approved"*. On Facebook the reply is posted as your Page; on YouTube the comment opens with your reply copied, and you press Reply.
+- *"Schedule a Facebook post for Sunday 6 PM: site visit this weekend, everyone welcome"*: posted or scheduled on your Page (Facebook allows 10 minutes to 30 days ahead).
+- **Every reply and post waits for your OK**: a card with the exact words, read out; say yes or tap Allow.
+- **Content calendar** (kept on this PC): *"plan a YouTube short for Monday about plot sizes"*, *"what's on my content calendar this week?"* Posts he schedules are added to it, and today's plan is in your morning briefing.
+
 ## Work inside websites: "Jarvis, on irctc.co.in check my booking"
 
 - Ask for something that happens **inside** a website: *"go to amazon.in and find the cheapest 1 kg Tata tea"*, *"fill the contact form on astranova.in with my details"*, *"check my order status on Flipkart"*.

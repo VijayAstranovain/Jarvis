@@ -32,6 +32,12 @@ const CATALOG = {
   note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
   calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
+  social_check:    { risky: false, fields: '{"platform": "all | youtube | facebook"} his YouTube channel and Facebook Page: followers, latest video, comments waiting, scheduled posts' },
+  social_comments: { risky: false, fields: '{"platform": "all | youtube | facebook"} reads out comments still waiting for an answer (each gets a ref like C2)' },
+  social_reply:    { risky: true,  fields: '{"ref": "C2, or the commenter\'s name, or that", "text": "the full reply"} answers a comment he heard about; always asks first' },
+  social_post:     { risky: true,  fields: '{"platform": "facebook", "text": "the full post", "when": "2026-12-14T18:00 in his own time to schedule, or now", "link": "optional URL"} posts or schedules on his Facebook Page; always asks first' },
+  content_plan:    { risky: false, fields: '{"date": "today | tomorrow | friday | 2026-12-14", "platform": "youtube | facebook | instagram", "idea": "what the post or video is about"} adds an idea to his content calendar (on this PC)' },
+  content_calendar: { risky: false, fields: '{"range": "today | week | month | friday"} says what is planned and scheduled' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
   lock:        { risky: true,  fields: '{} locks the PC; asks first' },
@@ -98,6 +104,12 @@ function describe(a) {
     case 'calendar_check': return `Check your calendar${a.day && a.day !== 'today' ? ' for ' + a.day : ''}`;
     case 'calendar_book': return `Book “${String(a.title || 'a meeting').slice(0, 80)}”${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
     case 'briefing': return 'Give your briefing';
+    case 'social_check': return `Check ${!a.platform || a.platform === 'all' ? 'YouTube and Facebook' : a.platform}`;
+    case 'social_comments': return 'Check comments to answer';
+    case 'social_reply': return `Reply to ${a.ref || 'that comment'}\n\n${String(a.text || '').slice(0, 400)}`;
+    case 'social_post': return `${a.when && !/^(now|today)$/i.test(String(a.when)) ? 'Schedule' : 'Post'} on ${/face ?book|fb/i.test(String(a.platform || 'facebook')) ? 'your Facebook Page' : a.platform}${a.when && !/^(now|today)$/i.test(String(a.when)) ? ' for ' + String(a.when).replace('T', ' at ') : ' now'}\n\n${String(a.text || '').slice(0, 500)}`;
+    case 'content_plan': return `Plan a post${a.date ? ' for ' + a.date : ''}: ${String(a.idea || '').slice(0, 120)}`;
+    case 'content_calendar': return 'Check your content calendar';
     case 'reminder': return `Remind you in ${a.minutes} min`;
     case 'lock': return 'Lock the PC';
     case 'screenshot': return 'Take a screenshot';
@@ -165,7 +177,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -201,6 +213,15 @@ function createExecutor({ calendar, briefing, browse, openExternal, schedule, de
       case 'browse': if (!browse) throw new Error('The browser operator is not available here.'); return browse(String(a.goal || ''), String(a.url || ''));
       case 'calendar_check': if (!calendar) throw new Error('The calendar is not set up.'); return (await calendar.day(String(a.day || 'today'))).text;
       case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
+      case 'social_check': case 'social_comments': case 'social_reply': case 'social_post': case 'content_plan': case 'content_calendar': {
+        if (!social) throw new Error('Social media is not available here.');
+        if (a.type === 'social_check') return social.check(a);
+        if (a.type === 'social_comments') return social.comments(a);
+        if (a.type === 'social_reply') return social.reply(a);
+        if (a.type === 'social_post') return social.post(a);
+        if (a.type === 'content_plan') return social.addPlan(a);
+        return social.calendar(a);
+      }
       case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();
       case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;
       case 'youtube': await openExternal('https://www.youtube.com/results?search_query=' + encodeURIComponent(a.query || '')); return null;

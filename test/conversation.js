@@ -51,6 +51,8 @@ const TURNS = [
   ['What is on my calendar today?', ['calendar_check', 'briefing'], 'calendar'],
   ['Book a call with Ravi tomorrow at 3 pm', ['calendar_book'], 'book a meeting'],
   ['Brief me', ['briefing', 'calendar_check'], 'morning briefing'],
+  ['Schedule a Facebook post for Sunday 6 pm saying site visit this weekend, everyone welcome', ['social_post'], 'schedule a post (asks first)'],
+  ['Plan a YouTube short for Monday about plot sizes', ['content_plan'], 'content calendar'],
   ['Go to amazon.in and find the price of Tata tea 1 kg', ['browse'], 'browser operator'],
   ['Remember that my favourite colour is blue', [], 'memory'],
   ['What is my favourite colour?', [], 'memory recall'],

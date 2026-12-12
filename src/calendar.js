@@ -232,6 +232,24 @@ function spokenWhen(text, now = Date.now(), tz = null) {
   return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(h)}:${pad(mi)}`;
 }
 
+// "today", "tomorrow", "friday", "in 3 days", "next week", "2026-12-14" -> "2026-12-14" (his own date). '' when unclear.
+function dayKey(text, now = Date.now(), tz = null) {
+  const t = String(text || '').toLowerCase().trim().replace(/^(on|by|for)\s+/, '');
+  const pad = n => String(n).padStart(2, '0');
+  const key = ms => { const p = partsIn(ms, tz); return `${p.y}-${pad(p.mo)}-${pad(p.d)}`; };
+  if (!t || t === 'today' || t === 'now') return key(now);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  let m = t.match(/^in (\d{1,3}|a|one|two|three|four|five|six|seven) (day|days|week|weeks)$/);
+  if (m) {
+    const n = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 }[m[1]] || Number(m[1]);
+    const p = partsIn(now, tz), d = dateAdd(p.y, p.mo, p.d, n * (/week/.test(m[2]) ? 7 : 1));
+    return `${d.y}-${pad(d.mo)}-${pad(d.d)}`;
+  }
+  if (/^next week$/.test(t)) { const p = partsIn(now, tz), d = dateAdd(p.y, p.mo, p.d, 7); return `${d.y}-${pad(d.mo)}-${pad(d.d)}`; }
+  if (t === 'tomorrow' || /^(next |this )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/.test(t)) return key(dayRange(t, now, tz)[0] + 12 * 36e5);
+  return '';
+}
+
 // Fetches and caches the calendar. getUrl() returns the private address (or '').
 function createCalendar({ getUrl, fetchImpl = (...a) => fetch(...a), ttlMs = 10 * 60000, now = () => Date.now(), tz = null }) {
   let cache = null, cachedUrl = '', at = 0;
@@ -265,4 +283,4 @@ function createCalendar({ getUrl, fetchImpl = (...a) => fetch(...a), ttlMs = 10 
   return { ready, events, day, upcoming };
 }
 
-module.exports = { spokenWhen, parseICS, between, dayRange, speakDay, dueSoon, warningLine, bookUrl, parseWhen, createCalendar, zoned, tzName, LINK };
+module.exports = { dayKey, spokenWhen, parseICS, between, dayRange, speakDay, dueSoon, warningLine, bookUrl, parseWhen, createCalendar, zoned, tzName, LINK };

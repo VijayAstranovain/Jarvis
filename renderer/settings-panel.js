@@ -16,6 +16,7 @@
     notifications: { nav: 'Notifications', icon: ic('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'), title: 'Notifications', intro: 'Jarvis tells you when a message comes in on the PC, and replies for you. Nothing is ever sent without your OK.' },
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
+    social: { nav: 'Social', icon: ic('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>'), title: 'Social', intro: 'Your YouTube channel and Facebook Page: how they are doing, comments waiting for an answer, scheduled posts and a content calendar. Every reply and post waits for your OK.' },
     hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
   };
@@ -193,6 +194,22 @@
       ])
     ].join('');
 
+    if (v === 'social') return [
+      group('YouTube', [
+        row('Your channel', 'Its @handle (for example @astranova) or the channel link.', text('youtubeChannel', '@yourchannel')),
+        row('YouTube key', 'Free. In Google Cloud turn on <b>YouTube Data API v3</b>, then Credentials › Create credentials › API key. It only reads public numbers and comments, so a YouTube reply opens the comment with your reply copied: you press Reply.', key('youtubeApiKey', 'youtube'))
+      ]),
+      group('Facebook Page', [
+        row('Page ID', 'In your Page: About › Page transparency, or the number in the Page link.', text('facebookPageId', '1234567890')),
+        row('Page token', 'In Meta’s Graph API Explorer pick your Page under “User or Page” with pages_read_engagement, pages_manage_posts and pages_manage_engagement, then copy the token. It stays on this PC, never shown again.', key('facebookPageToken', 'facebook', 'Paste the Page token'))
+      ]),
+      group('', [
+        row('Check it', 'Reads your channel and Page names.', `<div class="btns"><button data-do="socialTest">Test</button></div>`),
+        row('Replies and posts', '“Reply to C2 saying thank you”, “schedule a post for Friday 6 PM about the new plots”. Shown on a card and read out first; nothing goes out without your yes.', status(true, 'Asks you')),
+        row('Content calendar', '“Plan a reel for Monday about the site visit”, “what’s on my content calendar this week?” Kept on this PC.', '')
+      ])
+    ].join('');
+
     if (v === 'hermes') return [
       `<div class="hero" id="hermes-hero"><div><b>Checking Hermes…</b><p>One moment.</p></div></div>`,
       group('', [
@@ -329,7 +346,7 @@
     q('[data-go]').forEach(a => a.onclick = () => { const b = document.querySelector(`#nav [data-v="${a.dataset.go}"]`); if (b) b.click(); });
     q('[data-do]').forEach(b => b.onclick = async () => {
       const d = b.dataset.do;
-      try { const r = await call(d); window.toast && window.toast((d === 'checkUpdates' || d === 'calendarTest') && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
+      try { const r = await call(d); window.toast && window.toast((d === 'checkUpdates' || d === 'calendarTest' || d === 'socialTest') && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
     q('[data-hermes]').forEach(b => b.onclick = async () => {
