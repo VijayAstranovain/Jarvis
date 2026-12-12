@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -154,6 +154,15 @@ app.whenReady().then(async () => {
     const cc = await js(`window.acc.call('config')`);
     ok(cc.data.has.calendarIcsUrl && cc.data.cfg.meetingWarnMinutes === 5 && !JSON.stringify(cc.data).includes('secret123'), 'the calendar address is kept on the PC and never sent to the window');
     await js(`window.acc.call('saveConfig', { calendarIcsUrl: '', meetingWarnMinutes: 10 })`);
+    // #14 Social page: channel and Page id save, the key and token are kept on the PC and never shown, Test explains what's missing.
+    await js(`document.querySelector('[data-v="social"]').click()`); await wait(500);
+    ok(await js(`!!document.querySelector('[data-k="youtubeChannel"]') && !!document.querySelector('input[data-key="youtubeApiKey"]') && !!document.querySelector('[data-k="facebookPageId"]') && !!document.querySelector('input[data-key="facebookPageToken"]') && !!document.querySelector('[data-do="socialTest"]') && /YouTube Data API v3/.test(document.querySelector('main').textContent)`), 'Social page asks for the YouTube channel and key, the Facebook Page and token');
+    const stt = await js(`window.acc.call('socialTest')`);
+    ok(!stt.ok && /first/.test(stt.error), 'Social Test says what to add first (' + (stt.error || '') + ')');
+    await js(`window.acc.call('saveConfig', { youtubeChannel: '@smoke', youtubeApiKey: 'AIza-smoke-key', facebookPageId: '123', facebookPageToken: 'EAA-smoke-token' })`);
+    const sc = await js(`window.acc.call('config')`);
+    ok(sc.data.cfg.youtubeChannel === '@smoke' && sc.data.has.youtubeApiKey && sc.data.has.facebookPageToken && !JSON.stringify(sc.data).includes('smoke-key') && !JSON.stringify(sc.data).includes('smoke-token'), 'the YouTube key and Page token are kept on the PC and never sent to the window');
+    await js(`window.acc.call('saveConfig', { youtubeChannel: '', youtubeApiKey: '', facebookPageId: '', facebookPageToken: '' })`);
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);

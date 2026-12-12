@@ -95,6 +95,10 @@ const notifications = notify.createNotifications({
 // Calendar (#13): his calendar's private address lives in local settings; read, warned before meetings, briefed in the morning.
 const calendarLib = require('./src/calendar');
 const calendar = calendarLib.createCalendar({ getUrl: () => cfg.calendarIcsUrl || '' });
+// Social media (#14): his YouTube channel and Facebook Page (keys in local settings), and a content calendar on this PC.
+const socialLib = require('./src/social');
+const contentPlan = socialLib.createContentCalendar(path.join(store.dir, 'content-calendar.json'));
+const social = socialLib.createSocial({ getConfig: () => cfg, plan: contentPlan, openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t) });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
 // ---------------------------------------------------------------- window
@@ -203,6 +207,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
+  social,
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
@@ -276,6 +281,7 @@ async function briefingText() {
   if (calendar.ready()) {
     try { parts.push((await calendar.day('today')).text); } catch (e) { parts.push(`I couldn't read your calendar: ${reply.reason(e)}.`); }
   } else parts.push('Your calendar is not connected yet; add it in Settings, Calendar.');
+  if (contentPlan.between(today(), today() + '~').length) parts.push(await social.calendar({ range: 'today' }).catch(() => ''));
   if (cfg.hermes !== false && await hermes.health().catch(() => false)) {
     try {
       const r = await hermes.ask("Which of my reminders or routines are due today? One short sentence. If none, reply exactly: none.", { timeoutMs: 25000 });
@@ -459,7 +465,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context() },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -990,13 +996,13 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1007,6 +1013,8 @@ const HELP = {
   github: 'https://github.com/settings/tokens/new?scopes=repo,notifications,read:org&description=Jarvis',
   hostinger: 'https://hpanel.hostinger.com/profile/api',
   gcal: 'https://calendar.google.com/calendar/r/settings',
+  youtube: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+  facebook: 'https://developers.facebook.com/tools/explorer/',
   groq: 'https://console.groq.com/keys',
   openai: 'https://platform.openai.com/api-keys',
   openrouter: 'https://openrouter.ai/settings/keys',
@@ -1152,6 +1160,7 @@ function setupAccountsIpc() {
     const { list } = await calendar.day('week');
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
+  h('socialTest', () => social.test());
   h('hermesInstall', () => { hermes.install(); return true; });
   h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
   h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));

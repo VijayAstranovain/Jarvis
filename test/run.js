@@ -1122,7 +1122,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.ok(A.CATALOG.calendar_check && A.CATALOG.calendar_book && A.CATALOG.briefing && !A.CATALOG.calendar_book.risky);
     assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }), /"calendar_book"/);
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(main, /SECRET_KEYS = \['calendarIcsUrl'/);   // the address never reaches the settings window
+    assert.match(main, /SECRET_KEYS = \[[^\]]*'calendarIcsUrl'/);   // the address never reaches the settings window
     assert.match(main, /calendarLib\.dueSoon/); assert.match(main, /lastBriefed\(\) !== today\(\)/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /Secret address in iCal format/);
   });
@@ -1133,6 +1133,143 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.equal(await ex({ type: 'calendar_book', title: 'Call', when: '2026-12-12T15:00' }), null);
     assert.match(opened[0], /calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=Call/);
     assert.equal(await ex({ type: 'briefing' }), 'Good morning, sir.');
+  });
+}
+
+
+// ---- #14 Social media manager
+{
+  const S = require('../src/social');
+  const C = require('../src/calendar');
+  const tz = 'Asia/Kolkata';
+  const now = C.zoned(2026, 12, 12, 10, 0, 0, tz);   // Saturday 12 Dec, 10 AM
+  test('social: dates he says become a day on his calendar', () => {
+    assert.equal(C.dayKey('today', now, tz), '2026-12-12');
+    assert.equal(C.dayKey('tomorrow', now, tz), '2026-12-13');
+    assert.equal(C.dayKey('friday', now, tz), '2026-12-18');
+    assert.equal(C.dayKey('on monday', now, tz), '2026-12-14');
+    assert.equal(C.dayKey('in 3 days', now, tz), '2026-12-15');
+    assert.equal(C.dayKey('next week', now, tz), '2026-12-19');
+    assert.equal(C.dayKey('2026-12-25', now, tz), '2026-12-25');
+    assert.equal(C.dayKey('someday', now, tz), '');
+  });
+  test('social: his channel as a handle, a link or an id', () => {
+    assert.deepEqual(S.channelRef('@astranova'), { handle: '@astranova' });
+    assert.deepEqual(S.channelRef('https://www.youtube.com/@astra.nova'), { handle: '@astra.nova' });
+    assert.deepEqual(S.channelRef('https://youtube.com/channel/UCabcdefghijklmnopqrstuv'), { id: 'UCabcdefghijklmnopqrstuv' });
+    assert.deepEqual(S.channelRef('astranova'), { handle: '@astranova' });
+    assert.equal(S.channelRef(''), null);
+  });
+  test('social: only comments nobody has answered, never his own, newest first', () => {
+    const yt = S.waitingYouTube([
+      { id: 't1', snippet: { videoId: 'v1', totalReplyCount: 0, topLevelComment: { snippet: { authorDisplayName: 'Ravi', authorChannelId: { value: 'UCx' }, textOriginal: 'Price of the plot?', publishedAt: '2026-12-11T10:00:00Z' } } } },
+      { id: 't2', snippet: { videoId: 'v1', totalReplyCount: 2, topLevelComment: { snippet: { authorDisplayName: 'Old', textOriginal: 'answered', publishedAt: '2026-12-11T11:00:00Z' } } } },
+      { id: 't3', snippet: { videoId: 'v2', totalReplyCount: 0, topLevelComment: { snippet: { authorDisplayName: 'Me', authorChannelId: { value: 'UCme' }, textOriginal: 'pinned note', publishedAt: '2026-12-11T12:00:00Z' } } } },
+      { id: 't4', snippet: { videoId: 'v2', totalReplyCount: 0, topLevelComment: { snippet: { authorDisplayName: 'Sita', textOriginal: 'Loved it', publishedAt: '2026-12-11T13:00:00Z' } } } }
+    ], 'UCme');
+    assert.deepEqual(yt.map(c => c.who), ['Sita', 'Ravi']);
+    const fb = S.waitingFacebook([{ id: 'p1', message: 'New plots open', comments: { data: [
+      { id: 'c1', message: 'Location?', from: { id: '9', name: 'Kiran' }, created_time: '2026-12-11T09:00:00+0000', comment_count: 0 },
+      { id: 'c2', message: 'Thanks!', from: { id: 'PAGE', name: 'Astranova' }, created_time: '2026-12-11T10:00:00+0000', comment_count: 0 },
+      { id: 'c3', message: 'Done deal', from: { id: '8', name: 'Anil' }, comment_count: 1 }
+    ] } }], 'PAGE');
+    assert.deepEqual(fb.map(c => [c.who, c.id, c.postId]), [['Kiran', 'c1', 'p1']]);
+  });
+  test('social: one short spoken line per platform, Indian number style', () => {
+    assert.equal(S.speakYouTube({ subs: '125000', waiting: 3, latest: { title: 'Site visit', views: '820', likes: '41' } }), 'YouTube: 1.3 lakh subscribers, and 3 comments waiting for an answer. Your latest video, Site visit, has 820 views and 41 likes.');
+    assert.equal(S.speakYouTube({ subs: '1', waiting: 0 }), 'YouTube: 1 subscriber, no comments waiting.');
+    assert.equal(S.speakFacebook({ name: 'Astranova', followers: 5300, waiting: 1, scheduled: 2 }), 'Facebook (Astranova): 5,300 followers, 1 comment waiting for an answer, 2 posts scheduled.');
+  });
+  test('social: Facebook schedules only 10 minutes to 30 days ahead', () => {
+    assert.throws(() => S.checkSchedule(now + 5 * 60000, now), /10 minutes/);
+    assert.throws(() => S.checkSchedule(now + 40 * 864e5, now), /30 days/);
+    assert.equal(S.checkSchedule(now + 3600000, now), Math.floor((now + 3600000) / 1000));
+  });
+  // A fake YouTube and Facebook.
+  const fakeFetch = (calls, { badToken = false } = {}) => async (url, opts = {}) => {
+    calls.push({ url, opts });
+    const j = b => ({ ok: true, status: 200, json: async () => b });
+    if (badToken && /graph\.facebook/.test(url)) return { ok: false, status: 400, json: async () => ({ error: { message: 'Error validating access token: Session has expired', code: 190 } }) };
+    if (/youtube\/v3\/channels/.test(url)) return j({ items: [{ id: 'UCme', snippet: { title: 'Astranova' }, statistics: { subscriberCount: '1240', viewCount: '50000', videoCount: '30' }, contentDetails: { relatedPlaylists: { uploads: 'UUme' } } }] });
+    if (/playlistItems/.test(url)) return j({ items: [{ contentDetails: { videoId: 'v9' } }] });
+    if (/youtube\/v3\/videos/.test(url)) return j({ items: [{ id: 'v9', snippet: { title: 'Plots in Shadnagar' }, statistics: { viewCount: '820', likeCount: '0' } }] });
+    if (/commentThreads/.test(url)) return j({ items: [{ id: 'yc1', snippet: { videoId: 'v9', totalReplyCount: 0, topLevelComment: { snippet: { authorDisplayName: 'Ravi', textOriginal: 'What is the price per yard?', publishedAt: '2026-12-11T10:00:00Z' } } } }] });
+    if (/scheduled_posts/.test(url)) return j({ data: [{ id: 's1', message: 'Diwali offer', scheduled_publish_time: 1 }] });
+    if (/\/posts\?/.test(url)) return j({ data: [{ id: 'p1', message: 'New plots', comments: { data: [{ id: 'fc1', message: 'Is it DTCP approved?', from: { id: '5', name: 'Kiran' }, created_time: '2026-12-11T12:00:00+0000', comment_count: 0 }] } }] });
+    if (/graph\.facebook\.com\/v21\.0\/PAGE\?/.test(url)) return j({ name: 'Astranova', followers_count: 5300 });
+    if (opts.method === 'POST') return j({ id: 'new1' });
+    return { ok: false, status: 404, json: async () => ({ error: { message: 'not found' } }) };
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-social-'));
+  const conf = { youtubeApiKey: 'AIza-test', youtubeChannel: '@astranova', facebookPageId: 'PAGE', facebookPageToken: 'EAAtoken' };
+  atest('social: stats, comments with refs, and replies only through the right door', async () => {
+    const calls = [], opened = [], copied = [];
+    const plan = S.createContentCalendar(path.join(dir, 'a.json'), { now: () => now, tz });
+    const s = S.createSocial({ getConfig: () => conf, plan, fetchImpl: fakeFetch(calls), openExternal: async u => opened.push(u), copy: t => copied.push(t), now: () => now, tz });
+    assert.equal(await s.check({ platform: 'all' }), 'YouTube: 1,240 subscribers, and 1 comment waiting for an answer. Your latest video, Plots in Shadnagar, has 820 views. Facebook (Astranova): 5,300 followers, 1 comment waiting for an answer, 1 post scheduled.');
+    assert.ok(calls.some(c => /forHandle=%40astranova/.test(c.url)), 'the channel is found by its handle');
+    const said = await s.comments({});
+    assert.match(said, /^2 comments waiting\. Kiran on Facebook: "Is it DTCP approved\?"\. Ravi on YouTube: "What is the price per yard\?"\. Tell me what to reply\.$/);
+    assert.match(s.context(), /C\d+ · facebook · Kiran/);
+    // Facebook: posted as the Page, to that comment.
+    assert.equal(await s.reply({ ref: 'Kiran', text: 'Yes, DTCP approved.' }), 'Replied to Kiran on Facebook.');
+    const p = calls.find(c => c.opts.method === 'POST');
+    assert.match(p.url, /v21\.0\/fc1\/comments$/); assert.match(p.opts.body, /message=Yes%2C\+DTCP\+approved\./); assert.ok(!/EAAtoken/.test(p.url), 'the token never goes in the address');
+    // YouTube: opens the comment with the reply copied (the key can't post).
+    assert.match(await s.reply({ ref: 'Ravi', text: '₹4,500 a yard.' }), /open on YouTube.*Press Reply/);
+    assert.equal(opened[0], 'https://www.youtube.com/watch?v=v9&lc=yc1'); assert.equal(copied[0], '₹4,500 a yard.');
+    await assert.rejects(s.reply({ ref: 'nobody', text: 'x' }), /don't have that comment/);
+  });
+  atest('social: posts and schedules on Facebook, keeps the content calendar, friendly errors', async () => {
+    const calls = [];
+    const plan = S.createContentCalendar(path.join(dir, 'b.json'), { now: () => now, tz });
+    const s = S.createSocial({ getConfig: () => conf, plan, fetchImpl: fakeFetch(calls), now: () => now, tz });
+    assert.equal(await s.post({ platform: 'facebook', text: 'Site visit this Sunday!', when: '2026-12-13T18:00' }), 'Scheduled on Facebook for Sunday at 6 PM.');
+    const p = calls.find(c => c.opts.method === 'POST');
+    assert.match(p.url, /PAGE\/feed$/); assert.match(p.opts.body, /published=false/); assert.match(p.opts.body, new RegExp('scheduled_publish_time=' + Math.floor(C.zoned(2026, 12, 13, 18, 0, 0, tz) / 1000)));
+    assert.equal(await s.post({ text: 'Open now', when: 'now' }), 'Posted on your Facebook Page.');
+    await assert.rejects(s.post({ text: 'x', when: '2026-12-12T10:05' }), /10 minutes/);
+    assert.match(await s.post({ platform: 'youtube', text: 'Shorts on plot sizes', when: 'friday' }), /YouTube Studio; I put it on your content calendar/);
+    assert.match(s.addPlan({ date: 'monday', platform: 'instagram', idea: 'Reel of the site' }), /content calendar for Monday, December 14/);
+    assert.equal(await s.calendar({ range: 'week' }), 'Content calendar this week: Saturday, Open now (Facebook); Sunday, Site visit this Sunday! (Facebook, scheduled); Monday, Reel of the site (Instagram); Friday, Shorts on plot sizes (YouTube).');
+    assert.equal(await s.calendar({ range: 'today' }), 'Content calendar today: Open now (Facebook).');
+    assert.equal(await s.calendar({ range: 'monday' }), 'Content calendar on Monday: Monday, Reel of the site (Instagram).');
+    const bad = S.createSocial({ getConfig: () => conf, plan, fetchImpl: fakeFetch([], { badToken: true }), now: () => now, tz });
+    assert.match(await bad.check({ platform: 'facebook' }), /couldn't read Facebook: Facebook refused the Page token \(it may have expired\)\. Paste a new one in Settings › Social\./);
+    const none = S.createSocial({ getConfig: () => ({}), plan });
+    await assert.rejects(none.check({}), /Settings › Social/);
+    assert.equal(none.ready(), false);
+  });
+  test('social: quick commands, safe reads, replies and posts ask first, the brain and app know it', () => {
+    const intents = require('../src/intents');
+    const q = t => (intents.match(t) || { actions: [{}] }).actions[0];
+    assert.deepEqual(q('how is my YouTube doing?'), { type: 'social_check', platform: 'youtube' });
+    assert.deepEqual(q('Jarvis, Facebook page stats'), { type: 'social_check', platform: 'facebook' });
+    assert.deepEqual(q('how are my socials doing'), { type: 'social_check', platform: 'all' });
+    assert.deepEqual(q('any comments to answer?'), { type: 'social_comments', platform: 'all' });
+    assert.deepEqual(q("what's on my content calendar this week"), { type: 'content_calendar', range: 'week' });
+    assert.equal(intents.match('search YouTube for plot videos'), null);
+    assert.equal(q('what is on my calendar today').type, 'calendar_check');
+    const A = require('../src/actions');
+    const n = A.normalize([{ type: 'social_reply', ref: 'C1', text: 'x', risky: false }, { type: 'social_post', text: 'x' }, { type: 'social_check' }, { type: 'content_plan', idea: 'x' }]);
+    assert.deepEqual(n.map(a => a.risky), [true, true, false, false]);
+    assert.match(A.describe({ type: 'social_post', text: 'Diwali offer', when: '2026-12-14T18:00' }), /^Schedule on your Facebook Page for 2026-12-14 at 18:00\n\nDiwali offer/);
+    const B = require('../src/brain');
+    assert.match(B.buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { social: 'C1 · youtube · Ravi: price?' }), /social_reply and the ref[\s\S]*C1 · youtube · Ravi/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"social_post"/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /SECRET_KEYS = \['youtubeApiKey', 'facebookPageToken'/);
+    assert.match(main, /social: social\.context\(\)/); assert.match(main, /h\('socialTest'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), /'socialTest'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /YouTube Data API v3/);
+  });
+  atest('social: the executor runs every social action', async () => {
+    const seen = [];
+    const fake = new Proxy({}, { get: (_t, k) => async a => { seen.push(k); return k; } });
+    const ex = require('../src/actions').createExecutor({ social: fake });
+    for (const type of ['social_check', 'social_comments', 'social_reply', 'social_post', 'content_plan', 'content_calendar']) await ex({ type });
+    assert.deepEqual(seen, ['check', 'comments', 'reply', 'post', 'addPlan', 'calendar']);
+    await assert.rejects(require('../src/actions').createExecutor({})({ type: 'social_check' }), /not available/);
   });
 }
 
