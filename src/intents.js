@@ -17,6 +17,18 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Follow-ups (#15): "send the follow-ups", "who do I need to follow up with", "follow up with Ravi on Friday about the quote".
+  if (/^(?:please )?send (?:all |out )?(?:the |my |today'?s )?follow[ -]?ups?(?: now| for today)?$/i.test(t)) return plan('', [{ type: 'followup_send', ref: 'due' }]);
+  if (/\bfollow[ -]?ups?\b/i.test(t) && /\b(any|who|which|what|due|pending|list|check|today)\b/i.test(t) && !/\b(send|with)\b/i.test(t)) return plan('', [{ type: 'followup_list' }]);
+  if (/^who (?:do|should) i (?:need to )?follow[ -]?up with( today)?$/i.test(t)) return plan('', [{ type: 'followup_list' }]);
+  {
+    const DAY = '(today|tomorrow|(?:on |next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in \\d+ days?|in a week|next week)';
+    const NAME = "([\\p{L}]+(?: (?!(?:today|tomorrow|on|in|next|this|about|regarding|by|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b)[\\p{L}]+)?)";
+    const re = new RegExp(`^(?:please |remind me to |i need to |add a )?follow[ -]?up with ${NAME}(?: (?:by |on )?${DAY})?(?: (?:about|regarding|on|for) (.+?))?(?: (?:by |on )?${DAY})?$`, 'iu');
+    if ((m = t.match(re)) && !/^(him|her|them|everyone|all)$/i.test(m[1])) {
+      return plan('', [{ type: 'followup_add', name: m[1].replace(/\b\p{L}/gu, c => c.toUpperCase()), when: (m[2] || m[4] || 'tomorrow').toLowerCase(), about: m[3] || '' }]);
+    }
+  }
   // Social (#14): "how is my YouTube doing", "Facebook page stats", "any comments to answer", "what's on my content calendar".
   if (/\bcontent (calendar|plan)\b/i.test(t) && /\b(what|what's|whats|show|read|check|any|how)\b/i.test(t)) {
     const range = (t.match(/\b(today|tomorrow|this month|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i) || ['week'])[0].toLowerCase();

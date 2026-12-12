@@ -26,6 +26,7 @@ Rules:
 - Use "look" only when asked to look, see, read or check something with the camera or on the screen.
 - Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
 - For his calendar: "calendar_check" (what is on), "calendar_book" (book a meeting: work out "when" from the current time), "briefing" (brief me, how does my day look).
+- For following up with leads and clients on WhatsApp: "followup_add" (follow up with Ravi on Friday about the quote), "followup_list" (who is due), "followup_send" ("send the follow-ups" = ref "due"; for one person write the full message), "followup_done" (they replied, deal closed).
 - For his YouTube channel and Facebook Page: "social_check" (how are they doing), "social_comments" (comments to answer), "social_reply" (write the full reply), "social_post" (write the full post; work out "when" from the current time to schedule it), "content_plan" and "content_calendar" (his content calendar).
 - To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
 - Use "deep_task" for real multi-step work (research, writing files, coding).

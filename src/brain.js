@@ -21,7 +21,8 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
-    ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : ''
+    ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
+    ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : ''
   ].filter(Boolean).join('\n\n');
   return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
 You are calm, quick and a little witty, like a trusted butler. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
@@ -50,6 +51,7 @@ Rules:
 - Use "look" only when the user asks you to look, see, read or check something with the camera or on the screen.
 - Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
 - For his calendar: "calendar_check" (what is on), "calendar_book" (book a meeting: work out "when" from the current time), "briefing" (brief me, how does my day look).
+- For following up with leads and clients on WhatsApp: "followup_add" (follow up with Ravi on Friday about the quote), "followup_list" (who is due), "followup_send" ("send the follow-ups" = ref "due"; for one person write the full message), "followup_done" (they replied, deal closed).
 - For his YouTube channel and Facebook Page: "social_check" (how are they doing), "social_comments" (comments to answer), "social_reply" (write the full reply), "social_post" (write the full post; work out "when" from the current time to schedule it), "content_plan" and "content_calendar" (his content calendar).
 - To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
@@ -260,7 +262,8 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
-    ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : ''
+    ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
+    ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : ''
   ].filter(Boolean).join('\n\n');
   return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${ctx.speaker || cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }

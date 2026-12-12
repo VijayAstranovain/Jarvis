@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -163,6 +163,15 @@ app.whenReady().then(async () => {
     const sc = await js(`window.acc.call('config')`);
     ok(sc.data.cfg.youtubeChannel === '@smoke' && sc.data.has.youtubeApiKey && sc.data.has.facebookPageToken && !JSON.stringify(sc.data).includes('smoke-key') && !JSON.stringify(sc.data).includes('smoke-token'), 'the YouTube key and Page token are kept on the PC and never sent to the window');
     await js(`window.acc.call('saveConfig', { youtubeChannel: '', youtubeApiKey: '', facebookPageId: '', facebookPageToken: '' })`);
+    // #15 Follow-ups page: add someone from the form, they show with a Done button, Done takes them off.
+    await js(`document.querySelector('[data-v="followups"]').click()`); await wait(500);
+    ok(await js(`!!document.querySelector('[data-fu="name"]') && !!document.querySelector('[data-fu-add]') && !!document.querySelector('[data-k="followupEveryDays"]') && document.querySelector('#fu-list').dataset.count === '0'`), 'Follow-ups page has the add form, how-often settings and an empty list');
+    await js(`(() => { const v = { name: 'Smoke Ravi', phone: '9848012345', about: 'the quote', when: 'friday' }; for (const k in v) document.querySelector('[data-fu="' + k + '"]').value = v[k]; document.querySelector('[data-fu-add]').click(); })()`); await wait(800);
+    ok(await js(`document.querySelector('#fu-list').dataset.count === '1' && /Smoke Ravi/.test(document.querySelector('#fu-list').textContent) && /About the quote/.test(document.querySelector('#fu-list').textContent)`), 'adding a follow-up from the form shows it in the list');
+    await shot(settings, 'settings-followups');
+    await js(`document.querySelector('[data-fu-done]').click()`); await wait(800);
+    ok(await js(`document.querySelector('#fu-list').dataset.count === '0'`), 'Done takes them off the list');
+    await js(`document.querySelector('[data-v="social"]').click()`); await wait(400); await shot(settings, 'settings-social');
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
     const c = await js(`window.acc.call('config')`);

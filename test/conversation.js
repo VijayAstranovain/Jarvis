@@ -53,6 +53,8 @@ const TURNS = [
   ['Brief me', ['briefing', 'calendar_check'], 'morning briefing'],
   ['Schedule a Facebook post for Sunday 6 pm saying site visit this weekend, everyone welcome', ['social_post'], 'schedule a post (asks first)'],
   ['Plan a YouTube short for Monday about plot sizes', ['content_plan'], 'content calendar'],
+  ['Follow up with Ravi on Friday about the quote', ['followup_add'], 'follow-up list'],
+  ['Ravi replied, take him off my follow-ups', ['followup_done'], 'follow-up done'],
   ['Go to amazon.in and find the price of Tata tea 1 kg', ['browse'], 'browser operator'],
   ['Remember that my favourite colour is blue', [], 'memory'],
   ['What is my favourite colour?', [], 'memory recall'],
