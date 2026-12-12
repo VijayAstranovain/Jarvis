@@ -98,6 +98,11 @@ const calendar = calendarLib.createCalendar({ getUrl: () => cfg.calendarIcsUrl |
 // Social media (#14): his YouTube channel and Facebook Page (keys in local settings), and a content calendar on this PC.
 const socialLib = require('./src/social');
 const contentPlan = socialLib.createContentCalendar(path.join(store.dir, 'content-calendar.json'));
+// WhatsApp follow-ups (#15): leads and clients to chase, kept on this PC; each message waits for his OK.
+const followupsLib = require('./src/followups');
+const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 'followups.json'), settings: () => cfg });
+const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
+const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 const social = socialLib.createSocial({ getConfig: () => cfg, plan: contentPlan, openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t) });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
@@ -207,7 +212,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  social,
+  social, followups,
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
@@ -281,6 +286,7 @@ async function briefingText() {
   if (calendar.ready()) {
     try { parts.push((await calendar.day('today')).text); } catch (e) { parts.push(`I couldn't read your calendar: ${reply.reason(e)}.`); }
   } else parts.push('Your calendar is not connected yet; add it in Settings, Calendar.');
+  if (followupStore.due().length) { parts.push(followups.list()); nudgedFollowups(true); }
   if (contentPlan.between(today(), today() + '~').length) parts.push(await social.calendar({ range: 'today' }).catch(() => ''));
   if (cfg.hermes !== false && await hermes.health().catch(() => false)) {
     try {
@@ -318,6 +324,28 @@ async function calendarTick() {
     catch (e) { log('briefing failed: ' + e.message); }
     finally { briefingNow = false; }
   }
+}
+
+// Follow-ups due (#15): once a day, when he's here and Jarvis is free, a card and one spoken line.
+const nudgeFile = () => path.join(store.dir, 'followups-nudge.json');
+function nudgedFollowups(set = false) {
+  if (set) { try { fs.writeFileSync(nudgeFile(), JSON.stringify({ day: today() })); } catch {} return true; }
+  try { return JSON.parse(fs.readFileSync(nudgeFile(), 'utf8')).day === today(); } catch { return false; }
+}
+function followupTick() {
+  const due = followupStore.due();
+  if (!due.length || nudgedFollowups()) return;
+  const [hh, mm] = String(cfg.briefingTime || '08:30').split(':').map(Number);
+  const d = new Date();
+  if (d.getHours() * 60 + d.getMinutes() < (hh || 0) * 60 + (mm || 0) || d.getHours() >= 20) return;
+  const here = !(cfg.presence && cfg.camera !== false) || lastSeen.present;
+  if (!here || sleeping || busy || quiet() || briefingNow) return;
+  if (cfg.morningBriefing !== false && calendar.ready() && d.getHours() < 12 && lastBriefed() !== today()) return;   // the morning briefing says it
+  nudgedFollowups(true);
+  const line = followups.list();
+  send('alert', { title: 'Follow-ups due', detail: line, level: 'amber' });
+  log(`followups: ${due.length} due`);
+  say(line);
 }
 
 // ---------------------------------------------------------------- browser operator (#12)
@@ -465,7 +493,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context() },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -476,7 +504,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     store.saveMemory(memory);
 
     const speaking = early ? early.done : say(plan.say);
-    const list = actions.normalize(plan.actions);
+    const list = actions.normalize(followupsLib.expand(plan.actions, followupStore));   // "send the follow-ups": one message each, each asks first
     const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
@@ -657,6 +685,7 @@ function onNotifyLine(line) {
   if (!r.note || !notify.isWatched(r.note.app, cfg)) return;
   const item = inbox.add(r.note);
   if (!item) return;
+  if (/whatsapp/i.test(item.app)) { const f = followupStore.replied(item.title); if (f) log(`followups: ${f.id} replied on WhatsApp`); }   // they answered: off the list
   log(`notification ${item.ref} from ${item.app}`);
   send('alert', { title: item.title ? `${item.app} · ${item.title}` : item.app, detail: item.body.slice(0, 240), level: 'amber' });
   if (cfg.speakNotifications === false || sleeping) return;
@@ -1002,7 +1031,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1099,6 +1128,7 @@ function setupAccountsIpc() {
     for (const [k, v] of Object.entries(cfg)) if (!SECRET_KEYS.includes(k)) safe[k] = v;
     return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
+      followups: followupStore.open(),
       people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
   h('saveConfig', patch => {
@@ -1161,6 +1191,8 @@ function setupAccountsIpc() {
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
   h('socialTest', () => social.test());
+  h('followupAdd', a => { followups.add(a || {}); return followupStore.open(); });
+  h('followupDone', ({ id } = {}) => { followupStore.done(id); return followupStore.open(); });
   h('hermesInstall', () => { hermes.install(); return true; });
   h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
   h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));
@@ -1196,7 +1228,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
-  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); }
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak

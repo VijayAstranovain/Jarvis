@@ -1273,6 +1273,115 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+
+// ---- #15 WhatsApp follow-ups
+{
+  const F = require('../src/followups');
+  const C = require('../src/calendar');
+  const tz = 'Asia/Kolkata';
+  let clock = C.zoned(2026, 12, 12, 10, 0, 0, tz);   // Saturday 12 Dec
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-fu-'));
+  const mk = (name, settings = {}) => F.createFollowups({ file: path.join(dir, name + '.json'), now: () => clock, tz, settings: () => settings });
+  test('follow-ups: numbers become WhatsApp numbers (India by default)', () => {
+    assert.equal(F.phoneOf('+91 98480 12345'), '919848012345');
+    assert.equal(F.phoneOf('098480-12345'), '919848012345');
+    assert.equal(F.phoneOf('9848012345'), '919848012345');
+    assert.equal(F.phoneOf('+1 415 555 0100'), '14155550100');
+    assert.equal(F.phoneOf('12345'), '');
+  });
+  test('follow-ups: added once per person, due on the day he said, spoken in one line', () => {
+    const st = mk('a');
+    const r = st.add({ name: 'Ravi', about: 'the quote', when: 'friday', phone: '9848012345' });
+    assert.deepEqual([r.id, r.due, r.phone, r.kind, r.status], ['F1', '2026-12-18', '919848012345', 'lead', 'open']);
+    st.add({ name: 'ravi', when: 'today' });   // same person: updated, not added twice
+    assert.equal(st.open().length, 1); assert.equal(st.open()[0].due, '2026-12-12'); assert.equal(st.open()[0].about, 'the quote');
+    st.add({ name: 'Suresh Kumar', about: 'about the site visit', when: 'today', kind: 'client' });
+    st.add({ name: 'Anil', when: 'in 3 days' });
+    assert.equal(F.speakDue(st.due(), st.open()), 'Two follow-ups due: Ravi about the quote and Suresh about the site visit. Say "send the follow-ups" and I\'ll show you each message first.'.replace('Two', '2'));
+    assert.match(F.speakDue([], st.open().filter(f => f.name === 'Anil')), /^Nothing due today\. One follow-up coming up; next is Anil on Tuesday\.$/);
+    assert.match(F.speakDue([], []), /No follow-ups on your list/);
+    assert.throws(() => st.add({ name: '' }), /Who should I follow up with/);
+    assert.throws(() => st.add({ name: 'X', when: 'whenever' }), /which day/);
+  });
+  test('follow-ups: the message is short and polite; later ones are a gentle nudge', () => {
+    assert.equal(F.draftText({ name: 'Ravi Teja', about: 'about the quote.', times: 0 }), "Hi Ravi, just following up on the quote. Let me know if you have any questions or if there's anything I can help with.");
+    assert.equal(F.draftText({ name: 'Ravi', about: 'the quote', times: 1 }), "Hi Ravi, checking in again about the quote. Happy to help whenever you're ready.");
+    assert.equal(F.draftText({ name: 'Ravi', times: 0 }), "Hi Ravi, just following up. Let me know if you have any questions or if there's anything I can help with.");
+  });
+  test('follow-ups: "send the follow-ups" becomes one message per person, each asking first; nothing due just lists', () => {
+    const st = mk('b');
+    st.add({ name: 'Ravi', about: 'the quote', when: 'today' }); st.add({ name: 'Sita', when: 'today' }); st.add({ name: 'Later', when: 'friday' });
+    const A = require('../src/actions');
+    const out = A.normalize(F.expand([{ type: 'followup_send', ref: 'due' }, { type: 'open_app', name: 'chrome' }], st));
+    assert.deepEqual(out.map(a => [a.type, a.name || a.name, a.risky]), [['followup_send', 'Ravi', true], ['followup_send', 'Sita', true], ['open_app', 'chrome', false]]);
+    assert.match(A.describe(out[0]), /^WhatsApp follow-up to Ravi\n\nHi Ravi, just following up on the quote\./);
+    // A message for one person by name is left as the brain wrote it.
+    assert.deepEqual(F.expand([{ type: 'followup_send', ref: 'Ravi', text: 'Hi Ravi!' }], st), [{ type: 'followup_send', ref: 'Ravi', text: 'Hi Ravi!' }]);
+    assert.deepEqual(F.expand([{ type: 'followup_send', ref: 'due' }], mk('empty')).map(a => [a.type, a.risky]), [['followup_list', false]]);
+  });
+  atest('follow-ups: sent through Hermes when it runs, a WhatsApp draft otherwise; comes back until they reply', async () => {
+    clock = C.zoned(2026, 12, 12, 10, 0, 0, tz);
+    const st = mk('c', { followupEveryDays: 2, followupMaxTimes: 2 });
+    st.add({ name: 'Ravi', about: 'the quote', when: 'today', phone: '9848012345' });
+    st.add({ name: 'Sita', when: 'today' });
+    st.add({ name: 'Kiran', when: 'today' });
+    const asked = [], opened = [];
+    let hermesUp = true;
+    const fa = F.createFollowupActions({ store: st, hermes: { ask: async r => { asked.push(r); return 'sent'; } }, hermesReady: () => hermesUp, openExternal: async u => opened.push(u) });
+    assert.equal(await fa.send({ ref: 'F1', text: 'Hi Ravi, any update on the quote?' }), 'Follow-up sent to Ravi on WhatsApp.');
+    assert.equal(asked[0], 'Send a WhatsApp message to Ravi (+919848012345): "Hi Ravi, any update on the quote?"');
+    assert.equal(st.find('F1').due, '2026-12-14'); assert.equal(st.find('F1').times, 1);
+    hermesUp = false;
+    assert.equal(await fa.send({ ref: 'Sita' }), 'The follow-up is ready in WhatsApp. Pick Sita and press send.');
+    assert.match(opened[0], /^whatsapp:\/\/send\?text=Hi%20Sita%2C%20just%20following%20up\./);
+    // Second and last nudge: off the list with "no reply".
+    clock = C.zoned(2026, 12, 14, 10, 0, 0, tz);
+    assert.deepEqual(st.due().map(f => f.name), ['Kiran', 'Ravi', 'Sita']);
+    await fa.send({ ref: 'Ravi' });
+    assert.match(opened[1], /^https:\/\/wa\.me\/919848012345\?text=Hi%20Ravi%2C%20checking%20in%20again/);
+    assert.equal(st.list().find(f => f.name === 'Ravi').status, 'no reply');
+    // Sita answers on WhatsApp: off the list. Someone not followed up yet isn't closed by a message.
+    assert.equal(st.replied('Sita').status, 'replied');
+    assert.equal(st.replied('Kiran'), null);
+    assert.equal(fa.done({ ref: 'Kiran' }), 'Kiran is off your follow-up list.');
+    assert.deepEqual(st.open(), []);
+    await assert.rejects(fa.send({ ref: 'Nobody' }), /isn't on your follow-up list/);
+    assert.throws(() => fa.done({ ref: 'Nobody' }), /isn't on your follow-up list/);
+    assert.match(fa.add({ name: 'Anil', when: 'tomorrow', about: 'the brochure' }), /^I'll remind you to follow up with Anil tomorrow about the brochure\. Tell me the number/);
+  });
+  test('follow-ups: quick commands, the brain knows it, the app wires the list, the nudge and the reply check', () => {
+    const intents = require('../src/intents');
+    const q = t => (intents.match(t) || { actions: [null] }).actions[0];
+    assert.deepEqual(q('Jarvis, follow up with Ravi on Friday about the quote'), { type: 'followup_add', name: 'Ravi', when: 'friday', about: 'the quote' });
+    assert.deepEqual(q('remind me to follow up with suresh kumar tomorrow about the site visit'), { type: 'followup_add', name: 'Suresh Kumar', when: 'tomorrow', about: 'the site visit' });
+    assert.deepEqual(q('follow up with Anil about the brochure in 3 days'), { type: 'followup_add', name: 'Anil', when: 'in 3 days', about: 'the brochure' });
+    assert.deepEqual(q('send the follow-ups'), { type: 'followup_send', ref: 'due' });
+    assert.deepEqual(q('any follow ups today?'), { type: 'followup_list' });
+    assert.deepEqual(q('who do I need to follow up with'), { type: 'followup_list' });
+    assert.equal(q('follow up with him'), null);
+    const A = require('../src/actions');
+    assert.deepEqual(A.normalize([{ type: 'followup_send', ref: 'F1', risky: false }, { type: 'followup_add', name: 'x' }, { type: 'followup_done', ref: 'x' }, { type: 'followup_list' }]).map(a => a.risky), [true, false, false, false]);
+    const B = require('../src/brain');
+    const bp = B.buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { followups: 'F1 · Ravi · lead · due 2026-12-12' });
+    assert.match(bp, /"followup_send"/); assert.match(bp, /follow-up list \(use the ref with followup_send or followup_done\):\nF1 · Ravi/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"followup_add"/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /followupsLib\.expand\(plan\.actions, followupStore\)/);
+    assert.match(main, /followupStore\.replied\(item\.title\)/);
+    assert.match(main, /followupTick\(\)/); assert.match(main, /h\('followupAdd'/);
+    const pre = fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8');
+    assert.match(pre, /'followupAdd', 'followupDone', 'forgetPerson'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /data-fu-done/);
+  });
+  atest('follow-ups: the executor runs every follow-up action', async () => {
+    const seen = [];
+    const fake = new Proxy({}, { get: (_t, k) => async () => { seen.push(k); return k; } });
+    const ex = require('../src/actions').createExecutor({ followups: fake });
+    for (const type of ['followup_add', 'followup_list', 'followup_send', 'followup_done']) await ex({ type });
+    assert.deepEqual(seen, ['add', 'list', 'send', 'done']);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

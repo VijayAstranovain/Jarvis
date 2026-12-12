@@ -16,6 +16,7 @@
     notifications: { nav: 'Notifications', icon: ic('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'), title: 'Notifications', intro: 'Jarvis tells you when a message comes in on the PC, and replies for you. Nothing is ever sent without your OK.' },
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
+    followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
     social: { nav: 'Social', icon: ic('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>'), title: 'Social', intro: 'Your YouTube channel and Facebook Page: how they are doing, comments waiting for an answer, scheduled posts and a content calendar. Every reply and post waits for your OK.' },
     hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
@@ -194,6 +195,25 @@
       ])
     ].join('');
 
+    if (v === 'followups') {
+      const list = C.followups || [];
+      const when = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      return [
+        group('Add someone', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Who and when</div><div class="sdesc">Or just say “Jarvis, follow up with Ravi on Friday about the quote”. The number stays on this PC; without one, WhatsApp opens for you to pick the chat.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-fu="name" placeholder="Name"><input class="f txt" data-fu="phone" placeholder="WhatsApp number"><input class="f txt" data-fu="about" placeholder="About (the quote)"><input class="f txt" data-fu="when" placeholder="When (friday, in 3 days)"><button data-fu-add>Add</button></div></div>`
+        ]),
+        `<div id="fu-list" data-count="${list.length}">` + group(list.length ? `${list.length} open` : '', list.length
+          ? list.map(f => row(esc(f.name) + (f.kind === 'client' ? ' · client' : ''), `${f.about ? 'About ' + esc(f.about) + ' · ' : ''}due ${esc(when(f.due))}${f.times ? ` · followed up ${f.times}×` : ''}${f.phone ? '' : ' · no number'}`, `<button class="ghost" data-fu-done="${esc(f.id)}">Done</button>`))
+          : [row('Nobody on the list', 'Say “follow up with Suresh tomorrow about the site visit”, or add someone above.', '')]) + '</div>',
+        group('How often', [
+          row('Again after', 'Days between follow-ups when there’s no reply. A WhatsApp from them takes them off the list.', `<input class="f txt num" type="number" min="1" max="30" step="1" data-k="followupEveryDays" value="${esc(C.cfg.followupEveryDays ?? 3)}">`),
+          row('At most', 'Follow-ups per person before Jarvis stops.', `<input class="f txt num" type="number" min="1" max="10" step="1" data-k="followupMaxTimes" value="${esc(C.cfg.followupMaxTimes ?? 3)}">`),
+          row('Sending', 'Every message is shown and read out first. Through Hermes’s WhatsApp when Hermes runs; otherwise a WhatsApp draft opens and you press send.', status(true, 'Asks you'))
+        ])
+      ].join('');
+    }
+
     if (v === 'social') return [
       group('YouTube', [
         row('Your channel', 'Its @handle (for example @astranova) or the channel link.', text('youtubeChannel', '@yourchannel')),
@@ -358,6 +378,11 @@
     if (v === 'hermes') hermesHero(main);
     if (v === 'hearing') micSection(main);
     if (v === 'voices') voiceSection(main);
+    q('[data-fu-add]').forEach(b => b.onclick = async () => {
+      const a = {}; q('[data-fu]').forEach(i => { a[i.dataset.fu] = i.value.trim(); });
+      try { C.followups = await call('followupAdd', a); rerender(); window.toast && window.toast('Added'); } catch (e) { window.toast && window.toast(e.message); }
+    });
+    q('[data-fu-done]').forEach(b => b.onclick = async () => { C.followups = await call('followupDone', { id: b.dataset.fuDone }); rerender(); window.toast && window.toast('Off the list'); });
     q('[data-forget-person]').forEach(b => b.onclick = async () => { const r = await call('forgetPerson', { name: b.dataset.forgetPerson }); C.people = (C.people || []).filter(p => p.name !== b.dataset.forgetPerson); C.facts = r.facts; rerender(); window.toast && window.toast('Forgotten'); });
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });
     const radar = () => { const r = { ...C.cfg.radar }; q('[data-radar]').forEach(el => { const k = el.dataset.radar; r[k] = k === 'enabled' ? el.classList.contains('on') : k === 'watch' ? el.value.split('\n') : Number(el.value); }); return r; };

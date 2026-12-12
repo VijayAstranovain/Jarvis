@@ -72,6 +72,14 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **Book:** *"Book a call with Ravi tomorrow at 3"* opens Google Calendar with the event filled in. You press **Save**, and Google asks you before sending any invite.
 - **Morning briefing:** once a day after 8:30 (your choice) and before noon, the first time he sees you, he tells you your day, plus Hermes's reminders when Hermes is running. Say *"brief me"* any time. Turn it off in Settings › Calendar.
 
+## Follow-ups on WhatsApp: "Jarvis, follow up with Ravi on Friday about the quote"
+
+- **Put someone on the list**: *"follow up with Ravi on Friday about the quote"*, *"remind me to follow up with Suresh tomorrow about the site visit"*, or add them (with their WhatsApp number) in Settings › **Follow-ups**. The list stays on this PC.
+- **When it's due** he tells you once that day (a card and one line, or in your morning briefing): *"2 follow-ups due: Ravi about the quote and Suresh about the site visit."* Ask *"any follow-ups today?"* any time.
+- *"Send the follow-ups"*: he writes a short, polite message for each (*"Hi Ravi, just following up on the quote…"*) and **shows and reads each one for your OK**. Or say exactly what to send: *"follow up with Ravi saying the revised quote is in your mail"*.
+- It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
+- No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
+
 ## Social media: "Jarvis, how is my YouTube doing?"
 
 - **Connect once** in Settings › **Social**: your YouTube channel (its @handle) with a free YouTube key, and your Facebook Page ID with a Page token. Both stay on this PC, never shown again. Press **Test**.
