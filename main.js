@@ -262,6 +262,7 @@ const execute = actions.createExecutor({
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
+  homeScan: () => homeScan(),
   guard,
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
@@ -326,6 +327,36 @@ const briefingFile = () => path.join(store.dir, 'briefing.json');
 const lastBriefed = () => { try { return JSON.parse(fs.readFileSync(briefingFile(), 'utf8')).day || ''; } catch { return ''; } };
 const today = () => new Date().toLocaleDateString('en-CA');
 // Today's calendar, plus Hermes's reminders when Hermes is running. Spoken as is.
+// ---------------------------------------------------------------- home devices (#20)
+// Only his home Wi-Fi: devices announcing themselves, a tiny hello to each address so Windows learns who is
+// there, and Windows' own neighbour list. The list is kept on this PC (Settings › Home devices).
+const homescanLib = require('./src/homescan');
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), homeScanLib: homescanLib };
+const homeDevicesFile = () => path.join(store.dir, 'home-devices.json');
+const homeDevices = () => { try { return JSON.parse(fs.readFileSync(homeDevicesFile(), 'utf8')); } catch { return { at: 0, list: [] }; } };
+let scanning = null;
+async function homeScan() {
+  if (scanning) return scanning;
+  scanning = (async () => {
+    const nets = homescanLib.homeNets();
+    if (!nets.length) throw new Error("This PC isn't on a home Wi-Fi network right now.");
+    const ssdpP = homescanLib.ssdpSearch();
+    for (const n of nets) await homescanLib.hello(n.base, { self: n.self });
+    const ssdp = await homescanLib.describe(await ssdpP);
+    let neighbours = [], gateway = '';
+    if (process.platform === 'win32') {
+      try { neighbours = homescanLib.parseNeighbours(await actions.ps('arp -a', 30000)); } catch (e) { log('home scan: ' + e.message); }
+      try { gateway = String(await actions.ps("(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop", 20000)).trim(); } catch {}
+    }
+    neighbours = neighbours.filter(n => nets.some(x => n.ip.startsWith(x.base + '.')));
+    const list = homescanLib.merge({ neighbours, ssdp: ssdp.filter(s => nets.some(x => s.ip.startsWith(x.base + '.'))), gateway, self: nets[0].self, named: cfg.homeNames || {} });
+    try { fs.writeFileSync(homeDevicesFile(), JSON.stringify({ at: Date.now(), list }, null, 1)); } catch {}
+    log(`home scan: ${list.length} devices`);
+    return homescanLib.spoken(list);
+  })();
+  try { return await scanning; } finally { scanning = null; }
+}
+
 async function briefingText() {
   const h = new Date().getHours();
   const parts = [`${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${cfg.name}.`];
@@ -1193,6 +1224,9 @@ function setupAccountsIpc() {
     try { return { ok: true, data: await fn(arg || {}) }; } catch (e) { return { ok: false, error: e.message }; }
   });
   h('state', () => ({ accounts: accounts.list(), presets: accountsLib.MAIL_PRESETS, encrypted: safeStorage.isEncryptionAvailable(), version: app.getVersion(), updatesFromConfig: Boolean(cfg.updateToken) }));
+  h('homeScan', async () => ({ said: await homeScan(), ...homeDevices() }));
+  h('homeDevices', () => ({ ...homeDevices(), ha: String(cfg.homeAssistantUrl || '').replace(/\/+$/, '') }));
+  h('homeOpen', ({ domain } = {}) => { const base = String(cfg.homeAssistantUrl || '').replace(/\/+$/, ''); if (!base || !/^[a-z_]+$/.test(String(domain || ''))) throw new Error('Add Home Assistant in Settings › Hermes first.'); shell.openExternal(`${base}/_my_redirect/config_flow_start?domain=${domain}`); return true; });
   h('help', ({ what }) => { if (HELP[what]) shell.openExternal(HELP[what]); });
   h('addEmail', async ({ email, password, provider = 'gmail', label, imap, smtp }) => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) throw new Error('Enter a full email address.');
@@ -1247,6 +1281,7 @@ function setupAccountsIpc() {
       followups: followupStore.open(),
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
+      home: { ...homeDevices(), ha: Boolean(cfg.homeAssistantUrl) },
       people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
   h('saveConfig', patch => {

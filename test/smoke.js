@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'guard', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -168,6 +168,19 @@ app.whenReady().then(async () => {
     const sc = await js(`window.acc.call('config')`);
     ok(sc.data.cfg.youtubeChannel === '@smoke' && sc.data.has.youtubeApiKey && sc.data.has.facebookPageToken && !JSON.stringify(sc.data).includes('smoke-key') && !JSON.stringify(sc.data).includes('smoke-token'), 'the YouTube key and Page token are kept on the PC and never sent to the window');
     await js(`window.acc.call('saveConfig', { youtubeChannel: '', youtubeApiKey: '', facebookPageId: '', facebookPageToken: '' })`);
+    // #20 Home devices: the list shows each device, its brand and how to connect. (No real scan here: the test
+    // machine's network isn't ours.)
+    {
+      const H = global.jarvisSmoke.homeScanLib;
+      const list = H.merge({ neighbours: [{ ip: '192.168.1.1', mac: '50:c7:bf:11:22:33' }, { ip: '192.168.1.12', mac: '8c:77:12:aa:bb:cc' }, { ip: '192.168.1.30', mac: '24:0a:c4:00:11:22' }], ssdp: [{ ip: '192.168.1.12', name: '[TV] Living Room', maker: 'Samsung Electronics', model: 'UA55AU7700' }], gateway: '192.168.1.1', self: '192.168.1.7' });
+      fs.writeFileSync(path.join(out, 'userdata', 'home-devices.json'), JSON.stringify({ at: Date.now(), list }));
+      await js(`window.acc.call('saveConfig', { homeAssistantUrl: 'http://homeassistant.local:8123' })`);
+      await js(`window.SettingsPanel.refresh()`); await js(`document.querySelector('[data-v="general"]').click()`); await wait(300);
+      await js(`document.querySelector('[data-v="homedevices"]').click()`); await wait(500);
+      ok(await js(`document.querySelector('#home-list').dataset.count === '3' && document.querySelector('#home-list').textContent.includes('[TV] Living Room') && /Wi-Fi router/.test(document.querySelector('#home-list').textContent) && document.querySelectorAll('[data-home-add]').length === 2 && !!document.querySelector('[data-home-scan]')`), 'Home devices page lists each device with its brand and a Connect button');
+      await shot(settings, 'settings-homedevices');
+      await js(`window.acc.call('saveConfig', { homeAssistantUrl: '' })`);
+    }
     // #19 Cyber guard: his own server (here a test one with a database door open) shows up with what to do.
     {
       const srv = require('net').createServer(c => c.destroy());
