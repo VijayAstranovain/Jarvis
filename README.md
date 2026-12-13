@@ -80,6 +80,14 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
 - No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
 
+## Like me: Jarvis thinks, writes and decides the way you do
+
+- **Writes like you:** say *"Jarvis, learn how I write"*. He reads your own sent mail (from the mailboxes in Accounts) and anything you paste in Settings › **Like me**, and writes a short style profile. Every draft, email, reply, follow-up and post is then written the way you write. You can read and change the profile there.
+- **Knows you:** write who you are and what matters in Settings › Like me (your work, your products, the people who matter, your hours), or just tell him (*"remember I never take calls before 10"*).
+- **Decides like you:** each time you tap Allow or Skip he remembers it. Next time something similar comes up, the card says *"You said yes the last 3 times"*, so most decisions take one tap. He still waits for your answer. **Forget my choices** clears them.
+- **Thinks ahead:** the morning briefing ends with what you would most likely start with.
+- Everything stays on this PC. With other people (calls, meetings) he always says he is your assistant.
+
 ## Files: "Jarvis, find my GST invoice from last week"
 
 - **Find**: *"find my GST invoice from last week"*, *"where's the PDF I downloaded yesterday?"*, *"what did I download today?"*. He looks in your Downloads, Desktop, Documents, Pictures, Videos, Music and OneDrive (add more in Settings › **Files**), newest first, and calls them D1, D2 …
