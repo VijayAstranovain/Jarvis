@@ -38,6 +38,8 @@
       group('', [
         row('His name', 'What you call him to wake him up, for example Jarvis or Raghav. Pick a name with two or more syllables.', text('wakeName', 'Jarvis')),
         row('What Jarvis calls you', 'Used when he greets you and answers.', text('name', 'sir')),
+        row('Your name, for reports', 'Website security reports (“check the security of acme.in”) say they were prepared by you.', text('reportFrom', 'Vijay')),
+        row('Your company, for reports', '', text('reportCompany', 'Astranova')),
         row('Start with Windows', C.packaged ? 'Jarvis is there as soon as you sign in.' : 'Available in the installed app.', `<button class="sw ${C.startWithWindows ? 'on' : ''}" role="switch" aria-checked="${C.startWithWindows}" data-k="startWithWindows" ${C.packaged ? '' : 'disabled'}><i></i></button>`)
       ]),
       group('Ways to wake him', [
