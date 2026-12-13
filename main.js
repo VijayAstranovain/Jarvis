@@ -245,6 +245,7 @@ async function wake(source, confidence) {
 
 const execute = actions.createExecutor({
   social, followups, files: fileClerk, siteAudit, learnMe,
+  operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
@@ -477,7 +478,48 @@ async function browseFor(goal, url, { think, approve, signIn } = {}) {
     });
   } finally { browsing = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+// ---------------------------------------------------------------- screen operator (#17)
+// Any desktop app: he reads the window through Windows' accessibility view (and looks at the screen when an app
+// shows nothing), does one step at a time, and asks before each click or keystroke (Settings › Privacy). Saving,
+// sending, deleting and closing always ask. Passwords: he never types them.
+const screenOp = require('./src/screen');
+function realScreen() {
+  let target = '';
+  const { ps } = actions;
+  return {
+    focus: async app => {
+      if (process.platform !== 'win32') throw new Error('The screen operator works on Windows.');
+      const r = String(await ps(screenOp.SCREEN_PS.focus(app), 45000)).trim();
+      if (!r.startsWith('OK|')) throw new Error(app ? `I couldn't find ${app} open.` : 'Bring the app you want to the front first.');
+      target = app || r.split('|')[1] || '';   // the app he named, else the program that was in front
+    },
+    snapshot: async () => {
+      const read = async () => { const o = JSON.parse(String(await ps(screenOp.SCREEN_PS.snapshot(target), 90000)).trim() || '{}'); o.items = [].concat(o.items || []); return o; };
+      try { return await read(); } catch (e) { log('screen: read again after ' + e.message.slice(0, 160)); return read(); }   // a busy PC: once more
+    },
+    click: item => ps(screenOp.SCREEN_PS.act(target, item, 'click'), 45000),
+    type: (item, text) => ps(screenOp.SCREEN_PS.act(target, item, 'type', text), 45000),
+    keys: combo => ps(screenOp.SCREEN_PS.keys(target, actions.comboToSendKeys(combo))),
+    text: t => ps(screenOp.SCREEN_PS.keys(target, actions.sendKeysEscape(t))),
+    settle: () => wait(800),
+    look: goal => look('screen', `Describe the app window in front so someone can operate it to: ${goal}. Name the buttons, boxes and menus you can see.`),
+    show: t => send('working', t)
+  };
+}
+let operating = false;
+async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn } = {}) {
+  if (operating) throw new Error("I'm already working in an app.");
+  operating = true;
+  try {
+    return await screenOp.operate({ goal, app }, {
+      screen: scr || realScreen(), log, name: cfg.name, askEach: cfg.screenAskEach !== false,
+      think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
+      approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
+      yourTurn: yourTurn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
+    });
+  } finally { operating = false; }
+}
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -1117,7 +1159,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
