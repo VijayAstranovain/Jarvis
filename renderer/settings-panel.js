@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    likeme: { nav: 'Like me', icon: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 4.5l1.5 1.5L21 3.5"/>'), title: 'Like me', intro: 'How you think, write and decide, so Jarvis works the way you would. All of it stays on this PC. Anything that sends, pays or deletes still waits for your yes.' },
     files: { nav: 'Files', icon: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'), title: 'Files', intro: 'Jarvis finds, opens, renames and sorts your files and downloads. Every change can be undone, and nothing is deleted without your OK.' },
     social: { nav: 'Social', icon: ic('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>'), title: 'Social', intro: 'Your YouTube channel and Facebook Page: how they are doing, comments waiting for an answer, scheduled posts and a content calendar. Every reply and post waits for your OK.' },
     hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
@@ -198,6 +199,23 @@
       ])
     ].join('');
 
+    if (v === 'likeme') {
+      const T = C.twin || { about: '', style: '', samples: 0, decisions: 0 };
+      const area = (k, rows, ph, val) => `<textarea class="f" rows="${rows}" style="min-height:${rows * 22}px" data-twin="${k}" placeholder="${esc(ph)}">${esc(val || '')}</textarea>`;
+      return [
+        group('About you', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Who you are and what matters</div><div class="sdesc">Your work, your company and products, the people who matter and why, your hours, what comes first. Jarvis thinks with this. Or just tell him: “Jarvis, remember I never take calls before 10.”</div></div>${area('about', 6, 'Co-founder and CTO of Astranova, Hyderabad. Products: RankPulse, Astra Connect, BoundNext, IntellHR. Customers first, then investors. No calls before 10.', T.about)}</div>`
+        ]),
+        group('How you write', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Your style</div><div class="sdesc">Every draft, email, reply, follow-up and post is written like this. Jarvis learns it from your sent mail; you can change it here.</div></div>${area('style', 5, '- Starts with “Hi Ravi,” and signs off “Thanks, Vijay”\n- Short, friendly, straight to the point', T.style)}</div>`,
+          `<div class="srow col"><div class="stext"><div class="stitle">Teach him with your own messages</div><div class="sdesc">Paste a few messages you wrote (WhatsApp, email), separated by a blank line. ${T.samples ? `${T.samples} saved so far.` : 'None saved yet.'}</div></div>${area('samples', 4, 'Paste your messages here', '')}<div class="btns" style="margin-top:8px"><button data-twin-add>Save messages</button><button class="ghost" data-twin-learn>Learn my style</button></div></div>`
+        ]),
+        `<div id="twin-choices" data-count="${T.decisions}">` + group('Your choices', [
+          row('What you said yes or no to', T.decisions ? `${T.decisions} choices remembered. When something similar comes up, the card shows what you chose before, like “You said yes the last 3 times.” He still waits for your answer.` : 'Each time you tap Allow or Skip, Jarvis remembers it, and next time shows what you chose before.', T.decisions ? '<button class="ghost" data-twin-forget>Forget my choices</button>' : ''),
+          row('Talking to other people', 'On calls and in meetings Jarvis always says he is your assistant.', status(true, 'Always'))
+        ]) + '</div>'
+      ].join('');
+    }
     if (v === 'files') {
       const F = C.files || { roots: [], history: [] };
       const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -404,6 +422,10 @@
       try { C.followups = await call('followupAdd', a); rerender(); window.toast && window.toast('Added'); } catch (e) { window.toast && window.toast(e.message); }
     });
     q('textarea[data-k]').forEach(i => i.onchange = () => save({ [i.dataset.k]: i.value.trim() }));
+    q('textarea[data-twin="about"],textarea[data-twin="style"]').forEach(t => t.onchange = async () => { try { C.twin = await call('twinSave', { [t.dataset.twin]: t.value }); window.toast && window.toast('Saved'); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-twin-add]').forEach(b => b.onclick = async () => { const t = document.querySelector('textarea[data-twin="samples"]'); if (!t || !t.value.trim()) return; C.twin = await call('twinSamples', { text: t.value }); rerender(); window.toast && window.toast('Saved'); });
+    q('[data-twin-learn]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Reading your messages…'); try { const r = await call('twinLearn'); C.twin = r; rerender(); window.toast && window.toast('Learned your style'); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
+    q('[data-twin-forget]').forEach(b => b.onclick = async () => { C.twin = await call('twinForget'); rerender(); window.toast && window.toast('Forgotten'); });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-fu-done]').forEach(b => b.onclick = async () => { C.followups = await call('followupDone', { id: b.dataset.fuDone }); rerender(); window.toast && window.toast('Off the list'); });
     q('[data-forget-person]').forEach(b => b.onclick = async () => { const r = await call('forgetPerson', { name: b.dataset.forgetPerson }); C.people = (C.people || []).filter(p => p.name !== b.dataset.forgetPerson); C.facts = r.facts; rerender(); window.toast && window.toast('Forgotten'); });

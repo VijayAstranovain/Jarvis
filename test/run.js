@@ -1515,6 +1515,69 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// Like me (#84): about him, his writing style, his past choices as hints on the card; never answers for him.
+{
+  const T = require('../src/twin');
+  const os = require('os');
+  const mk = () => { let t = 1e12; const tw = T.createTwin({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-twin-')), 'like-me.json'), now: () => (t += 1000) }); return tw; };
+  test('like me: keeps only his own words from sent mail', () => {
+    assert.equal(T.ownWords('Hi Ravi,\nSending the quote today.\nThanks, Vijay\n\nOn Mon, Ravi wrote:\n> can you send it?'), 'Hi Ravi,\nSending the quote today.\nThanks, Vijay');
+    assert.equal(T.ownWords('> quoted only'), '');
+  });
+  test('like me: about him and his style reach the brain; nothing until he gives it', () => {
+    const tw = mk();
+    assert.equal(tw.ready(), false); assert.equal(tw.context('sir'), '');
+    tw.setAbout('CTO of Astranova. Customers first.'); tw.addAbout('never takes calls before 10'); tw.addAbout('never takes calls before 10');
+    tw.setStyle('- Starts "Hi Ravi," and signs "Thanks, Vijay"');
+    assert.equal(tw.data().about, 'CTO of Astranova. Customers first.\n- never takes calls before 10');
+    const c = tw.context('sir');
+    assert.match(c, /About sir \(think the way he would\):\nCTO of Astranova/); assert.match(c, /How sir writes .*as him/); assert.match(c, /Thanks, Vijay/);
+    const bp = require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { twin: c });
+    assert.match(bp, /About sir \(think the way he would\)/); assert.match(bp, /"learn_me"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"learn_me"/);
+  });
+  test('like me: the card shows what he chose before, by kind and by person', () => {
+    const tw = mk();
+    const toRavi = { type: 'email_send', to: 'Ravi <ravi@x.in>', subject: 'Quote' };
+    assert.equal(tw.habit(toRavi), null);
+    tw.record(toRavi, true);
+    assert.equal(tw.habit(toRavi).text, 'Last time you said yes to sending this kind of email.');
+    tw.record({ ...toRavi, subject: 'Other' }, true); tw.record(toRavi, true);
+    assert.deepEqual(tw.habit(toRavi), { ok: true, n: 3, text: 'You said yes to sending this kind of email the last 3 times.' });
+    assert.equal(tw.habit({ type: 'email_send', to: 'suresh@y.in' }), null);   // another person: no hint
+    tw.record(toRavi, false);
+    assert.equal(tw.habit(toRavi).text, 'Last time you said no to sending this kind of email.');
+    tw.record({ type: 'run_command', command: 'x' }, true); tw.record({ type: 'run_command', command: 'y' }, true); tw.record({ type: 'run_command', command: 'z' }, false);
+    assert.match(tw.context(), /run_command: yes 2, no 1/); assert.match(tw.context(), /never to skip asking/);
+    assert.equal(tw.forgetChoices(), 0); assert.equal(tw.habit(toRavi), null);
+    assert.notEqual(T.decisionKey({ type: 'azure_do', kind: 'vm_stop', name: 'a' }), T.decisionKey({ type: 'azure_do', kind: 'vm_start', name: 'a' }));
+  });
+  atest('like me: learns his style from his own messages, and needs a few first', async () => {
+    const tw = mk();
+    tw.addSamples(['ok']);   // too short to count
+    await assert.rejects(tw.learn(async () => '- x'), /few of your own messages/);
+    assert.equal(tw.addSamples(['Hi Ravi, sending the revised quote today. Thanks, Vijay', 'Hi Suresh, can we move the call to 4? Thanks, Vijay', 'Hi team, great work on the launch, let us keep going. Vijay\n\nOn Mon, X wrote:\n> hello']), 3);
+    let seen = '';
+    const style = await tw.learn(async msgs => { seen = msgs; return '- Starts "Hi <name>," and signs "Thanks, Vijay"\n- Short and warm'; });
+    assert.match(style, /^- Starts/); assert.match(seen, /--- message 3\nHi team, great work on the launch, let us keep going. Vijay$/);
+    assert.equal(tw.data().style, style); assert.equal(tw.ready(), true);
+    assert.match(T.STYLE_PROMPT, /no names, numbers or private details/);
+  });
+  test('like me: wired in: cards show the hint and remember the answer; never skipped', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /const habit = twin\.habit\(a\);/); assert.match(main, /twin\.record\(a, ok\);/);
+    assert.match(main, /twin: twin\.context\(cfg\.name\)/); assert.match(main, /hub\.sentSamples\(\)/);
+    assert.ok(!/habit\.ok\s*\)\s*\{?\s*(continue|ok\s*=)/.test(main), 'a past choice never answers for him');
+    assert.equal(normalize([{ type: 'learn_me' }])[0].risky, false);
+    assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), /'twinLearn', 'twinForget'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8'), /async function sent\(/);
+  });
+  atest('like me: the executor runs learn_me', async () => {
+    const ex = require('../src/actions').createExecutor({ learnMe: async t => 'learned ' + t });
+    assert.equal(await ex({ type: 'learn_me', text: 'hi' }), 'learned hi');
+  });
+}
+
 // Website security auditor (#18): only what any visitor sees; a polite report; never breaks in.
 {
   const A = require('../src/siteaudit');

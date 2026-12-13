@@ -84,6 +84,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Like me: Jarvis thinks, writes and decides the way you do
+
+- **Writes like you:** say *"Jarvis, learn how I write"*. He reads your own sent mail (from the mailboxes in Accounts) and anything you paste in Settings › **Like me**, and writes a short style profile. Every draft, email, reply, follow-up and post is then written the way you write. You can read and change the profile there.
+- **Knows you:** write who you are and what matters in Settings › Like me (your work, your products, the people who matter, your hours), or just tell him (*"remember I never take calls before 10"*).
+- **Decides like you:** each time you tap Allow or Skip he remembers it. Next time something similar comes up, the card says *"You said yes the last 3 times"*, so most decisions take one tap. He still waits for your answer. **Forget my choices** clears them.
+- **Thinks ahead:** the morning briefing ends with what you would most likely start with.
+- Everything stays on this PC. With other people (calls, meetings) he always says he is your assistant.
 
 ## Files: "Jarvis, find my GST invoice from last week"
 
