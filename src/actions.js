@@ -65,6 +65,8 @@ const CATALOG = {
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
   close_window: { risky: false, fields: '{"app": "" for the window in front, or an app name like chrome} closes a window the normal way (never deletes anything) — when told to close this, close the window, close Chrome' },
   home:        { risky: false, fields: '{"target": "living room lights | fan | TV …", "state": "on | off"} smart home through Home Assistant (or Hermes). Locks, doors, garage and alarms ask first' },
+  camera_view: { risky: false, fields: '{"camera": "front door | gate | living room …, or empty for the door", "question": "what he wants to know, e.g. who is at the door, if anything"} shows a still from his home camera (Home Assistant), and answers the question about it' },
+  scene:       { risky: false, fields: '{"name": "good night | i\'m home | leaving | good morning | his own scene name"} runs his scene: his Home Assistant scene or the steps he set in Settings › Scenes; locks in it still ask first' },
   join_call:   { risky: false, fields: '{"link": "a meeting URL, or next for the latest link in his clipboard/messages/mail, or new to start a video call with the camera"} opens the call and starts meeting notes' },
   quit:        { risky: false, fields: '{} close Jarvis completely (when told to quit, exit, close yourself)' },
   nap:         { risky: false, fields: '{} close your eyes and get out of the way until woken (when told to sleep, go away, be quiet)' },
@@ -156,6 +158,8 @@ function describe(a) {
     case 'nap': return 'Go to sleep';
     case 'quit': return 'Quit Jarvis';
     case 'home': return `Turn ${a.state || 'on'} ${a.target || 'the device'}`;
+    case 'camera_view': return `Show the ${a.camera || 'door'} camera`;
+    case 'scene': return a.missing ? `Run “${a.name}”` : `Run your “${a.name}” scene`;
     case 'join_call': return a.link === 'new' ? 'Start a video call' : 'Join the call';
     case 'close_window': return a.app ? `Close ${a.app}` : 'Close this window';
     case 'update_self': return 'Check for updates';
@@ -213,7 +217,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -339,6 +343,8 @@ function createExecutor({ homeScan, guard, operateScreen, siteAudit, learnMe, fi
       }
       case 'learn_skill': if (!learnSkill) throw new Error('Learning new skills is not available here.'); return learnSkill(String(a.skill || ''), String(a.source || ''), a.auto === true);
       case 'watch_video': if (!watchVideo) throw new Error('Watching videos is not available here.'); return watchVideo(a.url || 'last', a.question || '');
+      case 'camera_view': if (!cameraView) throw new Error('Cameras are not available here.'); return cameraView(String(a.camera || ''), String(a.question || ''));
+      case 'scene': if (!scene) throw new Error('Scenes are not available here.'); return scene(a);
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
       case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }

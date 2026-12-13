@@ -91,6 +91,12 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Once a day, quietly; you hear about it only when something is urgent. *"Is my PC secure?"*, *"check my domains"*, *"have my passwords leaked?"* any time.
 - He fixes only after your OK: update virus definitions, run a quick scan, or open Windows Update or the firewall settings for you. Settings › **Cyber guard** has Check now and a Fix button next to what he found.
 
+## Home security, alerts and scenes (through Home Assistant)
+
+- **Cameras:** *"show the front door camera"* opens a still from it on the PC; *"who is at the door?"* also says who he sees. Locks and alarms: *"lock the front door"* always asks first.
+- **Alerts:** a door or window opening at night, gas, smoke, carbon monoxide or a water leak, the doorbell, and the water tank running low: a card and a spoken line right away (danger always out loud). Settings › **Scenes & alerts**.
+- **Scenes:** *"good night"*, *"I'm home"*, *"I'm leaving"* run your Home Assistant scene of that name, or the steps you write in Settings › Scenes (*good night: living room lights off, bedroom fan on, lock front door*). Each step is an ordinary home action, so a lock in a scene still asks first.
+
 ## Website security check: "Jarvis, check the security of acme.in"
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.

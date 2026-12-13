@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -194,6 +194,19 @@ app.whenReady().then(async () => {
       await shot(settings, 'settings-guard');
       srv.close();
       await js(`window.acc.call('saveConfig', { guardServers: '' })`);
+    }
+    // #22-24 Scenes & alerts: his scenes are saved (long ones too) and become ordinary home actions; alerts on by default.
+    {
+      await js(`document.querySelector('[data-v="scenes"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('textarea[data-k="scenes"]') && document.querySelector('[data-k="homeWatch"]').classList.contains('on') && !!document.querySelector('[data-k="tankLow"]')`), 'Scenes & alerts page: his scenes, alerts on, tank level');
+      const scenes = 'good night: living room lights off, bedroom fan on, kitchen light off, balcony light off, lock front door\\nleaving: all lights off, all fans off, geyser off, tv off, ac off, lock front door, lock back door, close garage';
+      await js(`(() => { const t = document.querySelector('textarea[data-k="scenes"]'); t.value = '${scenes}'; t.dispatchEvent(new Event('change')); })()`); await wait(600);
+      const sc = await js(`window.acc.call('config')`);
+      ok(sc.data.cfg.scenes.length > 200 && /lock back door/.test(sc.data.cfg.scenes), 'long scenes are kept whole');
+      const steps = require('../src/actions').normalize(global.jarvisSmoke.homeplus.expand([{ type: 'scene', name: 'good night' }], { scenesText: sc.data.cfg.scenes }));
+      ok(steps.length === 5 && steps[4].risky === true && steps.slice(0, 4).every(x => !x.risky), 'a scene becomes its steps, and the lock asks first');
+      await shot(settings, 'settings-scenes');
+      await js(`window.acc.call('saveConfig', { scenes: '' })`);
     }
     // #84 Like me: about him and samples are kept, a past choice shows on the next card's hint, Forget clears it.
     {

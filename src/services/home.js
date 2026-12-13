@@ -55,4 +55,4 @@ async function control(cfg, { target, state }) {
   return `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} ${on ? 'on' : 'off'}.`;
 }
 
-module.exports = { ready, control, pick, domainOf, SENSITIVE };
+module.exports = { ready, control, pick, domainOf, SENSITIVE, haFetch };

@@ -1690,6 +1690,59 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// Home security, sensors and scenes (#22, #23, #24) through his Home Assistant.
+{
+  const HP = require('../src/homeplus');
+  const st = (entity_id, state, attrs = {}, extra = {}) => ({ entity_id, state, attributes: attrs, ...extra });
+  test('home security: picks the right camera', () => {
+    const states = [st('camera.front_door', 'idle', { friendly_name: 'Front Door' }), st('camera.living_room', 'idle', { friendly_name: 'Living Room' }), st('light.x', 'on')];
+    assert.equal(HP.pickCamera(states, 'front door').entity_id, 'camera.front_door');
+    assert.equal(HP.pickCamera(states, 'door').entity_id, 'camera.front_door');
+    assert.equal(HP.pickCamera(states, 'living room').entity_id, 'camera.living_room');
+    assert.equal(HP.pickCamera(states, 'garage'), null);
+    assert.equal(HP.pickCamera([st('camera.gate', 'idle')], 'garage').entity_id, 'camera.gate');   // only one camera: that one
+    assert.equal(HP.pickCamera([], 'door'), null);
+  });
+  test('home sensors: danger any time, doors at night, doorbell, tank low; each once', () => {
+    const night = new Date(2026, 11, 13, 23, 30).getTime(), day = new Date(2026, 11, 13, 14, 0).getTime();
+    const before = [st('binary_sensor.kitchen_gas', 'off', { device_class: 'gas', friendly_name: 'Kitchen gas' }), st('binary_sensor.main_door', 'off', { device_class: 'door', friendly_name: 'Main door' }), st('binary_sensor.doorbell', 'off', { friendly_name: 'Doorbell' }), st('sensor.tank', '35', { friendly_name: 'Water tank', unit_of_measurement: '%' })];
+    const after = [st('binary_sensor.kitchen_gas', 'on', { device_class: 'gas', friendly_name: 'Kitchen gas' }, { last_changed: 't1' }), st('binary_sensor.main_door', 'on', { device_class: 'door', friendly_name: 'Main door' }, { last_changed: 't2' }), st('binary_sensor.doorbell', 'on', { friendly_name: 'Doorbell' }, { last_changed: 't3' }), st('sensor.tank', '18', { friendly_name: 'Water tank', unit_of_measurement: '%' })];
+    const atNight = HP.sensorAlerts(before, after, { now: night });
+    assert.deepEqual(atNight.map(a => a.title), ['Gas detected', 'Main door opened', 'Doorbell', 'Water tank low']);
+    assert.equal(atNight[0].line, 'Warning: gas detected at Kitchen gas. Please check now.'); assert.equal(atNight[0].level, 'red');
+    assert.equal(atNight[3].line, 'The water tank is at 18 percent.');
+    assert.deepEqual(HP.sensorAlerts(before, after, { now: day }).map(a => a.title), ['Gas detected', 'Doorbell', 'Water tank low']);   // a door by day is normal
+    assert.deepEqual(HP.sensorAlerts(after, after, { now: night }), []);   // nothing new: nothing said
+    assert.equal(HP.isNight(new Date(2026, 0, 1, 5).getTime()), true); assert.equal(HP.isNight(new Date(2026, 0, 1, 7).getTime()), false);
+  });
+  test('scenes: his steps become ordinary home actions; locks still ask', () => {
+    const text = 'good night: living room lights off, bedroom fan on, lock front door\nleaving: all lights off and lock the main door\nmovie: tv on; lights off; dance';
+    assert.deepEqual(HP.parseScenes(text)['good night'], ['living room lights off', 'bedroom fan on', 'lock front door']);
+    const p = HP.planScene("Jarvis, I'm going to bed", { scenesText: text });
+    assert.equal(p.name, 'good night');
+    assert.deepEqual(p.actions, [{ type: 'home', target: 'living room lights', state: 'off' }, { type: 'home', target: 'bedroom fan', state: 'on' }, { type: 'home', target: 'front door lock', state: 'lock' }]);
+    const list = normalize(HP.expand([{ type: 'scene', name: 'good night' }], { scenesText: text }));
+    assert.deepEqual(list.map(a => [a.target, a.risky]), [['living room lights', false], ['bedroom fan', false], ['front door lock', true]]);
+    assert.deepEqual(HP.planScene('movie', { scenesText: text }).unknown, ['dance']);
+    assert.equal(HP.expand([{ type: 'scene', name: 'party' }], { scenesText: text })[0].missing, true);
+    const ha = HP.expand([{ type: 'scene', name: 'Movie night' }], { states: [st('scene.movie_night', 'scening', { friendly_name: 'Movie Night' })], scenesText: text });
+    assert.deepEqual(ha, [{ type: 'scene', name: 'Movie night', entity: 'scene.movie_night' }]);
+    assert.equal(HP.sceneName('leaving now'), 'leaving'); assert.equal(HP.sceneName("I'm home"), "i'm home"); assert.equal(HP.sceneName('run the party scene'), 'party');
+  });
+  test('home security and scenes: quick commands, brain and wiring', () => {
+    const I = require('../src/intents');
+    assert.deepEqual(I.match('show me the front door camera').actions, [{ type: 'camera_view', camera: 'front door' }]);
+    assert.deepEqual(I.match('show the camera').actions, [{ type: 'camera_view', camera: 'door' }]);
+    assert.deepEqual(I.match("who's at the door").actions, [{ type: 'camera_view', camera: 'door', question: 'Who is at the door?' }]);
+    assert.deepEqual(I.match('run the movie scene').actions, [{ type: 'scene', name: 'movie' }]);
+    assert.equal(normalize([{ type: 'camera_view' }])[0].risky, false); assert.equal(normalize([{ type: 'scene', name: 'x' }])[0].risky, false);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"camera_view".*"scene"/s);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /homeplus\.expand\(/); assert.match(main, /homeWatchTick\(\)/); assert.match(main, /scenes: 'text'/);
+    assert.equal(require('../config.example.json').homeWatch, true);
+  });
+}
+
 // Website security auditor (#18): only what any visitor sees; a polite report; never breaks in.
 {
   const A = require('../src/siteaudit');
