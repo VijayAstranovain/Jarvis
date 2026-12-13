@@ -67,9 +67,9 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 - [x] #20 Skill 50: Auto-discover home devices. Scan the home Wi-Fi, list every device by IP (fridge, TV, washing machine, phones), identify the brand, connect directly where possible, one-time brand login where needed.
 - [x] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds). **Via Hermes (#51):** Through Hermes's Home Assistant link.
-- [ ] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK). **Via Hermes (#51):** Through Hermes's Home Assistant link.
-- [ ] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away. **Via Hermes (#51):** Through Hermes's Home Assistant link.
-- [ ] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions. **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [x] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK). **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [x] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away. **Via Hermes (#51):** Through Hermes's Home Assistant link.
+- [x] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions. **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #25 Skill 20: Accountant's helper. Invoices and GST mails into a monthly sheet.
 - [ ] #26 Skill 21: Sales lead finder. Connects to Astra Intelligence for leads and tracks replies.
 - [ ] #27 Skill 27: Coder in your own projects. Opens repos, makes changes with Claude Code, runs them, opens a pull request.
@@ -122,3 +122,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 13 Dec: #17 Screen operator (PR #83, v0.6.27). 'In Notepad, type the meeting points': reads the app window through Windows' accessibility interface (MSAA; a look at the screen when an app shows nothing), one step at a time, his OK before each click or keystroke (Settings › Privacy can let simple steps go; saving, sending, deleting and closing always ask). Never types passwords or drives Jarvis or Windows security prompts.
 - 13 Dec: #19 Cyber security guard (PR #87, v0.6.28). 'Run a security check': this PC (virus protection, definitions, firewall, Windows updates, failed sign-ins), his listed domains (certificate and domain expiry, Hostinger renewals), his listed servers (risky doors open to the internet), his email addresses in known leaks (his own HIBP key). Once a day quietly, spoken only when urgent; fixes only after his OK. Settings › Cyber guard.
 - 13 Dec: #20 Auto-discover home devices (PR #88, v0.6.29). 'What devices are on my Wi-Fi?': only his home network (devices announcing themselves, a tiny hello to each address, Windows' neighbour list with makers); Settings › Home devices lists each with brand, model and how to connect (Home Assistant Connect button, or the brand app login once). No passwords or port scans.
+- 13 Dec: #22 Home security, #23 Home sensors, #24 Scenes (PR #89, v0.6.30), through his Home Assistant. 'Show the front door camera' / 'who is at the door?'; doorbell, a door or window opening at night, gas, smoke, CO, water leak and tank low said right away; 'good night', 'I'm home', 'leaving' run his HA scene or his steps in Settings › Scenes & alerts, locks still asking first.
