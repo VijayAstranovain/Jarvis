@@ -126,6 +126,18 @@ async function learnMe(text = '') {
   log(`like me: learned style from ${twin.data().samples} messages (${fromMail} from sent mail)`);
   return `Got it. I've learned how you write${fromMail ? ` from ${fromMail} of your sent emails` : ''}; drafts and replies will sound like you now. ${style.split('\n')[0].replace(/^-\s*/, '')}`;
 }
+// Cyber guard (#19): see guardTick below.
+const guardLib = require('./src/guard');
+const guard = guardLib.createGuard({
+  getConfig: () => cfg, ps: (s, ms) => actions.ps(s, ms), log,
+  emails: () => accounts.list('email').map(a => a.meta && a.meta.email).filter(Boolean),
+  hostingDomains: async () => {
+    const out = [];
+    for (const a of accounts.list('hostinger')) { try { const o = await require('./src/services/hostinger').overview(accounts.secret(a.id)); if (Array.isArray(o.domains)) out.push(...o.domains.map(d => ({ name: d.domain, expires: d.expires }))); } catch {} }
+    return out;
+  }
+});
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), guard };
 // File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
 // Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
 const filesLib = require('./src/files');
@@ -250,6 +262,7 @@ const execute = actions.createExecutor({
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
+  guard,
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
@@ -337,6 +350,24 @@ async function briefingText() {
   try { fs.writeFileSync(briefingFile(), JSON.stringify({ day: today() })); } catch {}
   return parts.join(' ');
 }
+// ---------------------------------------------------------------- cyber guard (#19)
+// Only his own things: this PC, the domains and servers he lists in Settings › Cyber guard, his own email
+// addresses (with his leak-check key). Once a day, quietly; he hears about it only when something is urgent.
+const guardDayFile = () => path.join(store.dir, 'guard-day.json');
+async function guardTick() {
+  if (cfg.guardDaily === false || busy || sleeping || quiet()) return;
+  const h = new Date().getHours();
+  if (h < 11 || h >= 20) return;
+  try { if (JSON.parse(fs.readFileSync(guardDayFile(), 'utf8')).day === today()) return; } catch {}
+  try { fs.writeFileSync(guardDayFile(), JSON.stringify({ day: today() })); } catch {}
+  const r = await guard.check({ what: 'all' });
+  const urgent = r.findings.filter(f => f.severity === 'high');
+  if (!urgent.length) return;
+  const line = guardLib.spoken(r.findings, r);
+  send('alert', { title: 'Security', detail: line, level: 'red' });
+  say(line);
+}
+
 async function calendarTick() {
   if (!calendar.ready()) return;
   const now = Date.now();
@@ -1108,13 +1139,14 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1128,6 +1160,7 @@ const HELP = {
   youtube: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
   facebook: 'https://developers.facebook.com/tools/explorer/',
   groq: 'https://console.groq.com/keys',
+  hibp: 'https://haveibeenpwned.com/API/Key',
   openai: 'https://platform.openai.com/api-keys',
   openrouter: 'https://openrouter.ai/settings/keys',
   sarvam: 'https://dashboard.sarvam.ai/',
@@ -1276,6 +1309,8 @@ function setupAccountsIpc() {
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
   h('socialTest', () => social.test());
+  h('guardCheck', async ({ what = 'all' } = {}) => { const r = await guard.check({ what: ['all', 'pc', 'domains', 'servers', 'leaks'].includes(what) ? what : 'all' }); return { said: guardLib.spoken(r.findings, r), findings: r.findings }; });
+  h('guardFix', async ({ fix } = {}) => { const r = await guard.fix({ fix }); if (r.open) await shell.openExternal(r.open); return r.said; });
   h('twinGet', () => twin.data());
   h('twinSave', ({ about, style } = {}) => { if (about !== undefined) twin.setAbout(about); if (style !== undefined) twin.setStyle(style); return twin.data(); });
   h('twinSamples', ({ text } = {}) => { twin.addSamples(String(text || '').split(/\n\s*-{3,}\s*\n|\n{3,}/)); return twin.data(); });
@@ -1319,7 +1354,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
-  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); }
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak

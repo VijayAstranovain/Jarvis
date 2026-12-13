@@ -80,6 +80,12 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
 - No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
 
+## Cyber guard: "Jarvis, run a security check"
+
+- He watches only your own things: this PC (virus protection, virus definitions, firewall, Windows updates, failed sign-ins), the domains you list (certificate and domain expiry, plus Hostinger renewals), the servers you list (risky doors like databases or Remote Desktop open to the whole internet), and your email addresses in known data leaks (with your own Have I Been Pwned key).
+- Once a day, quietly; you hear about it only when something is urgent. *"Is my PC secure?"*, *"check my domains"*, *"have my passwords leaked?"* any time.
+- He fixes only after your OK: update virus definitions, run a quick scan, or open Windows Update or the firewall settings for you. Settings › **Cyber guard** has Check now and a Fix button next to what he found.
+
 ## Website security check: "Jarvis, check the security of acme.in"
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.

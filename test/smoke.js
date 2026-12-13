@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'guard', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -168,6 +168,20 @@ app.whenReady().then(async () => {
     const sc = await js(`window.acc.call('config')`);
     ok(sc.data.cfg.youtubeChannel === '@smoke' && sc.data.has.youtubeApiKey && sc.data.has.facebookPageToken && !JSON.stringify(sc.data).includes('smoke-key') && !JSON.stringify(sc.data).includes('smoke-token'), 'the YouTube key and Page token are kept on the PC and never sent to the window');
     await js(`window.acc.call('saveConfig', { youtubeChannel: '', youtubeApiKey: '', facebookPageId: '', facebookPageToken: '' })`);
+    // #19 Cyber guard: his own server (here a test one with a database door open) shows up with what to do.
+    {
+      const srv = require('net').createServer(c => c.destroy());
+      const listening = await new Promise(r => { srv.once('error', () => r(false)); srv.listen(27017, '127.0.0.1', () => r(true)); });
+      await js(`window.acc.call('saveConfig', { guardServers: '127.0.0.1', guardDomains: '' })`);
+      await js(`window.SettingsPanel.refresh()`); await js(`document.querySelector('[data-v="general"]').click()`); await wait(300);
+      await js(`document.querySelector('[data-v="guard"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('[data-guard-check]') && !!document.querySelector('[data-k="guardServers"]') && !!document.querySelector('[data-key="hibpApiKey"]') && document.querySelector('[data-k="guardDaily"]').classList.contains('on')`), 'Cyber guard page: check now, his servers and domains, leak-check key, daily on');
+      const gr = await js(`window.acc.call('guardCheck', { what: 'servers' })`);
+      ok(!listening || (gr.ok && gr.data.findings.some(f => /^127\.0\.0\.1 has .*open to the whole internet: .*27017, MongoDB/.test(f.title))), 'Check finds the open database door on his own server' + (listening ? '' : ' (port busy: skipped)') + (gr.ok ? ' (' + gr.data.findings.map(f => f.title).join(' | ').slice(0, 200) + ')' : ': ' + gr.error));
+      await shot(settings, 'settings-guard');
+      srv.close();
+      await js(`window.acc.call('saveConfig', { guardServers: '' })`);
+    }
     // #84 Like me: about him and samples are kept, a past choice shows on the next card's hint, Forget clears it.
     {
       await js(`document.querySelector('[data-v="likeme"]').click()`); await wait(500);
