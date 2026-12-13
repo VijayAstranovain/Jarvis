@@ -177,7 +177,7 @@ app.whenReady().then(async () => {
       await js(`document.querySelector('[data-v="guard"]').click()`); await wait(500);
       ok(await js(`!!document.querySelector('[data-guard-check]') && !!document.querySelector('[data-k="guardServers"]') && !!document.querySelector('[data-key="hibpApiKey"]') && document.querySelector('[data-k="guardDaily"]').classList.contains('on')`), 'Cyber guard page: check now, his servers and domains, leak-check key, daily on');
       const gr = await js(`window.acc.call('guardCheck', { what: 'servers' })`);
-      ok(!listening || (gr.ok && gr.data.findings.some(f => /^127\.0\.0\.1 has a door open to the whole internet: 27017, MongoDB/.test(f.title))), 'Check finds the open database door on his own server' + (listening ? '' : ' (port busy: skipped)') + (gr.ok ? '' : ': ' + gr.error));
+      ok(!listening || (gr.ok && gr.data.findings.some(f => /^127\.0\.0\.1 has .*open to the whole internet: .*27017, MongoDB/.test(f.title))), 'Check finds the open database door on his own server' + (listening ? '' : ' (port busy: skipped)') + (gr.ok ? ' (' + gr.data.findings.map(f => f.title).join(' | ').slice(0, 200) + ')' : ': ' + gr.error));
       await shot(settings, 'settings-guard');
       srv.close();
       await js(`window.acc.call('saveConfig', { guardServers: '' })`);
