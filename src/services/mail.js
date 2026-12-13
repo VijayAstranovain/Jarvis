@@ -7,7 +7,10 @@ const { simpleParser } = require('mailparser');
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
 function client(acc, password) {
-  return new ImapFlow({ host: acc.meta.imap, port: 993, secure: true, auth: { user: acc.meta.email, pass: password }, logger: quietLogger, socketTimeout: 30000, greetingTimeout: 15000 });
+  const c = new ImapFlow({ host: acc.meta.imap, port: 993, secure: true, auth: { user: acc.meta.email, pass: password }, logger: quietLogger, socketTimeout: 30000, greetingTimeout: 15000 });
+  // A dropped or slow connection becomes an error on that one call, never a crash of the whole app.
+  c.on('error', () => {});
+  return c;
 }
 
 async function withBox(acc, password, fn) {
