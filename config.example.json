@@ -46,6 +46,7 @@
   "homeAssistantUrl": "",
   "homeAssistantToken": "",
   "askBeforeRisky": true,
+  "screenAskEach": true,
   "voiceApprove": true,
   "camera": true,
   "presence": true,
