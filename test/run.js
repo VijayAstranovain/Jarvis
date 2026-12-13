@@ -1578,6 +1578,59 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// Website security auditor (#18): only what any visitor sees; a polite report; never breaks in.
+{
+  const A = require('../src/siteaudit');
+  const NOW = Date.parse('2026-12-13T00:00:00Z');
+  const good = { 'strict-transport-security': 'max-age=31536000', 'content-security-policy': "default-src 'self'; frame-ancestors 'self'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin', 'permissions-policy': 'camera=()', server: 'nginx' };
+  test('site audit: reads a website address however he says it', () => {
+    assert.deepEqual(A.siteOf('acme.in.'), { url: 'https://acme.in/', host: 'acme.in', domain: 'acme.in', https: true });
+    assert.equal(A.siteOf('http://www.acme.in/about').url, 'http://www.acme.in/'); assert.equal(A.siteOf('www.acme.in').domain, 'acme.in');
+    assert.throws(() => A.siteOf('hello'), /doesn't look like a website/); assert.throws(() => A.siteOf(''), /Which website/);
+  });
+  test('site audit: a well set up site gets an A', () => {
+    const r = A.analyze({ site: A.siteOf('acme.in'), status: 200, headers: good, html: '<html></html>', httpRedirects: true, cert: { validTo: '2027-06-01T00:00:00Z', issuer: "Let's Encrypt" }, spf: 'v=spf1 include:_spf.google.com ~all', dmarc: 'v=DMARC1; p=quarantine', now: NOW });
+    assert.equal(r.grade, 'A'); assert.equal(r.issues, 0);
+    assert.match(A.spoken(r), /^acme\.in looks well set up: grade A/);
+  });
+  test('site audit: finds what any visitor can see, worst first', () => {
+    const html = `<meta name="generator" content="WordPress 5.8.1"><link href="/wp-content/plugins/contact-form-7/style.css?ver=5.4"><script src="http://cdn.old.com/x.js"></script><form action="http://acme.in/send">`;
+    const r = A.analyze({ site: A.siteOf('acme.in'), status: 200, headers: { server: 'Apache/2.4.29 (Ubuntu)', 'x-powered-by': 'PHP/7.2.24' }, html, httpRedirects: false, cert: { validTo: '2026-12-20T00:00:00Z', issuer: 'R3' }, spf: '', dmarc: 'v=DMARC1; p=none', now: NOW });
+    const titles = r.findings.map(f => f.title);
+    assert.equal(r.findings[0].severity, 'high');
+    for (const t of ['Certificate expires in 7 days', 'A form sends data unencrypted', 'Missing HSTS (always use HTTPS)', 'Website software and version shown: WordPress 5.8.1', 'WordPress plugins and versions visible (1)', 'Mixed content: 1 item loaded without encryption', 'Server software version shown', 'No SPF record', 'DMARC is only watching (p=none)', 'The http:// address does not move visitors to https://']) assert.ok(titles.includes(t), t);
+    assert.ok(['D', 'F'].includes(r.grade)); assert.match(A.spoken(r), /gets an? [DF], with \d+ things to fix; the main ones: certificate expires in 7 days/);
+    const plain = A.analyze({ site: A.siteOf('http://acme.in'), status: 200, headers: {}, html: '', now: NOW });
+    assert.equal(plain.findings[0].title, 'No HTTPS'); assert.ok(!plain.findings.some(f => /HSTS/.test(f.title)));
+    const bad = A.analyze({ site: A.siteOf('acme.in'), cert: { validTo: 0, error: 'Hostname/IP does not match' }, spf: 'v=spf1 +all', dmarc: null, now: NOW });
+    assert.ok(bad.findings.some(f => f.title === 'Certificate problem') && bad.findings.some(f => f.title === 'SPF allows every server'));
+  });
+  test('site audit: the report is polite, says it only looked from outside, and escapes what it shows', () => {
+    const r = A.analyze({ site: A.siteOf('acme.in'), status: 200, headers: { server: 'x/1<script>' }, html: '', now: NOW, spf: null, dmarc: null });
+    const html = A.reportHtml(r, { from: 'Vijay', company: 'Astranova', date: new Date(NOW) });
+    assert.match(html, /Website security check: acme\.in/); assert.match(html, /prepared by Vijay, Astranova/);
+    assert.match(html, /We did not log in, test passwords or try to break anything/); assert.match(html, /How to fix:/);
+    assert.ok(!html.includes('<script>')); assert.match(html, /only looked at public information/);
+  });
+  atest('site audit: one ordinary visit to the home page, and the plain http:// address; nothing else', async () => {
+    const asked = [];
+    const fetchImpl = async (url, o) => { asked.push([url, o.redirect]); const h = new Map(o.redirect === 'manual' ? [['location', 'https://localhost/']] : [['server', 'nginx']]); return { status: o.redirect === 'manual' ? 301 : 200, url, headers: { forEach: f => h.forEach((v, k) => f(v, k)), get: k => h.get(k) || null }, text: async () => '<html>hi</html>' }; };
+    const seen = await A.look(A.siteOf('http://localhost'), { fetchImpl });
+    assert.deepEqual(asked, [['http://localhost/', 'follow']]); assert.equal(seen.cert, null); assert.equal(seen.spf, null);
+    assert.equal(seen.status, 200); assert.equal(seen.headers.server, 'nginx');
+  });
+  test('site audit: quick commands and the brain know it', () => {
+    const I = require('../src/intents');
+    assert.deepEqual(I.match('Jarvis, check the security of acme.in').actions, [{ type: 'site_audit', url: 'acme.in' }]);
+    assert.deepEqual(I.match('audit www.acme.co.in').actions, [{ type: 'site_audit', url: 'www.acme.co.in' }]);
+    assert.deepEqual(I.match('is acme.in secure').actions, [{ type: 'site_audit', url: 'acme.in' }]);
+    assert.notDeepEqual((I.match('send the security report to ravi@acme.in') || {}).actions, [{ type: 'site_audit', url: 'acme.in' }]);
+    assert.equal(normalize([{ type: 'site_audit', url: 'x.in' }])[0].risky, false);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"site_audit"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), /siteAuditLib\.reportHtml/);
+  });
+}
+
 // Screen operator (#17): works in any desktop app one step at a time, his OK before each step, never passwords.
 {
   const S = require('../src/screen');

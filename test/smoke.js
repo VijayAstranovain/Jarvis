@@ -218,6 +218,20 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
         try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
       }
     }
+    // #18 Website security check: one visit to a local test site, a report saved, General page asks for his name.
+    {
+      const http = require('http');
+      const srv = http.createServer((_q, r) => { r.writeHead(200, { 'content-type': 'text/html', server: 'Apache/2.4.29', 'x-powered-by': 'PHP/7.2' }); r.end('<meta name="generator" content="WordPress 5.8.1"><p>Shop</p>'); });
+      await new Promise(r => srv.listen(0, '127.0.0.1', r));
+      const said = await Promise.race([global.jarvisSmoke.siteAudit(`http://127.0.0.1:${srv.address().port}`), wait(60000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
+      srv.close();
+      const dir = path.join(filesHome, 'Documents', 'Jarvis', 'audits');
+      const reports = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+      const report = reports[0] ? fs.readFileSync(path.join(dir, reports[0]), 'utf8') : '';
+      ok(/^127\.0\.0\.1 gets an? [A-F], with \d+ things to fix; the main ones: no HTTPS/.test(said) && /WordPress 5\.8\.1/.test(report) && /We did not log in/.test(report), 'website check finds what a visitor sees and saves a polite report (' + said.slice(0, 120) + ')');
+      await js(`document.querySelector('[data-v="general"]').click()`); await wait(400);
+      ok(await js(`!!document.querySelector('[data-k="reportFrom"]') && !!document.querySelector('[data-k="reportCompany"]')`), 'General page asks for his name and company for reports');
+    }
     // #16 File clerk: finds the invoice, sorts Downloads (the card shows what moves), the Files page lists the change with Undo, Undo puts it back.
     {
       const J = global.jarvisSmoke;
