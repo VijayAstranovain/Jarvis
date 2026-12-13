@@ -449,7 +449,10 @@ function realScreen() {
       if (!r.startsWith('OK|')) throw new Error(app ? `I couldn't find ${app} open.` : 'Bring the app you want to the front first.');
       target = app || r.split('|')[1] || '';   // the app he named, else the program that was in front
     },
-    snapshot: async () => { const o = JSON.parse(String(await ps(screenOp.SCREEN_PS.snapshot(target), 60000)).trim() || '{}'); o.items = [].concat(o.items || []); return o; },
+    snapshot: async () => {
+      const read = async () => { const o = JSON.parse(String(await ps(screenOp.SCREEN_PS.snapshot(target), 90000)).trim() || '{}'); o.items = [].concat(o.items || []); return o; };
+      try { return await read(); } catch (e) { log('screen: read again after ' + e.message.slice(0, 160)); return read(); }   // a busy PC: once more
+    },
     click: item => ps(screenOp.SCREEN_PS.act(target, item, 'click'), 45000),
     type: (item, text) => ps(screenOp.SCREEN_PS.act(target, item, 'type', text), 45000),
     keys: combo => ps(screenOp.SCREEN_PS.keys(target, actions.comboToSendKeys(combo))),

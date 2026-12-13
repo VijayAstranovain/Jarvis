@@ -198,11 +198,19 @@ public class JA {
   }
 }
 `;
+// Built once into a small library in the temp folder and reused, so each step starts in a moment.
+const CS_ID = require('crypto').createHash('sha1').update(CS).digest('hex').slice(0, 10);
 const PS_HEAD = `$ErrorActionPreference='Stop'
-$acc=[System.Reflection.Assembly]::LoadWithPartialName('Accessibility').Location
-Add-Type -ReferencedAssemblies $acc -TypeDefinition @'
+$dll=Join-Path $env:TEMP 'jarvis-screen-${CS_ID}.dll'
+if (-not (Test-Path $dll)) {
+  $acc=[System.Reflection.Assembly]::LoadWithPartialName('Accessibility').Location
+  $tmp=Join-Path $env:TEMP ('jarvis-screen-' + [guid]::NewGuid().ToString('N') + '.dll')
+  Add-Type -ReferencedAssemblies $acc -OutputAssembly $tmp -OutputType Library -TypeDefinition @'
 ${CS}
 '@
+  try { Move-Item $tmp $dll -ErrorAction Stop } catch { Remove-Item $tmp -ErrorAction SilentlyContinue }
+}
+Add-Type -Path $dll
 function JName($h){ $s=New-Object System.Text.StringBuilder 512; [void][JW]::GetWindowText($h,$s,512); $s.ToString() }
 function JProc($h){ $p=0; [void][JW]::GetWindowThreadProcessId($h,[ref]$p); try { (Get-Process -Id $p).ProcessName } catch { '' } }
 function JTarget($want){

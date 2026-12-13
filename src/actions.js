@@ -179,7 +179,7 @@ function ps(script, timeout = 30000) {
   return new Promise((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
       { windowsHide: true, timeout, maxBuffer: 1024 * 1024 },
-      (err, stdout, stderr) => err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout.trim()));
+      (err, stdout, stderr) => err ? reject(new Error(err.killed ? `PowerShell took longer than ${Math.round(timeout / 1000)} seconds` : (String(stderr || '').trim() || String(err.message).split('\n')[0]).slice(0, 400))) : resolve(stdout.trim()));
   });
 }
 const psq = s => `'${String(s).replace(/'/g, "''")}'`;
