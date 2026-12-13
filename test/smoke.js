@@ -196,6 +196,42 @@ app.whenReady().then(async () => {
       await js(`document.querySelector('[data-twin-forget]').click()`); await wait(600);
       ok(T.data().decisions === 0 && await js(`document.querySelector('#twin-choices').dataset.count === '0'`), 'Forget my choices clears them');
     }
+    // #17 Screen operator: the setting is on the Privacy page (on by default); on Windows he reads a real Notepad
+    // window, asks before typing, and types into it after the OK.
+    {
+      await js(`document.querySelector('[data-v="privacy"]').click()`); await wait(500);
+      ok(await js(`(document.querySelector('[data-k="screenAskEach"]') || {}).getAttribute && document.querySelector('[data-k="screenAskEach"]').classList.contains('on')`), 'Privacy page: "ask before every step" in apps is on by default');
+      if (process.platform === 'win32') {
+        // A small Windows form of its own (a name box and a button), so the check doesn't depend on which Notepad
+        // the test machine has.
+        const J = global.jarvisSmoke;
+        const form = `Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.Text='Smoke test form'; $f.TopMost=$true; $f.Width=360; $f.Height=180
+$t=New-Object Windows.Forms.TextBox; $t.AccessibleName='Customer name'; $t.Width=220; $t.Top=12; $t.Left=12
+$b=New-Object Windows.Forms.Button; $b.Text='Bold'; $b.Top=52; $b.Left=12; $b.Add_Click({ $f.Text='Smoke test form CLICKED' })
+$f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
+        const child = require('child_process').spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', form], { stdio: 'ignore' });
+        await wait(5000);
+        const prompts = [], asked = [];
+        const think = async p => {
+          prompts.push(p);
+          const box = p.match(/\[(\d+)\] edit: Customer name/), btn = p.match(/\[(\d+)\] button: Bold/);
+          if (prompts.length === 1) return box ? `{"do":"type","ref":${box[1]},"text":"Ravi Kumar"}` : '{"do":"done","answer":"no box"}';
+          if (prompts.length === 2) return btn ? `{"do":"click","ref":${btn[1]}}` : '{"do":"done","answer":"no button"}';
+          return '{"do":"done","answer":"Typed it."}';
+        };
+        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
+        const seen = prompts[0] || '';
+        try { const r = J.realScreen(); await r.focus('Smoke test form'); const sn = await r.snapshot(); say(`NOTE form snapshot: total=${sn.total} items=${JSON.stringify(sn.items).slice(0, 500)}`); } catch (e) { say('NOTE form snapshot failed: ' + e.message.slice(0, 300)); }
+        say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));
+        ok(/Window: Smoke test form/.test(seen) && /\[\d+\] edit: Customer name/.test(seen) && /\[\d+\] button: Bold/.test(seen), 'screen operator reads a real window: its box and its button');
+        ok(asked[0] === 'type “Ravi Kumar” into “Customer name”' && asked[1] === 'click “Bold”', 'screen operator asks before each step (' + asked.join(' · ') + ')');
+        let after = null;
+        try { const r = J.realScreen(); await r.focus('Smoke test form'); after = await r.snapshot(); } catch (e) { say('NOTE snapshot after: ' + e.message); }
+        ok(out === 'Typed it.' && after && after.items.some(i => i.value === 'Ravi Kumar') && /CLICKED/.test(after.title), 'screen operator typed and clicked after each OK (' + out + (after ? ' · ' + after.title : '') + ')');
+        try { process.kill(child.pid); } catch {}
+        try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
+      }
+    }
     // #18 Website security check: one visit to a local test site, a report saved, General page asks for his name.
     {
       const http = require('http');

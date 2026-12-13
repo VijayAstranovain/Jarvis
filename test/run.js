@@ -1695,6 +1695,99 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// Screen operator (#17): works in any desktop app one step at a time, his OK before each step, never passwords.
+{
+  const S = require('../src/screen');
+  const win = (items, extra = {}) => ({ title: 'Untitled - Notepad', app: 'notepad', items, ...extra });
+  const fakeScreen = (snaps) => {
+    const did = [], shown = [];
+    let i = 0;
+    return { did, shown, focus: async app => did.push('focus ' + app), snapshot: async () => snaps[Math.min(i++, snaps.length - 1)],
+      click: async it => did.push('click ' + it.label), type: async (it, t) => did.push(`type ${t} into ${it.label}`), keys: async c => did.push('keys ' + c), text: async t => did.push('text ' + t),
+      settle: async () => {}, show: t => shown.push(t), look: async () => 'A blank canvas with a toolbar.' };
+  };
+  const script = steps => async () => steps.shift() || '{"do":"done","answer":"x"}';
+  test('screen: risky steps, prompts and parsing', () => {
+    assert.equal(S.riskOf({ do: 'click' }, { label: 'Save' }), 'press “Save”');
+    assert.equal(S.riskOf({ do: 'click' }, { label: 'OK' }), 'press “OK”');
+    assert.equal(S.riskOf({ do: 'click' }, { label: 'Bold' }), '');
+    assert.equal(S.riskOf({ do: 'keys', combo: 'ctrl + s' }), 'press ctrl+s');
+    assert.equal(S.riskOf({ do: 'keys', combo: 'alt+f4' }), 'press alt+f4');
+    assert.equal(S.riskOf({ do: 'keys', combo: 'tab' }), '');
+    assert.deepEqual(S.parseStep('ok {"do":"click","ref":"3","say":"x"}'), { do: 'click', ref: 3, say: 'x' });
+    assert.equal(S.parseStep('nothing'), null);
+    const p = S.stepPrompt('type hello', win([{ ref: 1, kind: 'edit', label: 'Text editor', value: '' }, { ref: 2, kind: 'menuitem', label: 'File', enabled: false }]), ['Clicked “File”'], 'sir');
+    assert.match(p, /Goal: type hello/); assert.match(p, /\[1\] edit: Text editor/); assert.match(p, /\[2\] menuitem: File \(greyed out\)/); assert.match(p, /1\. Clicked “File”/);
+  });
+  atest('screen: asks before every step by default, does it on yes, stops on no', async () => {
+    const items = [{ ref: 1, kind: 'edit', label: 'Text editor' }, { ref: 2, kind: 'button', label: 'Bold' }];
+    const scr = fakeScreen([win(items)]);
+    const asked = [];
+    const out = await S.operate({ goal: 'type hello', app: 'notepad' }, { screen: scr, think: script(['{"do":"type","ref":1,"text":"hello"}', '{"do":"click","ref":2}', '{"do":"done","answer":"Typed hello."}']), approve: async (t, short) => { asked.push(short); return true; } });
+    assert.equal(out, 'Typed hello.');
+    assert.deepEqual(asked, ['type “hello” into “Text editor”', 'click “Bold”']);
+    assert.deepEqual(scr.did, ['focus notepad', 'type hello into Text editor', 'click Bold']);
+    const scr2 = fakeScreen([win(items)]);
+    const out2 = await S.operate({ goal: 'type hello' }, { screen: scr2, think: script(['{"do":"type","ref":1,"text":"hello"}']), approve: async () => false });
+    assert.equal(out2, 'Okay, I left it.'); assert.deepEqual(scr2.did, ['focus ']);
+  });
+  atest('screen: with "ask every step" off only saving, sending, deleting and closing ask', async () => {
+    const items = [{ ref: 1, kind: 'button', label: 'Bold' }, { ref: 2, kind: 'button', label: 'Save' }];
+    const scr = fakeScreen([win(items)]);
+    const asked = [];
+    const out = await S.operate({ goal: 'bold and save' }, { screen: scr, askEach: false, think: script(['{"do":"click","ref":1}', '{"do":"click","ref":2}', '{"do":"keys","combo":"tab"}', '{"do":"keys","combo":"ctrl+s"}', '{"do":"done","answer":"Saved."}']), approve: async (t, short) => { asked.push(short); return short !== 'press ctrl+s'; } });
+    assert.deepEqual(asked, ['click “Save”', 'press ctrl+s']);
+    assert.deepEqual(scr.did, ['focus ', 'click Bold', 'click Save', 'keys tab']);
+    assert.match(out, /^Okay, I stopped there\. 3 steps done\.$/);
+  });
+  atest('screen: never types a password; he types it himself', async () => {
+    const items = [{ ref: 1, kind: 'edit', label: 'Password', secret: true }];
+    const scr = fakeScreen([win(items)]);
+    const turns = [];
+    const out = await S.operate({ goal: 'log in' }, { screen: scr, think: script(['{"do":"type","ref":1,"text":"hunter2"}', '{"do":"done","answer":"In."}']), approve: async () => true, yourTurn: async t => { turns.push(t); return true; } });
+    assert.equal(out, 'In.'); assert.ok(!scr.did.some(d => /hunter2/.test(d))); assert.match(turns[0], /yourself/);
+    const out2 = await S.operate({ goal: 'log in' }, { screen: fakeScreen([win(items)]), think: script(['{"do":"type","ref":1,"text":"hunter2"}']), approve: async () => true });
+    assert.match(out2, /never type passwords/);
+  });
+  atest('screen: never drives Jarvis or security prompts; looks at the screen when an app shows nothing; stops after too many steps', async () => {
+    await assert.rejects(S.operate({ goal: 'x', app: 'Jarvis' }, { screen: fakeScreen([win([])]), think: script([]), approve: async () => true }), /don't drive/);
+    const out = await S.operate({ goal: 'x' }, { screen: fakeScreen([win([], { title: 'Windows Security', app: 'consent' })]), think: script([]), approve: async () => true });
+    assert.match(out, /I don't drive Windows Security/);
+    let seen = '';
+    const scr = fakeScreen([win([])]);
+    await S.operate({ goal: 'draw' }, { screen: scr, think: async p => { seen = p; return '{"do":"keys","combo":"ctrl+n"}'; }, approve: async () => true, maxSteps: 3 }).then(o => assert.match(o, /^I took 3 steps/));
+    assert.match(seen, /What the screen shows: A blank canvas/);
+    assert.deepEqual(scr.did, ['focus ', 'keys ctrl+n', 'keys ctrl+n', 'keys ctrl+n']);
+    await assert.rejects(S.operate({ goal: 'x' }, { screen: fakeScreen([win([])]), think: async () => 'no idea', approve: async () => true }), /couldn't work out/);
+  });
+  test('screen: the Windows scripts read the window through Windows accessibility and use it the way Windows offers', () => {
+    const snap = S.SCREEN_PS.snapshot("O'Brien");
+    assert.match(snap, /JTarget 'O''Brien'/); assert.match(snap, /ConvertTo-Json/); assert.match(snap, /\[JA\]::Read\(\$h\)/);
+    assert.match(snap, /AccessibleObjectFromWindow/); assert.match(snap, /0x20000000/);   // password boxes are marked secret
+    const act = S.SCREEN_PS.act('notepad', { label: 'Save', kind: 'button', x: 10, y: 20 }, 'click');
+    assert.match(act, /\[JA\]::Do\(\$h, 'Save', 'button', 10, 20, 'click', ''\)/); assert.match(act, /accDoDefaultAction/);
+    assert.match(S.SCREEN_PS.act('notepad', { label: 'Text', kind: 'edit' }, 'type', 'a+b'), /SendWait\('a\{\+\}b'\)/);
+    assert.match(S.SCREEN_PS.keys('notepad', '^s'), /SendWait\('\^s'\)/);
+    assert.match(S.SCREEN_PS.focus(''), /'OK\|' \+ \(JProc \$h\)/);
+    assert.match(S.SCREEN_PS.focus(''), /\(electron\|jarvis\)/);
+  });
+  test('screen: Jarvis knows the screen operator and asks per step by default', () => {
+    assert.equal(normalize([{ type: 'operate_screen', goal: 'x' }])[0].risky, false);   // each step asks by itself
+    assert.match(describe({ type: 'operate_screen', app: 'excel', goal: 'add a total row' }), /^Work in excel: add a total row$/);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"operate_screen"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"operate_screen"/);
+    assert.equal(require('../config.example.json').screenAskEach, true);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /askEach: cfg\.screenAskEach !== false/); assert.match(main, /screenAskEach: 'bool'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('screenAskEach'\)/);
+  });
+  atest('screen: the executor runs the screen operator', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ operateScreen: async (g, a) => { seen.push([g, a]); return 'done'; } });
+    assert.equal(await ex({ type: 'operate_screen', goal: 'g', app: 'excel' }), 'done'); assert.deepEqual(seen, [['g', 'excel']]);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
