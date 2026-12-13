@@ -1626,6 +1626,70 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// Cyber security guard (#19): only his own PC, domains, servers and email addresses; fixes only after his OK.
+{
+  const G = require('../src/guard');
+  const NOW = Date.parse('2026-12-13T00:00:00Z');
+  test('guard: only names that look like his domains and servers', () => {
+    assert.deepEqual(G.list('https://astranova.in/, rankpulse.io; 203.0.113.5  hello'), ['astranova.in', 'rankpulse.io', '203.0.113.5']);
+    assert.deepEqual(G.list(''), []);
+  });
+  test('guard: all clear says so in one line', () => {
+    const f = G.analyze({ pc: { antivirus: true, realtime: true, signatureAgeDays: 0, lastScanDays: 1, firewallOff: [], updatesPending: 0, daysSinceUpdate: 5, failedSignIns: 0 }, domains: [{ name: 'astranova.in', validTo: '2027-03-01T00:00:00Z' }], servers: [{ host: 'srv.astranova.in', open: [443, 80] }], now: NOW });
+    assert.deepEqual(f, []); assert.equal(G.spoken(f, { checked: 'this PC and astranova.in' }), 'All clear on this PC and astranova.in. Nothing needs you.');
+  });
+  test('guard: finds trouble on his own things, worst first, and offers the fix', () => {
+    const f = G.analyze({
+      pc: { antivirus: true, realtime: true, signatureAgeDays: 9, lastScanDays: 30, firewallOff: ['Public'], updatesPending: 6, daysSinceUpdate: 45, failedSignIns: 12 },
+      domains: [{ name: 'rankpulse.io', validTo: '2026-12-20T00:00:00Z', domainExpires: '2026-12-25T00:00:00Z' }, { name: 'old.in', error: 'ENOTFOUND' }],
+      servers: [{ host: '203.0.113.5', open: [22, 443, 3306, 6379] }], leaks: [{ email: 'vijay@x.in', breaches: ['Canva', 'LinkedIn', 'Dropbox', 'Adobe'] }], now: NOW });
+    const t = f.map(x => x.title);
+    assert.equal(f[0].severity, 'high');
+    for (const want of ['The firewall is off for Public networks.', '12 failed sign-ins on this PC in the last day.', "rankpulse.io's certificate expires in 7 days.", 'Virus definitions are 9 days old.', '6 Windows updates waiting.', 'The domain rankpulse.io expires in 12 days.']) assert.ok(t.includes(want), want);
+    assert.ok(t.some(x => /^203\.0\.113\.5 has 2 doors open to the whole internet: 3306, MySQL database; 6379, Redis/.test(x)));
+    assert.ok(!t.some(x => /\b22\b, /.test(x)), 'ssh is not flagged');
+    assert.ok(t.some(x => /vijay@x\.in appears in 4 known data leaks \(Canva, LinkedIn, Dropbox, …\)/.test(x)));
+    const said = G.spoken(f);
+    assert.match(said, /things to look at, \d+ urgent: /); assert.match(said, /I can (open the firewall settings|update Windows Security’s virus definitions) for you/);
+  });
+  atest('guard: leak check uses his own key, and a clean address is clean', async () => {
+    const calls = [];
+    const fetchImpl = async (u, o) => { calls.push([u, o.headers['hibp-api-key']]); return /clean/.test(u) ? { status: 404, ok: false } : { status: 200, ok: true, json: async () => [{ Name: 'Canva' }] }; };
+    assert.deepEqual(await G.leaksOf('clean@x.in', 'K', { fetchImpl }), { email: 'clean@x.in', breaches: [] });
+    assert.deepEqual(await G.leaksOf('v@x.in', 'K', { fetchImpl }), { email: 'v@x.in', breaches: ['Canva'] });
+    assert.equal(calls[0][1], 'K'); assert.match(calls[0][0], /^https:\/\/haveibeenpwned\.com\/api\/v3\/breachedaccount\/clean%40x\.in/);
+    assert.match((await G.leaksOf('v@x.in', 'bad', { fetchImpl: async () => ({ status: 401, ok: false }) })).error, /key was refused/);
+  });
+  atest('guard: checks doors only on servers he listed, and only from here', async () => {
+    const srv = require('net').createServer(() => {}); await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const r = await G.portsOf('127.0.0.1', { ports: [port, 1], timeoutMs: 1000 });
+    srv.close();
+    assert.deepEqual(r, { host: '127.0.0.1', open: [port] });
+    let touched = false;
+    const g = G.createGuard({ getConfig: () => ({ guardDomains: '', guardServers: '' }), ps: async () => { touched = true; return '{}'; } });
+    const out = await g.check({ what: 'servers' });
+    assert.deepEqual(out.findings, []); assert.equal(touched, false);
+  });
+  atest('guard: fixes only from the list, and opening settings needs nothing risky', async () => {
+    const g = G.createGuard({ getConfig: () => ({}), ps: async s => (/Update-MpSignature/.test(s) ? 'Virus definitions updated.' : '') });
+    assert.deepEqual(await g.fix({ fix: 'windows_update' }), { open: 'ms-settings:windowsupdate', said: 'Opened. Press Install there.' });
+    await assert.rejects(g.fix({ fix: 'format_disk' }), /I can update/);
+    if (process.platform === 'win32') assert.equal((await g.fix({ fix: 'defender_update' })).said, 'Virus definitions updated.');
+    assert.equal(normalize([{ type: 'guard_fix', fix: 'defender_scan' }])[0].risky, true);
+    assert.equal(normalize([{ type: 'guard_check' }])[0].risky, false);
+  });
+  test('guard: wired in: quick command, brain, settings, keys stay on the PC', () => {
+    const I = require('../src/intents');
+    assert.deepEqual(I.match('Jarvis, run a security check').actions, [{ type: 'guard_check', what: 'all' }]);
+    assert.deepEqual(I.match('is my pc secure').actions, [{ type: 'guard_check', what: 'pc' }]);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"guard_check"/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /'hibpApiKey'/); assert.match(main, /guardDomains: 'str'/); assert.match(main, /guardTick\(\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /data-k="guardServers"|text\('guardServers'/);
+  });
+}
+
 // Website security auditor (#18): only what any visitor sees; a polite report; never breaks in.
 {
   const A = require('../src/siteaudit');

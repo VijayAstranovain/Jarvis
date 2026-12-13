@@ -19,6 +19,10 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Cyber guard (#19): "run a security check", "is my pc secure", "check my domains", "have my passwords leaked".
+  if (/^(?:please )?(?:run |do )?(?:a |my )?security (?:check|scan)(?: now)?$|^(?:check|scan) my (?:security|pc|computer|laptop)(?: for (?:viruses|security))?$|^is my (?:pc|computer|laptop|system) (?:safe|secure)$/i.test(t)) return plan('Checking.', [{ type: 'guard_check', what: /pc|computer|laptop|system/i.test(t) ? 'pc' : 'all' }]);
+  if (/^(?:check|are) my (?:domains|websites?|servers?)(?: (?:safe|secure|ok))?$/i.test(t)) return plan('Checking.', [{ type: 'guard_check', what: /server/i.test(t) ? 'servers' : 'domains' }]);
+  if (/(?:have|has|did) my (?:passwords?|emails?|accounts?) (?:been )?(?:leaked|hacked|pwned)/i.test(t)) return plan('Checking.', [{ type: 'guard_check', what: 'leaks' }]);
   // Website security check (#18): "check the security of acme.in", "audit acme.in", "is acme.in secure".
   if (!/^(?:please )?(?:send|email|mail|forward|reply|share|whatsapp)\b/i.test(t) && ((m = t.match(/\b(?:security|secure|audit|ssl|vulnerab\w*)\b.*?\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?)/i)) || (m = t.match(/^(?:audit|check)\s+((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,})(?:'s)?(?: (?:security|website|site))?$/i)) || (m = t.match(/\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,})\b.*\b(?:security|secure|audit)\b/i)))) {
     if (!new RegExp('@' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(t)) return plan(`Checking ${m[1].replace(/^https?:\/\//, '')} the way any visitor sees it.`, [{ type: 'site_audit', url: m[1] }]);

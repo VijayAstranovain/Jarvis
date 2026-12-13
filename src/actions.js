@@ -43,6 +43,8 @@ const CATALOG = {
   file_sort:   { risky: false, fields: '{"folder": "downloads | desktop | documents", "by": "type | month", "older": "days, only files older than this (0 = all)"} tidies the loose files of a folder into PDFs, Images, Documents … folders; shows what will move and asks first; "undo that" puts them back' },
   file_delete: { risky: true,  fields: '{"ref": "D2, or D1, D3, or that"} moves files to the Recycle Bin; always asks first' },
   file_undo:   { risky: false, fields: '{} undoes the last rename, move or sort' },
+  guard_check: { risky: false, fields: '{"what": "all | pc | domains | servers | leaks"} his own security: this PC (virus protection, firewall, updates, failed sign-ins), his own domains (certificate and domain expiry), his own servers (risky open doors), his email addresses in known leaks' },
+  guard_fix:   { risky: true,  fields: '{"fix": "defender_update | defender_scan | windows_update | firewall"} fixes something the security check found on this PC; always asks first' },
   followup_add:  { risky: false, fields: '{"name": "who", "phone": "their number if he said it", "about": "what it is about", "when": "today | tomorrow | friday | in 3 days | 2026-12-14", "kind": "lead | client"} puts someone on his WhatsApp follow-up list (on this PC)' },
   followup_list: { risky: false, fields: '{} says which follow-ups are due' },
   followup_send: { risky: true,  fields: '{"ref": "due for all that are due, or F2, or the person\'s name", "text": "the full message, or empty to use the usual follow-up"} sends a WhatsApp follow-up; always asks first' },
@@ -131,6 +133,8 @@ function describe(a) {
     case 'file_sort': return a.plan || `Sort the files in ${a.folder || 'Downloads'}${/month/i.test(String(a.by || '')) ? ' by month' : ' by type'}`;
     case 'file_delete': { const n = a.names || [a.ref || 'the file']; return `Move ${n.length === 1 ? n[0] : n.length + ' files'} to the Recycle Bin${n.length > 1 ? '\n\n' + n.slice(0, 8).join('\n') : ''}`; }
     case 'file_undo': return 'Undo the last file change';
+    case 'guard_check': return 'Check your security';
+    case 'guard_fix': return { defender_update: 'Update virus definitions', defender_scan: 'Run a quick virus scan', windows_update: 'Open Windows Update', firewall: 'Open the firewall settings' }[a.fix] || 'Fix a security problem';
     case 'followup_add': return `Follow up with ${a.name || 'them'}${a.when ? ' ' + a.when : ''}`;
     case 'followup_list': return 'Check your follow-ups';
     case 'followup_send': return `WhatsApp follow-up to ${a.name || a.ref || 'them'}${a.text ? `\n\n${String(a.text).slice(0, 500)}` : ''}`;
@@ -209,7 +213,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ homeScan, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -252,6 +256,13 @@ function createExecutor({ homeScan, operateScreen, siteAudit, learnMe, files, fo
         if (!files) throw new Error('The file clerk is not available here.');
         const fn = { file_find: 'find', file_recent: 'recent', file_open: 'open', file_rename: 'rename', file_move: 'move', file_sort: 'sort', file_delete: 'remove', file_undo: 'undo' }[a.type];
         return files[fn](a);
+      }
+      case 'guard_check': if (!guard) throw new Error('The security guard is not available here.'); return guard.say({ what: String(a.what || 'all') });
+      case 'guard_fix': {
+        if (!guard) throw new Error('The security guard is not available here.');
+        const r = await guard.fix({ fix: String(a.fix || '') });
+        if (r.open) await openExternal(r.open);
+        return r.said;
       }
       case 'followup_add': case 'followup_list': case 'followup_send': case 'followup_done': {
         if (!followups) throw new Error('Follow-ups are not available here.');
