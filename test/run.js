@@ -1382,6 +1382,139 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// File clerk (#16): finds, renames, moves and sorts files in his own folders; undo; deleting only to the Bin after OK.
+{
+  const FL = require('../src/files');
+  const os = require('os');
+  const mk = () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-files-'));
+    const put = (rel, ageDays = 1, body = 'x') => { const p = path.join(home, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body); const t = (Date.now() - ageDays * 86400000) / 1000; fs.utimesSync(p, t, t); return p; };
+    for (const d of ['Downloads', 'Desktop', 'Documents']) fs.mkdirSync(path.join(home, d), { recursive: true });
+    const trashed = [], opened = [], shown = [];
+    const clerk = FL.createClerk({ home, journalFile: path.join(home, 'jarvis', 'file-changes.json'), trash: async p => { trashed.push(p); fs.unlinkSync(p); }, openPath: async p => { opened.push(p); return ''; }, showItem: p => shown.push(p) });
+    return { home, put, clerk, trashed, opened, shown };
+  };
+  test('files: kinds, spoken kinds, safe names and never overwriting', () => {
+    assert.equal(FL.kindOf('GST Invoice.PDF'), 'pdf'); assert.equal(FL.kindOf('IMG_001.jpeg'), 'image'); assert.equal(FL.kindOf('setup.exe'), 'installer'); assert.equal(FL.kindOf('notes'), 'other');
+    assert.equal(FL.kindFromWords('the photos from Goa'), 'image'); assert.equal(FL.kindFromWords('my excel sheet'), 'sheet'); assert.equal(FL.kindFromWords('the quote'), '');
+    assert.equal(FL.safeName('Q3 invoice: final?'), 'Q3 invoice- final'); assert.equal(FL.safeName('CON'), ''); assert.equal(FL.safeName('  ..  '), '');
+    const d = path.join(os.tmpdir(), 'd'), taken = new Set([path.join(d, 'a.pdf'), path.join(d, 'a (2).pdf')]);
+    assert.equal(FL.freePath(path.join(d, 'a.pdf'), p => taken.has(p)), path.join(d, 'a (3).pdf')); assert.equal(FL.freePath(path.join(d, 'b.pdf'), p => taken.has(p)), path.join(d, 'b.pdf'));
+    assert.deepEqual(FL.words('find my GST invoice pdf from last week'), ['gst', 'invoice']);
+  });
+  test('files: finds by words, kind and how recent, newest first, with D refs', () => {
+    const { put, clerk } = mk();
+    put('Downloads/GST_Invoice_Nov.pdf', 3); put('Documents/Clients/GST invoice Oct.pdf', 40); put('Downloads/invoice-photo.jpg', 1); put('Desktop/notes.txt', 1);
+    const said = clerk.find({ query: 'GST invoice' });
+    assert.match(said, /^Found 2: D1, GST_Invoice_Nov in Downloads, 3 days ago; D2, GST invoice Oct in Clients/);
+    assert.match(clerk.context(), /^D1 · GST_Invoice_Nov\.pdf · Downloads\nD2 · GST invoice Oct\.pdf · Clients$/);
+    assert.match(clerk.find({ query: 'invoice', kind: 'image' }), /^Found one: D1, invoice-photo/);
+    assert.match(clerk.find({ query: 'invoice pdf', days: 7 }), /^Found one: D1, GST_Invoice_Nov/);
+    assert.match(clerk.find({ query: 'aadhaar' }), /couldn't find anything matching "aadhaar"/);
+    assert.match(clerk.recent({ folder: 'downloads', days: 2 }), /^1 new file in Downloads: D1, invoice-photo\.jpg/);
+  });
+  test('files: never reaches outside his folders, hidden files or app data', () => {
+    const { home, put, clerk } = mk();
+    put('AppData/Roaming/secret invoice.pdf'); put('Downloads/.hidden invoice.pdf'); put('Documents/node_modules/x/invoice.pdf');
+    assert.match(clerk.find({ query: 'invoice' }), /couldn't find/);
+    assert.equal(clerk.allowed(path.join(home, 'Downloads', 'a.pdf')), true);
+    assert.equal(clerk.allowed(path.join(home, 'AppData', 'x')), false);
+    assert.equal(clerk.allowed(os.tmpdir()), false);
+    assert.throws(() => clerk.rename({ ref: path.join(home, 'AppData', 'Roaming', 'secret invoice.pdf'), to: 'x' }), /only touch files in your own folders/);
+  });
+  test('files: a home folder that itself sits under AppData (like a test machine\'s Temp) still works', () => {
+    const home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-files-')), 'AppData', 'Local', 'Temp', 'u');
+    fs.mkdirSync(path.join(home, 'Downloads'), { recursive: true }); fs.writeFileSync(path.join(home, 'Downloads', 'quote.pdf'), 'x');
+    const clerk = FL.createClerk({ home });
+    assert.equal(clerk.allowed(path.join(home, 'Downloads', 'quote.pdf')), true);
+    assert.match(clerk.find({ query: 'quote' }), /^Found one/);
+  });
+  atest('files: opens, shows in folder, and never runs an installer', async () => {
+    const { put, clerk, opened, shown } = mk();
+    put('Downloads/report.pdf'); put('Downloads/setup-report.exe', 2);
+    clerk.find({ query: 'report' });
+    assert.equal(await clerk.open({ ref: 'D1' }), 'report.pdf is open.'); assert.match(opened[0], /report\.pdf$/);
+    await assert.rejects(clerk.open({ ref: 'second' }), /installer/);
+    assert.equal(await clerk.open({ ref: 'D2', show: true }), 'setup-report.exe is selected in its folder.'); assert.match(shown[0], /setup-report\.exe$/);
+  });
+  test('files: rename keeps the type, moves to a folder, both undo', () => {
+    const { home, put, clerk } = mk();
+    put('Downloads/scan0001.pdf'); put('Downloads/March GST invoice.pdf', 5);
+    clerk.find({ query: 'scan' });
+    assert.equal(clerk.rename({ ref: 'that', to: 'March GST invoice' }), 'Renamed to March GST invoice (2).pdf.');   // never overwrites
+    assert.ok(fs.existsSync(path.join(home, 'Downloads', 'March GST invoice (2).pdf')) && fs.existsSync(path.join(home, 'Downloads', 'March GST invoice.pdf')));
+    assert.equal(clerk.move({ ref: 'D1', to: 'Invoices' }), 'Moved March GST invoice (2).pdf to Invoices.');
+    assert.ok(fs.existsSync(path.join(home, 'Downloads', 'Invoices', 'March GST invoice (2).pdf')));
+    assert.equal(clerk.move({ ref: 'D1', to: 'documents' }), 'Moved March GST invoice (2).pdf to Documents.');
+    assert.deepEqual(clerk.history().map(h => h.what), ['Moved March GST invoice (2).pdf to Documents', 'Moved March GST invoice (2).pdf to Invoices', 'Renamed scan0001.pdf to March GST invoice (2).pdf']);
+    assert.match(clerk.undo(), /^Undone: moved .* to Documents\.$/);
+    assert.match(clerk.undo(), /^Undone/); assert.match(clerk.undo(), /^Undone: renamed scan0001/);
+    assert.ok(fs.existsSync(path.join(home, 'Downloads', 'scan0001.pdf')) && !fs.existsSync(path.join(home, 'Downloads', 'Invoices')));
+    assert.equal(clerk.undo(), 'Nothing to undo.');
+    assert.throws(() => clerk.rename({ ref: 'D9', to: 'x' }), /find the file first/);
+  });
+  test('files: sorting Downloads shows the plan, leaves half-done downloads and shortcuts, and undoes', () => {
+    const { home, put, clerk } = mk();
+    put('Downloads/a.pdf'); put('Downloads/b.pdf'); put('Downloads/pic.png'); put('Downloads/setup.exe'); put('Downloads/movie.mp4.crdownload'); put('Downloads/odd.xyz');
+    put('Downloads/just-now.pdf', 0); put('Desktop/Chrome.lnk'); put('Downloads/Old/inside.pdf');
+    const p = clerk.sortPlan({ folder: 'downloads' });
+    assert.equal(p.text, 'Sort 5 files in Downloads: 2 to PDFs, 1 to Images, 1 to Installers, 1 to Other');
+    assert.match(clerk.sort({ folder: 'downloads' }), /^Sorted 5 files in Downloads into PDFs, Images, Installers and Other\. Say "undo that"/);
+    assert.ok(fs.existsSync(path.join(home, 'Downloads', 'PDFs', 'a.pdf')) && fs.existsSync(path.join(home, 'Downloads', 'movie.mp4.crdownload')) && fs.existsSync(path.join(home, 'Downloads', 'just-now.pdf')) && fs.existsSync(path.join(home, 'Downloads', 'Old', 'inside.pdf')));
+    assert.equal(clerk.sortPlan({ folder: 'desktop' }).moves.length, 0);
+    assert.equal(clerk.sort({ folder: 'downloads' }), 'Downloads is already tidy.');
+    assert.match(clerk.undo(), /^Undone: sorted 5 files in Downloads\.$/);
+    assert.ok(fs.existsSync(path.join(home, 'Downloads', 'a.pdf')) && !fs.existsSync(path.join(home, 'Downloads', 'PDFs')));
+    const m = clerk.sortPlan({ folder: 'downloads', by: 'month' });
+    assert.ok(m.moves.every(x => /^\d{4}-\d{2}$/.test(x.sub)));
+  });
+  atest('files: delete goes to the Recycle Bin, always asks, and the card names the files', async () => {
+    const { put, clerk, trashed } = mk();
+    put('Downloads/old quote.pdf'); put('Downloads/old photo.jpg', 2);
+    clerk.find({ query: 'old' });
+    const [d] = FL.expand([{ type: 'file_delete', ref: 'D1, D2' }], clerk);
+    assert.deepEqual(d.names, ['old quote.pdf', 'old photo.jpg']);
+    const [n] = normalize([{ ...d, risky: false }]);
+    assert.equal(n.risky, true);
+    assert.match(describe(n), /^Move 2 files to the Recycle Bin\n\nold quote\.pdf\nold photo\.jpg$/);
+    assert.equal(await clerk.remove({ ref: 'D1, D2' }), '2 files are in the Recycle Bin.');
+    assert.equal(trashed.length, 2);
+  });
+  test('files: a sort asks first only when something would move; the card shows the plan', () => {
+    const { put, clerk } = mk();
+    const [empty] = normalize(FL.expand([{ type: 'file_sort', folder: 'downloads' }], clerk));
+    assert.equal(empty.count, 0); assert.equal(empty.risky, false);
+    put('Downloads/a.pdf');
+    const [one] = normalize(FL.expand([{ type: 'file_sort', folder: 'downloads' }], clerk));
+    assert.equal(one.risky, true); assert.equal(describe(one), 'Sort 1 file in Downloads: 1 to PDFs');
+    assert.equal(normalize([{ type: 'file_sort' }])[0].risky, true);   // not worked out yet: ask
+    for (const t of ['file_find', 'file_recent', 'file_open', 'file_rename', 'file_move', 'file_undo']) assert.equal(normalize([{ type: t }])[0].risky, false, t);
+  });
+  test('files: quick commands and the brain know the file clerk', () => {
+    const I = require('../src/intents');
+    assert.deepEqual(I.match('Jarvis, sort my downloads').actions, [{ type: 'file_sort', folder: 'downloads', by: 'type' }]);
+    assert.deepEqual(I.match('tidy up the desktop by month').actions, [{ type: 'file_sort', folder: 'desktop', by: 'month' }]);
+    assert.deepEqual(I.match('what did I download today').actions, [{ type: 'file_recent', folder: 'downloads', days: 1 }]);
+    assert.equal(I.match('sort out the meeting with Ravi'), null);
+    const B = require('../src/brain');
+    const bp = B.buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { files: 'D1 · a.pdf · Downloads' });
+    assert.match(bp, /"file_find"/); assert.match(bp, /Files you last found for him .*:\nD1 · a\.pdf/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"file_sort"/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /filesLib\.expand\(followupsLib\.expand\(plan\.actions, followupStore\), fileClerk\)/);
+    assert.match(main, /trash: p => shell\.trashItem\(p\)/); assert.match(main, /files: fileClerk\.context\(\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), /'filesUndo'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /data-files-undo/);
+  });
+  atest('files: the executor runs every file action', async () => {
+    const seen = [];
+    const fake = new Proxy({}, { get: (_t, k) => async () => { seen.push(k); return k; } });
+    const ex = require('../src/actions').createExecutor({ files: fake });
+    for (const type of ['file_find', 'file_recent', 'file_open', 'file_rename', 'file_move', 'file_sort', 'file_delete', 'file_undo']) await ex({ type });
+    assert.deepEqual(seen, ['find', 'recent', 'open', 'rename', 'move', 'sort', 'remove', 'undo']);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

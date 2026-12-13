@@ -54,6 +54,8 @@ const TURNS = [
   ['Schedule a Facebook post for Sunday 6 pm saying site visit this weekend, everyone welcome', ['social_post'], 'schedule a post (asks first)'],
   ['Plan a YouTube short for Monday about plot sizes', ['content_plan'], 'content calendar'],
   ['Follow up with Ravi on Friday about the quote', ['followup_add'], 'follow-up list'],
+  ['Find the GST invoice I downloaded last week', ['file_find'], 'file clerk: find'],
+  ['Sort my downloads', ['file_sort'], 'file clerk: sort (asks first)'],
   ['Ravi replied, take him off my follow-ups', ['followup_done'], 'follow-up done'],
   ['Go to amazon.in and find the price of Tata tea 1 kg', ['browse'], 'browser operator'],
   ['Remember that my favourite colour is blue', [], 'memory'],

@@ -17,6 +17,11 @@ process.on('uncaughtException', e => { if (process.platform !== 'win32' && /powe
 const early = [];
 app.on('web-contents-created', (_e, wc) => { wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) { early.push(msg); console.log('CONSOLE ' + msg + ' @' + String(src).split('/').pop() + ':' + line); } }); wc.on('preload-error', (_ev, p, err) => { early.push('preload ' + err.message); console.log('PRELOAD ERROR ' + err.message); }); });
 process.env.JARVIS_SMOKE = '1';
+// The file clerk works on a folder of its own here, never the test machine's real Downloads.
+const filesHome = path.join(out, 'files-home');
+fs.rmSync(filesHome, { recursive: true, force: true });
+for (const [f, days] of [['Downloads/GST invoice Nov.pdf', 3], ['Downloads/site photo.jpg', 2], ['Downloads/setup.exe', 5]]) { const p = path.join(filesHome, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); const t = (Date.now() - days * 86400000) / 1000; fs.utimesSync(p, t, t); }
+process.env.JARVIS_FILES_HOME = filesHome;
 // CI machines have no graphics card: draw in software, and say what each window is doing.
 if (process.env.CI) {
   // GitHub's Windows machines run as a background service: the sandboxed network service crashes there,
@@ -88,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -163,6 +168,24 @@ app.whenReady().then(async () => {
     const sc = await js(`window.acc.call('config')`);
     ok(sc.data.cfg.youtubeChannel === '@smoke' && sc.data.has.youtubeApiKey && sc.data.has.facebookPageToken && !JSON.stringify(sc.data).includes('smoke-key') && !JSON.stringify(sc.data).includes('smoke-token'), 'the YouTube key and Page token are kept on the PC and never sent to the window');
     await js(`window.acc.call('saveConfig', { youtubeChannel: '', youtubeApiKey: '', facebookPageId: '', facebookPageToken: '' })`);
+    // #16 File clerk: finds the invoice, sorts Downloads (the card shows what moves), the Files page lists the change with Undo, Undo puts it back.
+    {
+      const J = global.jarvisSmoke;
+      const dl = path.join(filesHome, 'Downloads');
+      ok(/^Found one: D1, GST invoice Nov in Downloads/.test(await J.execute({ type: 'file_find', query: 'GST invoice' })), 'file clerk finds the GST invoice');
+      const [card] = require('../src/actions').normalize(require('../src/files').expand([{ type: 'file_sort', folder: 'downloads' }], J.files));
+      ok(card.risky && require('../src/actions').describe(card) === 'Sort 3 files in Downloads: 1 to Images, 1 to Installers, 1 to PDFs', 'sorting Downloads asks first and shows what will move (' + require('../src/actions').describe(card) + ')');
+      const said = await J.execute(card);
+      ok(fs.existsSync(path.join(dl, 'PDFs', 'GST invoice Nov.pdf')) && fs.existsSync(path.join(dl, 'Images', 'site photo.jpg')), 'Downloads sorted into folders (' + said + ')');
+      await js(`window.SettingsPanel.refresh()`);
+      await js(`document.querySelector('[data-v="files"]').click()`); await wait(600);
+      ok(await js(`document.querySelector('#files-history').dataset.count === '1' && /Sorted 3 files in Downloads/.test(document.querySelector('#files-history').textContent) && !!document.querySelector('[data-files-undo]') && !!document.querySelector('[data-k="fileFolders"]')`), 'Files page lists the change with an Undo button');
+      await shot(settings, 'settings-files');
+      await js(`document.querySelector('[data-files-undo]').click()`); await wait(800);
+      ok(fs.existsSync(path.join(dl, 'GST invoice Nov.pdf')) && !fs.existsSync(path.join(dl, 'PDFs')) && await js(`document.querySelector('#files-history').dataset.count === '0'`), 'Undo on the Files page puts the files back');
+      let refused = false; try { await J.execute({ type: 'file_rename', ref: path.join(out, 'smoke.txt'), to: 'x' }); } catch (e) { refused = /own folders/.test(e.message); }
+      ok(refused, 'file clerk refuses files outside his folders');
+    }
     // #15 Follow-ups page: add someone from the form, they show with a Done button, Done takes them off.
     await js(`document.querySelector('[data-v="followups"]').click()`); await wait(500);
     ok(await js(`!!document.querySelector('[data-fu="name"]') && !!document.querySelector('[data-fu-add]') && !!document.querySelector('[data-k="followupEveryDays"]') && document.querySelector('#fu-list').dataset.count === '0'`), 'Follow-ups page has the add form, how-often settings and an empty list');

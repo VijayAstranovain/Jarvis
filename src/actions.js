@@ -32,6 +32,14 @@ const CATALOG = {
   note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
   calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
+  file_find:   { risky: false, fields: '{"query": "words from the name, or what it is (GST invoice, Aadhaar, offer letter)", "kind": "pdf | image | video | audio | document | sheet | slides | archive | installer, if he said", "folder": "downloads | desktop | documents | pictures, if he said", "days": "how recent, e.g. 1 for today, 7 for last week"} finds files in his own folders, newest first; each gets a ref like D2' },
+  file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1} what came in lately ("what did I download today")' },
+  file_open:   { risky: false, fields: '{"ref": "D2, or the first one, or that", "show": true to show it selected in its folder instead of opening it} (installers are only shown, never run)' },
+  file_rename: { risky: false, fields: '{"ref": "D2 or that", "to": "the new name; the type (.pdf) is kept"} renames a file; "undo that" puts it back' },
+  file_move:   { risky: false, fields: '{"ref": "D2 or that", "to": "downloads | documents | desktop | a folder name like Invoices"} moves a file; "undo that" puts it back' },
+  file_sort:   { risky: false, fields: '{"folder": "downloads | desktop | documents", "by": "type | month", "older": "days, only files older than this (0 = all)"} tidies the loose files of a folder into PDFs, Images, Documents … folders; shows what will move and asks first; "undo that" puts them back' },
+  file_delete: { risky: true,  fields: '{"ref": "D2, or D1, D3, or that"} moves files to the Recycle Bin; always asks first' },
+  file_undo:   { risky: false, fields: '{} undoes the last rename, move or sort' },
   followup_add:  { risky: false, fields: '{"name": "who", "phone": "their number if he said it", "about": "what it is about", "when": "today | tomorrow | friday | in 3 days | 2026-12-14", "kind": "lead | client"} puts someone on his WhatsApp follow-up list (on this PC)' },
   followup_list: { risky: false, fields: '{} says which follow-ups are due' },
   followup_send: { risky: true,  fields: '{"ref": "due for all that are due, or F2, or the person\'s name", "text": "the full message, or empty to use the usual follow-up"} sends a WhatsApp follow-up; always asks first' },
@@ -86,7 +94,7 @@ function normalize(actions) {
   return (actions || [])
     .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
     // Safe actions he asked for are just done: the brain can't turn them into a popup. Only keys and typing keep its caution.
-    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'hermes' && changesSomething(a.request)) || (a.type === 'home' && SENSITIVE_HOME.test(String(a.target || ''))) }));
+    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'hermes' && changesSomething(a.request)) || (a.type === 'home' && SENSITIVE_HOME.test(String(a.target || ''))) || (a.type === 'file_sort' && a.count !== 0) }));   // a sort asks first unless nothing would move
 }
 
 function describe(a) {
@@ -108,6 +116,14 @@ function describe(a) {
     case 'calendar_check': return `Check your calendar${a.day && a.day !== 'today' ? ' for ' + a.day : ''}`;
     case 'calendar_book': return `Book “${String(a.title || 'a meeting').slice(0, 80)}”${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
     case 'briefing': return 'Give your briefing';
+    case 'file_find': return `Find ${a.query ? '“' + String(a.query).slice(0, 80) + '”' : 'files'}`;
+    case 'file_recent': return `Check what's new in ${a.folder || 'Downloads'}`;
+    case 'file_open': return a.show ? `Show ${a.ref || 'it'} in its folder` : `Open ${a.ref || 'the file'}`;
+    case 'file_rename': return `Rename ${a.ref || 'the file'} to “${String(a.to || '').slice(0, 80)}”`;
+    case 'file_move': return `Move ${a.ref || 'the file'} to ${a.to || 'a folder'}`;
+    case 'file_sort': return a.plan || `Sort the files in ${a.folder || 'Downloads'}${/month/i.test(String(a.by || '')) ? ' by month' : ' by type'}`;
+    case 'file_delete': { const n = a.names || [a.ref || 'the file']; return `Move ${n.length === 1 ? n[0] : n.length + ' files'} to the Recycle Bin${n.length > 1 ? '\n\n' + n.slice(0, 8).join('\n') : ''}`; }
+    case 'file_undo': return 'Undo the last file change';
     case 'followup_add': return `Follow up with ${a.name || 'them'}${a.when ? ' ' + a.when : ''}`;
     case 'followup_list': return 'Check your follow-ups';
     case 'followup_send': return `WhatsApp follow-up to ${a.name || a.ref || 'them'}${a.text ? `\n\n${String(a.text).slice(0, 500)}` : ''}`;
@@ -185,7 +201,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -221,6 +237,11 @@ function createExecutor({ followups, social, calendar, briefing, browse, openExt
       case 'browse': if (!browse) throw new Error('The browser operator is not available here.'); return browse(String(a.goal || ''), String(a.url || ''));
       case 'calendar_check': if (!calendar) throw new Error('The calendar is not set up.'); return (await calendar.day(String(a.day || 'today'))).text;
       case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
+      case 'file_find': case 'file_recent': case 'file_open': case 'file_rename': case 'file_move': case 'file_sort': case 'file_delete': case 'file_undo': {
+        if (!files) throw new Error('The file clerk is not available here.');
+        const fn = { file_find: 'find', file_recent: 'recent', file_open: 'open', file_rename: 'rename', file_move: 'move', file_sort: 'sort', file_delete: 'remove', file_undo: 'undo' }[a.type];
+        return files[fn](a);
+      }
       case 'followup_add': case 'followup_list': case 'followup_send': case 'followup_done': {
         if (!followups) throw new Error('Follow-ups are not available here.');
         if (a.type === 'followup_add') return followups.add(a);

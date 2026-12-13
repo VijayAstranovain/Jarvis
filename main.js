@@ -103,6 +103,15 @@ const followupsLib = require('./src/followups');
 const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 'followups.json'), settings: () => cfg });
 const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
+// File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
+// Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
+const filesLib = require('./src/files');
+const fileClerk = filesLib.createClerk({
+  home: process.env.JARVIS_FILES_HOME || os.homedir(),
+  extra: () => String(cfg.fileFolders || '').split(/[\n;]+/).map(s => s.trim()).filter(Boolean),
+  journalFile: path.join(store.dir, 'file-changes.json'),
+  trash: p => shell.trashItem(p), openPath: p => shell.openPath(p), showItem: p => shell.showItemInFolder(p)
+});
 const social = socialLib.createSocial({ getConfig: () => cfg, plan: contentPlan, openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t) });
 const docs = (...p) => { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
@@ -212,7 +221,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  social, followups,
+  social, followups, files: fileClerk,
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
@@ -394,7 +403,7 @@ async function browseFor(goal, url, { think, approve, signIn } = {}) {
     });
   } finally { browsing = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), browseFor, browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -493,7 +502,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext() },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), files: fileClerk.context() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -504,7 +513,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     store.saveMemory(memory);
 
     const speaking = early ? early.done : say(plan.say);
-    const list = actions.normalize(followupsLib.expand(plan.actions, followupStore));   // "send the follow-ups": one message each, each asks first
+    const list = actions.normalize(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk));   // "send the follow-ups": one message each, each asks first
     const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
@@ -1031,7 +1040,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', fileFolders: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1129,6 +1138,7 @@ function setupAccountsIpc() {
     return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
+      files: { roots: fileClerk.roots(), history: fileClerk.history() },
       people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
   h('saveConfig', patch => {
@@ -1191,6 +1201,7 @@ function setupAccountsIpc() {
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
   h('socialTest', () => social.test());
+  h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
   h('followupAdd', a => { followups.add(a || {}); return followupStore.open(); });
   h('followupDone', ({ id } = {}) => { followupStore.done(id); return followupStore.open(); });
   h('hermesInstall', () => { hermes.install(); return true; });
