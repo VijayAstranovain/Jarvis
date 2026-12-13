@@ -43,6 +43,8 @@ const CATALOG = {
   file_sort:   { risky: false, fields: '{"folder": "downloads | desktop | documents", "by": "type | month", "older": "days, only files older than this (0 = all)"} tidies the loose files of a folder into PDFs, Images, Documents … folders; shows what will move and asks first; "undo that" puts them back' },
   file_delete: { risky: true,  fields: '{"ref": "D2, or D1, D3, or that"} moves files to the Recycle Bin; always asks first' },
   file_undo:   { risky: false, fields: '{} undoes the last rename, move or sort' },
+  guard_check: { risky: false, fields: '{"what": "all | pc | domains | servers | leaks"} his own security: this PC (virus protection, firewall, updates, failed sign-ins), his own domains (certificate and domain expiry), his own servers (risky open doors), his email addresses in known leaks' },
+  guard_fix:   { risky: true,  fields: '{"fix": "defender_update | defender_scan | windows_update | firewall"} fixes something the security check found on this PC; always asks first' },
   followup_add:  { risky: false, fields: '{"name": "who", "phone": "their number if he said it", "about": "what it is about", "when": "today | tomorrow | friday | in 3 days | 2026-12-14", "kind": "lead | client"} puts someone on his WhatsApp follow-up list (on this PC)' },
   followup_list: { risky: false, fields: '{} says which follow-ups are due' },
   followup_send: { risky: true,  fields: '{"ref": "due for all that are due, or F2, or the person\'s name", "text": "the full message, or empty to use the usual follow-up"} sends a WhatsApp follow-up; always asks first' },
@@ -54,6 +56,7 @@ const CATALOG = {
   content_plan:    { risky: false, fields: '{"date": "today | tomorrow | friday | 2026-12-14", "platform": "youtube | facebook | instagram", "idea": "what the post or video is about"} adds an idea to his content calendar (on this PC)' },
   content_calendar: { risky: false, fields: '{"range": "today | week | month | friday"} says what is planned and scheduled' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
+  home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
   lock:        { risky: true,  fields: '{} locks the PC; asks first' },
   screenshot:  { risky: false, fields: '{} saves a screenshot to Pictures\\\\Jarvis' },
@@ -132,6 +135,8 @@ function describe(a) {
     case 'file_sort': return a.plan || `Sort the files in ${a.folder || 'Downloads'}${/month/i.test(String(a.by || '')) ? ' by month' : ' by type'}`;
     case 'file_delete': { const n = a.names || [a.ref || 'the file']; return `Move ${n.length === 1 ? n[0] : n.length + ' files'} to the Recycle Bin${n.length > 1 ? '\n\n' + n.slice(0, 8).join('\n') : ''}`; }
     case 'file_undo': return 'Undo the last file change';
+    case 'guard_check': return 'Check your security';
+    case 'guard_fix': return { defender_update: 'Update virus definitions', defender_scan: 'Run a quick virus scan', windows_update: 'Open Windows Update', firewall: 'Open the firewall settings' }[a.fix] || 'Fix a security problem';
     case 'followup_add': return `Follow up with ${a.name || 'them'}${a.when ? ' ' + a.when : ''}`;
     case 'followup_list': return 'Check your follow-ups';
     case 'followup_send': return `WhatsApp follow-up to ${a.name || a.ref || 'them'}${a.text ? `\n\n${String(a.text).slice(0, 500)}` : ''}`;
@@ -142,6 +147,7 @@ function describe(a) {
     case 'social_post': return `${a.when && !/^(now|today)$/i.test(String(a.when)) ? 'Schedule' : 'Post'} on ${/face ?book|fb/i.test(String(a.platform || 'facebook')) ? 'your Facebook Page' : a.platform}${a.when && !/^(now|today)$/i.test(String(a.when)) ? ' for ' + String(a.when).replace('T', ' at ') : ' now'}\n\n${String(a.text || '').slice(0, 500)}`;
     case 'content_plan': return `Plan a post${a.date ? ' for ' + a.date : ''}: ${String(a.idea || '').slice(0, 120)}`;
     case 'content_calendar': return 'Check your content calendar';
+    case 'home_scan': return 'Find the devices on your Wi-Fi';
     case 'reminder': return `Remind you in ${a.minutes} min`;
     case 'lock': return 'Lock the PC';
     case 'screenshot': return 'Take a screenshot';
@@ -211,7 +217,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ cameraView, scene, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -254,6 +260,13 @@ function createExecutor({ cameraView, scene, operateScreen, siteAudit, learnMe, 
         if (!files) throw new Error('The file clerk is not available here.');
         const fn = { file_find: 'find', file_recent: 'recent', file_open: 'open', file_rename: 'rename', file_move: 'move', file_sort: 'sort', file_delete: 'remove', file_undo: 'undo' }[a.type];
         return files[fn](a);
+      }
+      case 'guard_check': if (!guard) throw new Error('The security guard is not available here.'); return guard.say({ what: String(a.what || 'all') });
+      case 'guard_fix': {
+        if (!guard) throw new Error('The security guard is not available here.');
+        const r = await guard.fix({ fix: String(a.fix || '') });
+        if (r.open) await openExternal(r.open);
+        return r.said;
       }
       case 'followup_add': case 'followup_list': case 'followup_send': case 'followup_done': {
         if (!followups) throw new Error('Follow-ups are not available here.');
@@ -308,6 +321,7 @@ function createExecutor({ cameraView, scene, operateScreen, siteAudit, learnMe, 
         fs.appendFileSync(file, `# ${a.title || 'Note'}\n\n${a.text || ''}\n\n`);
         return `Saved to ${file}`;
       }
+      case 'home_scan': if (!homeScan) throw new Error('Finding home devices is not available here.'); return homeScan();
       case 'reminder': { schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder')); return null; }
       case 'lock': await ps('rundll32.exe user32.dll,LockWorkStation'); return null;
       case 'screenshot': {

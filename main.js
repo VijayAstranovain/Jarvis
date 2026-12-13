@@ -126,6 +126,18 @@ async function learnMe(text = '') {
   log(`like me: learned style from ${twin.data().samples} messages (${fromMail} from sent mail)`);
   return `Got it. I've learned how you write${fromMail ? ` from ${fromMail} of your sent emails` : ''}; drafts and replies will sound like you now. ${style.split('\n')[0].replace(/^-\s*/, '')}`;
 }
+// Cyber guard (#19): see guardTick below.
+const guardLib = require('./src/guard');
+const guard = guardLib.createGuard({
+  getConfig: () => cfg, ps: (s, ms) => actions.ps(s, ms), log,
+  emails: () => accounts.list('email').map(a => a.meta && a.meta.email).filter(Boolean),
+  hostingDomains: async () => {
+    const out = [];
+    for (const a of accounts.list('hostinger')) { try { const o = await require('./src/services/hostinger').overview(accounts.secret(a.id)); if (Array.isArray(o.domains)) out.push(...o.domains.map(d => ({ name: d.domain, expires: d.expires }))); } catch {} }
+    return out;
+  }
+});
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), guard };
 // File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
 // Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
 const filesLib = require('./src/files');
@@ -250,6 +262,8 @@ const execute = actions.createExecutor({
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
+  homeScan: () => homeScan(),
+  guard,
   cameraView: (camera, question) => cameraView(camera, question), scene: a => runScene(a),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
@@ -314,6 +328,36 @@ const briefingFile = () => path.join(store.dir, 'briefing.json');
 const lastBriefed = () => { try { return JSON.parse(fs.readFileSync(briefingFile(), 'utf8')).day || ''; } catch { return ''; } };
 const today = () => new Date().toLocaleDateString('en-CA');
 // Today's calendar, plus Hermes's reminders when Hermes is running. Spoken as is.
+// ---------------------------------------------------------------- home devices (#20)
+// Only his home Wi-Fi: devices announcing themselves, a tiny hello to each address so Windows learns who is
+// there, and Windows' own neighbour list. The list is kept on this PC (Settings › Home devices).
+const homescanLib = require('./src/homescan');
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), homeScanLib: homescanLib };
+const homeDevicesFile = () => path.join(store.dir, 'home-devices.json');
+const homeDevices = () => { try { return JSON.parse(fs.readFileSync(homeDevicesFile(), 'utf8')); } catch { return { at: 0, list: [] }; } };
+let scanning = null;
+async function homeScan() {
+  if (scanning) return scanning;
+  scanning = (async () => {
+    const nets = homescanLib.homeNets();
+    if (!nets.length) throw new Error("This PC isn't on a home Wi-Fi network right now.");
+    const ssdpP = homescanLib.ssdpSearch();
+    for (const n of nets) await homescanLib.hello(n.base, { self: n.self });
+    const ssdp = await homescanLib.describe(await ssdpP);
+    let neighbours = [], gateway = '';
+    if (process.platform === 'win32') {
+      try { neighbours = homescanLib.parseNeighbours(await actions.ps('arp -a', 30000)); } catch (e) { log('home scan: ' + e.message); }
+      try { gateway = String(await actions.ps("(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop", 20000)).trim(); } catch {}
+    }
+    neighbours = neighbours.filter(n => nets.some(x => n.ip.startsWith(x.base + '.')));
+    const list = homescanLib.merge({ neighbours, ssdp: ssdp.filter(s => nets.some(x => s.ip.startsWith(x.base + '.'))), gateway, self: nets[0].self, named: cfg.homeNames || {} });
+    try { fs.writeFileSync(homeDevicesFile(), JSON.stringify({ at: Date.now(), list }, null, 1)); } catch {}
+    log(`home scan: ${list.length} devices`);
+    return homescanLib.spoken(list);
+  })();
+  try { return await scanning; } finally { scanning = null; }
+}
+
 // ---------------------------------------------------------------- home security, sensors, scenes (#22, #23, #24)
 const homeplus = require('./src/homeplus');
 async function cameraView(camera, question) {
@@ -381,6 +425,24 @@ async function briefingText() {
   try { fs.writeFileSync(briefingFile(), JSON.stringify({ day: today() })); } catch {}
   return parts.join(' ');
 }
+// ---------------------------------------------------------------- cyber guard (#19)
+// Only his own things: this PC, the domains and servers he lists in Settings › Cyber guard, his own email
+// addresses (with his leak-check key). Once a day, quietly; he hears about it only when something is urgent.
+const guardDayFile = () => path.join(store.dir, 'guard-day.json');
+async function guardTick() {
+  if (cfg.guardDaily === false || busy || sleeping || quiet()) return;
+  const h = new Date().getHours();
+  if (h < 11 || h >= 20) return;
+  try { if (JSON.parse(fs.readFileSync(guardDayFile(), 'utf8')).day === today()) return; } catch {}
+  try { fs.writeFileSync(guardDayFile(), JSON.stringify({ day: today() })); } catch {}
+  const r = await guard.check({ what: 'all' });
+  const urgent = r.findings.filter(f => f.severity === 'high');
+  if (!urgent.length) return;
+  const line = guardLib.spoken(r.findings, r);
+  send('alert', { title: 'Security', detail: line, level: 'red' });
+  say(line);
+}
+
 async function calendarTick() {
   if (!calendar.ready()) return;
   const now = Date.now();
@@ -1153,13 +1215,14 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1173,6 +1236,7 @@ const HELP = {
   youtube: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
   facebook: 'https://developers.facebook.com/tools/explorer/',
   groq: 'https://console.groq.com/keys',
+  hibp: 'https://haveibeenpwned.com/API/Key',
   openai: 'https://platform.openai.com/api-keys',
   openrouter: 'https://openrouter.ai/settings/keys',
   sarvam: 'https://dashboard.sarvam.ai/',
@@ -1205,6 +1269,9 @@ function setupAccountsIpc() {
     try { return { ok: true, data: await fn(arg || {}) }; } catch (e) { return { ok: false, error: e.message }; }
   });
   h('state', () => ({ accounts: accounts.list(), presets: accountsLib.MAIL_PRESETS, encrypted: safeStorage.isEncryptionAvailable(), version: app.getVersion(), updatesFromConfig: Boolean(cfg.updateToken) }));
+  h('homeScan', async () => ({ said: await homeScan(), ...homeDevices() }));
+  h('homeDevices', () => ({ ...homeDevices(), ha: String(cfg.homeAssistantUrl || '').replace(/\/+$/, '') }));
+  h('homeOpen', ({ domain } = {}) => { const base = String(cfg.homeAssistantUrl || '').replace(/\/+$/, ''); if (!base || !/^[a-z_]+$/.test(String(domain || ''))) throw new Error('Add Home Assistant in Settings › Hermes first.'); shell.openExternal(`${base}/_my_redirect/config_flow_start?domain=${domain}`); return true; });
   h('help', ({ what }) => { if (HELP[what]) shell.openExternal(HELP[what]); });
   h('addEmail', async ({ email, password, provider = 'gmail', label, imap, smtp }) => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) throw new Error('Enter a full email address.');
@@ -1259,6 +1326,7 @@ function setupAccountsIpc() {
       followups: followupStore.open(),
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
+      home: { ...homeDevices(), ha: Boolean(cfg.homeAssistantUrl) },
       people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
   h('saveConfig', patch => {
@@ -1322,6 +1390,8 @@ function setupAccountsIpc() {
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
   h('socialTest', () => social.test());
+  h('guardCheck', async ({ what = 'all' } = {}) => { const r = await guard.check({ what: ['all', 'pc', 'domains', 'servers', 'leaks'].includes(what) ? what : 'all' }); return { said: guardLib.spoken(r.findings, r), findings: r.findings }; });
+  h('guardFix', async ({ fix } = {}) => { const r = await guard.fix({ fix }); if (r.open) await shell.openExternal(r.open); return r.said; });
   h('twinGet', () => twin.data());
   h('twinSave', ({ about, style } = {}) => { if (about !== undefined) twin.setAbout(about); if (style !== undefined) twin.setStyle(style); return twin.data(); });
   h('twinSamples', ({ text } = {}) => { twin.addSamples(String(text || '').split(/\n\s*-{3,}\s*\n|\n{3,}/)); return twin.data(); });
@@ -1365,7 +1435,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
-  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); }
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak

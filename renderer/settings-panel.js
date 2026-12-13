@@ -17,6 +17,8 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    homedevices: { nav: 'Home devices', icon: ic('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M9.5 15a3.5 3.5 0 0 1 5 0M8 12.5a6 6 0 0 1 8 0"/>'), title: 'Home devices', intro: 'Everything on your home Wi-Fi: TV, fridge, AC, plugs, cameras and phones, with the brand and how to connect each one. Only your own network; nothing is changed.' },
+    guard: { nav: 'Cyber guard', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'), title: 'Cyber guard', intro: 'Jarvis keeps an eye on your own PC, domains, servers and email addresses, and tells you only when something needs you. He fixes things only after your OK.' },
     scenes: { nav: 'Scenes & alerts', icon: ic('<path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/><circle cx="12" cy="12" r="4"/>'), title: 'Scenes & alerts', intro: 'One sentence runs a set of home actions (“good night”, “I’m home”, “leaving”), and Jarvis warns you the moment something is wrong at home. All through your Home Assistant.' },
     likeme: { nav: 'Like me', icon: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 4.5l1.5 1.5L21 3.5"/>'), title: 'Like me', intro: 'How you think, write and decide, so Jarvis works the way you would. All of it stays on this PC. Anything that sends, pays or deletes still waits for your yes.' },
     files: { nav: 'Files', icon: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'), title: 'Files', intro: 'Jarvis finds, opens, renames and sorts your files and downloads. Every change can be undone, and nothing is deleted without your OK.' },
@@ -201,6 +203,30 @@
       ])
     ].join('');
 
+    if (v === 'homedevices') {
+      const H = C.home || { list: [], at: 0 };
+      const when = H.at ? new Date(H.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+      return [
+        group('', [row('Look around my Wi-Fi', H.at ? `Last looked ${esc(when)}: ${H.list.length} devices.` : 'Takes about half a minute. Or say “what devices are on my Wi-Fi?”', '<button data-home-scan>Scan now</button>')]),
+        `<div id="home-list" data-count="${H.list.length}">` + (H.list.length ? group('On your Wi-Fi', H.list.map(d => row(esc(d.name || d.brand || d.kind) + ` <span style="opacity:.6">· ${esc(d.ip)}</span>`, esc([d.kind, d.brand && d.brand !== d.name ? d.brand : '', d.model].filter(Boolean).join(' · ')) + (d.how ? '<br>' + esc(d.how) : ''), d.ha && H.ha ? `<button class="ghost" data-home-add="${esc(d.ha)}">Connect</button>` : ''))) : '') + '</div>'
+      ].join('');
+    }
+    if (v === 'guard') {
+      const R = C.guardResult;
+      const col = { high: 'bad', medium: 'bad', low: 'ok', info: 'ok' };
+      return [
+        group('Check', [
+          row('Every day', 'Once a day while you’re at the PC. You hear about it only when something is urgent. Say “run a security check” any time.', toggle('guardDaily')),
+          row('Check now', R ? esc(R.said) : 'This PC, your domains, your servers and your email addresses.', '<button data-guard-check>Check now</button>')
+        ]),
+        R && R.findings.length ? `<div id="guard-findings" data-count="${R.findings.length}">` + group('What I found', R.findings.map(f => row(esc(f.title), esc([f.area, f.fix].filter(Boolean).join(' · ')), f.action ? `<button class="ghost" data-guard-fix="${esc(f.action)}">Fix</button>` : status(col[f.severity] === 'ok', f.severity === 'high' ? 'Urgent' : f.severity === 'medium' ? 'Soon' : 'Note')))) + '</div>' : '<div id="guard-findings" data-count="0"></div>',
+        group('Your own things', [
+          row('Your domains', 'Certificate and domain expiry. One per line or separated by commas, like astranova.in, rankpulse.io. Hostinger domains in Accounts are checked for renewal too.', `<textarea class="f" rows="2" style="min-height:52px" data-k="guardDomains" placeholder="astranova.in, rankpulse.io">${esc(c.guardDomains || '')}</textarea>`),
+          row('Your servers', 'Only servers you own. Jarvis checks whether risky doors (databases, Remote Desktop, FTP) are open to the whole internet.', `<textarea class="f" rows="2" style="min-height:52px" data-k="guardServers" placeholder="203.0.113.5, vps.astranova.in">${esc(c.guardServers || '')}</textarea>`),
+          row('Leaked passwords', 'Checks the email addresses in Accounts against known data leaks with your own Have I Been Pwned key (about $4 a month). Kept on this PC.', key('hibpApiKey', 'hibp'))
+        ])
+      ].join('');
+    }
     if (v === 'scenes') {
       return [
         group('Scenes', [
@@ -442,6 +468,10 @@
     q('[data-twin-add]').forEach(b => b.onclick = async () => { const t = document.querySelector('textarea[data-twin="samples"]'); if (!t || !t.value.trim()) return; C.twin = await call('twinSamples', { text: t.value }); rerender(); window.toast && window.toast('Saved'); });
     q('[data-twin-learn]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Reading your messages…'); try { const r = await call('twinLearn'); C.twin = r; rerender(); window.toast && window.toast('Learned your style'); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-twin-forget]').forEach(b => b.onclick = async () => { C.twin = await call('twinForget'); rerender(); window.toast && window.toast('Forgotten'); });
+    q('[data-home-scan]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Looking around your Wi-Fi…'); try { const r = await call('homeScan'); C.home = { ...(C.home || {}), list: r.list, at: r.at }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
+    q('[data-home-add]').forEach(b => b.onclick = async () => { try { await call('homeOpen', { domain: b.dataset.homeAdd }); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
+    q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-fu-done]').forEach(b => b.onclick = async () => { C.followups = await call('followupDone', { id: b.dataset.fuDone }); rerender(); window.toast && window.toast('Off the list'); });
     q('[data-forget-person]').forEach(b => b.onclick = async () => { const r = await call('forgetPerson', { name: b.dataset.forgetPerson }); C.people = (C.people || []).filter(p => p.name !== b.dataset.forgetPerson); C.facts = r.facts; rerender(); window.toast && window.toast('Forgotten'); });

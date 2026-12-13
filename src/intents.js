@@ -11,6 +11,8 @@ function match(raw, name = 'Jarvis') {
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
   if (/\bgit ?hub\b/i.test(t) && /\b(how|check|status|repos?|pr|pull|issues?|notifications?)\b/i.test(t)) return plan('Checking GitHub.', [{ type: 'github_overview', account: 'all' }]);
   if (/\b(notifications?|any (new )?messages?|what came in|anything new)\b/i.test(t) && !/\b(send|reply)\b/i.test(t)) return plan('Checking.', [{ type: 'notify_check' }]);
+  // Home devices (#20): "what devices are on my wifi", "scan my home network", "find devices at home".
+  if (/^(?:please )?(?:scan|check|search) (?:my |the )?(?:home )?(?:wi-?fi|wifi|network)(?: for devices)?$|^what(?:'s| is| are)? (?:devices )?(?:connected )?(?:on|to) my (?:home )?(?:wi-?fi|wifi|network)$|^(?:find|discover|list) (?:the |my )?(?:home |smart )?devices(?: (?:at home|on my (?:wi-?fi|wifi|network)))?$|^what devices are (?:on|connected to) my (?:home )?(?:wi-?fi|wifi|network)$/i.test(t)) return plan('Looking around your Wi-Fi. It takes about half a minute.', [{ type: 'home_scan' }]);
   // Home security (#22) and scenes (#24): "show the front door camera", "who is at the door", "run the movie scene".
   if ((m = t.match(/^(?:please )?(?:show|open|check)(?: me)? (?:the |my )?(.{0,30}?)\s*(?:camera|cctv|cam)$/i))) return plan('', [{ type: 'camera_view', camera: m[1].trim() || 'door' }]);
   if (/^(?:who(?:'s| is) at|who is at|anyone at|is (?:someone|anyone) at) (?:the )?(?:front )?(?:door|gate)$/i.test(t)) return plan('', [{ type: 'camera_view', camera: /gate/i.test(t) ? 'gate' : 'door', question: 'Who is at the door?' }]);
@@ -21,6 +23,10 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Cyber guard (#19): "run a security check", "is my pc secure", "check my domains", "have my passwords leaked".
+  if (/^(?:please )?(?:run |do )?(?:a |my )?security (?:check|scan)(?: now)?$|^(?:check|scan) my (?:security|pc|computer|laptop)(?: for (?:viruses|security))?$|^is my (?:pc|computer|laptop|system) (?:safe|secure)$/i.test(t)) return plan('Checking.', [{ type: 'guard_check', what: /pc|computer|laptop|system/i.test(t) ? 'pc' : 'all' }]);
+  if (/^(?:check|are) my (?:domains|websites?|servers?)(?: (?:safe|secure|ok))?$/i.test(t)) return plan('Checking.', [{ type: 'guard_check', what: /server/i.test(t) ? 'servers' : 'domains' }]);
+  if (/(?:have|has|did) my (?:passwords?|emails?|accounts?) (?:been )?(?:leaked|hacked|pwned)/i.test(t)) return plan('Checking.', [{ type: 'guard_check', what: 'leaks' }]);
   // Website security check (#18): "check the security of acme.in", "audit acme.in", "is acme.in secure".
   if (!/^(?:please )?(?:send|email|mail|forward|reply|share|whatsapp)\b/i.test(t) && ((m = t.match(/\b(?:security|secure|audit|ssl|vulnerab\w*)\b.*?\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?)/i)) || (m = t.match(/^(?:audit|check)\s+((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,})(?:'s)?(?: (?:security|website|site))?$/i)) || (m = t.match(/\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,})\b.*\b(?:security|secure|audit)\b/i)))) {
     if (!new RegExp('@' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(t)) return plan(`Checking ${m[1].replace(/^https?:\/\//, '')} the way any visitor sees it.`, [{ type: 'site_audit', url: m[1] }]);

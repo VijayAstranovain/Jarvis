@@ -80,6 +80,17 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
 - No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
 
+## Home devices: "Jarvis, what devices are on my Wi-Fi?"
+
+- He looks around your own home Wi-Fi only: devices that announce themselves (TVs, Chromecasts, printers), a tiny hello to each address so Windows learns who is there, and Windows' own list of neighbours. No passwords tried, no port scans, nothing changed.
+- You hear what he found (*"a router, a TV, two smart plugs and four phones"*). Settings › **Home devices** lists each one with its address, brand and model, and how to connect it: through Home Assistant (a **Connect** button opens the right page), or the brand's own app login once (Smart Life, Mi Home, LG ThinQ, SmartThings).
+
+## Cyber guard: "Jarvis, run a security check"
+
+- He watches only your own things: this PC (virus protection, virus definitions, firewall, Windows updates, failed sign-ins), the domains you list (certificate and domain expiry, plus Hostinger renewals), the servers you list (risky doors like databases or Remote Desktop open to the whole internet), and your email addresses in known data leaks (with your own Have I Been Pwned key).
+- Once a day, quietly; you hear about it only when something is urgent. *"Is my PC secure?"*, *"check my domains"*, *"have my passwords leaked?"* any time.
+- He fixes only after your OK: update virus definitions, run a quick scan, or open Windows Update or the firewall settings for you. Settings › **Cyber guard** has Check now and a Fix button next to what he found.
+
 ## Home security, alerts and scenes (through Home Assistant)
 
 - **Cameras:** *"show the front door camera"* opens a still from it on the PC; *"who is at the door?"* also says who he sees. Locks and alarms: *"lock the front door"* always asks first.
