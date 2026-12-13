@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -168,6 +168,20 @@ app.whenReady().then(async () => {
     const sc = await js(`window.acc.call('config')`);
     ok(sc.data.cfg.youtubeChannel === '@smoke' && sc.data.has.youtubeApiKey && sc.data.has.facebookPageToken && !JSON.stringify(sc.data).includes('smoke-key') && !JSON.stringify(sc.data).includes('smoke-token'), 'the YouTube key and Page token are kept on the PC and never sent to the window');
     await js(`window.acc.call('saveConfig', { youtubeChannel: '', youtubeApiKey: '', facebookPageId: '', facebookPageToken: '' })`);
+    // #84 Like me: about him and samples are kept, a past choice shows on the next card's hint, Forget clears it.
+    {
+      await js(`document.querySelector('[data-v="likeme"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('textarea[data-twin="about"]') && !!document.querySelector('textarea[data-twin="style"]') && !!document.querySelector('[data-twin-learn]') && document.querySelector('#twin-choices').dataset.count === '0'`), 'Like me page: about you, your style, your messages and your choices');
+      await js(`(() => { const t = document.querySelector('textarea[data-twin="about"]'); t.value = 'CTO of Astranova. Customers first.'; t.dispatchEvent(new Event('change')); const s = document.querySelector('textarea[data-twin="samples"]'); s.value = 'Hi Ravi, sending the revised quote today. Thanks, Vijay\\n\\n\\nHi Suresh, can we move the call to 4? Thanks, Vijay'; document.querySelector('[data-twin-add]').click(); })()`); await wait(800);
+      const T = global.jarvisSmoke.twin;
+      ok(/CTO of Astranova/.test(T.data().about) && T.data().samples === 2 && /2 saved so far/.test(await js(`document.querySelector('main').textContent`)), 'what he writes about himself and his messages are kept on the PC');
+      T.record({ type: 'email_send', to: 'ravi@x.in' }, true); T.record({ type: 'email_send', to: 'ravi@x.in' }, true);
+      ok(T.habit({ type: 'email_send', to: 'ravi@x.in' }).text === 'You said yes to sending this kind of email the last 2 times.', 'the next card says what he chose before');
+      await js(`window.SettingsPanel.refresh()`); await js(`document.querySelector('[data-v="general"]').click()`); await wait(300); await js(`document.querySelector('[data-v="likeme"]').click()`); await wait(500);
+      await shot(settings, 'settings-likeme');
+      await js(`document.querySelector('[data-twin-forget]').click()`); await wait(600);
+      ok(T.data().decisions === 0 && await js(`document.querySelector('#twin-choices').dataset.count === '0'`), 'Forget my choices clears them');
+    }
     // #16 File clerk: finds the invoice, sorts Downloads (the card shows what moves), the Files page lists the change with Undo, Undo puts it back.
     {
       const J = global.jarvisSmoke;

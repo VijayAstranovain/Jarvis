@@ -58,6 +58,27 @@ async function search(acc, password, query, { limit = 10 } = {}) {
   });
 }
 
+// His own sent mail (newest first), to learn how he writes (#84). Only the text he wrote; nothing is changed.
+async function sent(acc, password, { limit = 25 } = {}) {
+  const c = client(acc, password);
+  await c.connect();
+  try {
+    const boxes = await c.list();
+    const box = boxes.find(b => b.specialUse === '\\Sent') || boxes.find(b => /^(sent|sent mail|sent items|sent messages)$/i.test(b.name));
+    if (!box) return [];
+    const lock = await c.getMailboxLock(box.path);
+    try {
+      const uids = (await c.search({ all: true }, { uid: true }) || []).slice(-limit);
+      const out = [];
+      if (!uids.length) return out;
+      for await (const m of c.fetch(uids, { uid: true, source: { start: 0, maxLength: 20000 } }, { uid: true })) {
+        try { const parsed = await simpleParser(m.source); if (parsed.text) out.push(String(parsed.text).slice(0, 4000)); } catch {}
+      }
+      return out.reverse();
+    } finally { lock.release(); }
+  } finally { await c.logout().catch(() => {}); }
+}
+
 async function send(acc, password, { to, subject, body, inReplyTo, references }) {
   const t = nodemailer.createTransport({ host: acc.meta.smtp, port: 465, secure: true, auth: { user: acc.meta.email, pass: password } });
   const info = await t.sendMail({ from: acc.meta.email, to, subject, text: body, inReplyTo, references });
@@ -89,4 +110,4 @@ function friendlyError(e) {
   return m.slice(0, 160);
 }
 
-module.exports = { test, unread, search, send, acrossAccounts, friendlyError };
+module.exports = { sent, test, unread, search, send, acrossAccounts, friendlyError };
