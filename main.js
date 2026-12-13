@@ -1267,7 +1267,7 @@ function setupAccountsIpc() {
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
   h('socialTest', () => social.test());
-  h('guardCheck', async () => { const r = await guard.check({ what: 'all' }); return { said: guardLib.spoken(r.findings, r), findings: r.findings }; });
+  h('guardCheck', async ({ what = 'all' } = {}) => { const r = await guard.check({ what: ['all', 'pc', 'domains', 'servers', 'leaks'].includes(what) ? what : 'all' }); return { said: guardLib.spoken(r.findings, r), findings: r.findings }; });
   h('guardFix', async ({ fix } = {}) => { const r = await guard.fix({ fix }); if (r.open) await shell.openExternal(r.open); return r.said; });
   h('twinGet', () => twin.data());
   h('twinSave', ({ about, style } = {}) => { if (about !== undefined) twin.setAbout(about); if (style !== undefined) twin.setStyle(style); return twin.data(); });
