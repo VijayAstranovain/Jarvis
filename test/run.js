@@ -1580,12 +1580,13 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.deepEqual(scr.did, ['focus ', 'keys ctrl+n', 'keys ctrl+n', 'keys ctrl+n']);
     await assert.rejects(S.operate({ goal: 'x' }, { screen: fakeScreen([win([])]), think: async () => 'no idea', approve: async () => true }), /couldn't work out/);
   });
-  test('screen: the Windows scripts read the window and use it the way Windows offers', () => {
+  test('screen: the Windows scripts read the window through Windows accessibility and use it the way Windows offers', () => {
     const snap = S.SCREEN_PS.snapshot("O'Brien");
-    assert.match(snap, /JTarget 'O''Brien'/); assert.match(snap, /RegisterClientSideProviderAssembly/); assert.match(snap, /ConvertTo-Json/); assert.match(snap, /IsPassword/);
+    assert.match(snap, /JTarget 'O''Brien'/); assert.match(snap, /ConvertTo-Json/); assert.match(snap, /\[JA\]::Read\(\$h\)/);
+    assert.match(snap, /AccessibleObjectFromWindow/); assert.match(snap, /0x20000000/);   // password boxes are marked secret
     const act = S.SCREEN_PS.act('notepad', { label: 'Save', kind: 'button', x: 10, y: 20 }, 'click');
-    assert.match(act, /InvokePattern/); assert.match(act, /-ne 'Save'/); assert.match(act, /-ne 'button'/);
-    assert.match(S.SCREEN_PS.act('notepad', { label: 'Text', kind: 'edit' }, 'type', 'a+b'), /ValuePattern\]::Pattern\)\.SetValue\('a\+b'\)/);
+    assert.match(act, /\[JA\]::Do\(\$h, 'Save', 'button', 10, 20, 'click', ''\)/); assert.match(act, /accDoDefaultAction/);
+    assert.match(S.SCREEN_PS.act('notepad', { label: 'Text', kind: 'edit' }, 'type', 'a+b'), /SendWait\('a\{\+\}b'\)/);
     assert.match(S.SCREEN_PS.keys('notepad', '^s'), /SendWait\('\^s'\)/);
     assert.match(S.SCREEN_PS.focus(''), /'OK\|' \+ \(JProc \$h\)/);
     assert.match(S.SCREEN_PS.focus(''), /\(electron\|jarvis\)/);

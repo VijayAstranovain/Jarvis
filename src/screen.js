@@ -121,12 +121,12 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, l
   return `I took ${maxSteps} steps and stopped there. Tell me what's next.`;
 }
 
-// ---- Windows side: PowerShell with UI Automation. One script reads the window, one does a step.
-// The window is the app he named, else the one in front (never Jarvis's own windows).
-const PS_HEAD = `$ErrorActionPreference='Stop'
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-Add-Type @'
-using System; using System.Text; using System.Runtime.InteropServices;
+// ---- Windows side: PowerShell with Windows' accessibility interface (MSAA, the one screen readers have used for
+// decades; every Win32, WinForms, Office and browser window answers it, and newer apps answer it through Windows).
+// One script reads the window, one does a step. The window is the app he named, else the one in front (never
+// Jarvis's own windows).
+const CS = `
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using Accessibility;
 public class JW {
   public delegate bool EnumProc(IntPtr h, IntPtr p);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr p);
@@ -140,11 +140,69 @@ public class JW {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
 }
+public class JItem { public int Ref; public string Kind = "", Label = "", Value = ""; public bool Enabled = true, Secret, Visible; public int X, Y; internal IAccessible Acc; internal object Child; }
+public class JA {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible a, int start, int count, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 4)] object[] kids, out int got);
+  static readonly Dictionary<int, string> Roles = new Dictionary<int, string> {
+    {0x2B,"button"},{0x38,"button"},{0x39,"button"},{0x2A,"edit"},{0x0C,"menuitem"},{0x22,"listitem"},{0x25,"tabitem"},{0x2C,"checkbox"},
+    {0x2D,"radiobutton"},{0x2E,"combobox"},{0x1E,"hyperlink"},{0x24,"treeitem"},{0x0F,"document"},{0x1D,"dataitem"},{0x3E,"button"} };
+  public static int Seen;
+  static string S(object o) { return o == null ? "" : o.ToString(); }
+  static void Add(List<JItem> list, IAccessible a, object child) {
+    Seen++;
+    int role = 0; try { object r = a.get_accRole(child); if (r is int) role = (int)r; } catch {}
+    string kind; if (!Roles.TryGetValue(role, out kind)) return;
+    int st = 0; try { object o = a.get_accState(child); if (o is int) st = (int)o; } catch {}
+    int l = 0, t = 0, w = 0, h = 0; try { a.accLocation(out l, out t, out w, out h, child); } catch {}
+    var it = new JItem { Kind = kind, Acc = a, Child = child, Enabled = (st & 0x1) == 0, Secret = (st & 0x20000000) != 0, Visible = (st & 0x8000) == 0 && (st & 0x10000) == 0 && w > 1 && h > 1, X = l + w / 2, Y = t + h / 2 };
+    try { it.Label = S(a.get_accName(child)).Trim(); } catch {}
+    if (!it.Secret) { try { it.Value = S(a.get_accValue(child)); } catch {} }
+    list.Add(it);
+  }
+  static void Walk(IAccessible a, List<JItem> list, int depth) {
+    if (depth > 14 || Seen > 4000 || list.Count >= 300) return;
+    int n = 0; try { n = a.accChildCount; } catch {}
+    if (n <= 0) return;
+    var kids = new object[Math.Min(n, 500)]; int got = 0;
+    try { AccessibleChildren(a, 0, kids.Length, kids, out got); } catch { return; }
+    for (int i = 0; i < got; i++) {
+      var k = kids[i] as IAccessible;
+      if (k != null) { Add(list, k, 0); Walk(k, list, depth + 1); }
+      else if (kids[i] is int) Add(list, a, kids[i]);
+    }
+  }
+  public static List<JItem> Read(IntPtr h) {
+    Seen = 0; var list = new List<JItem>();
+    var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o;
+    if (AccessibleObjectFromWindow(h, 0, ref iid, out o) != 0 || o == null) return list;   // the whole window: menus and its client area
+    Walk((IAccessible)o, list, 0);
+    var shown = list.FindAll(x => x.Visible); var use = shown.Count > 0 ? shown : list;   // a hidden desktop still lists its controls
+    if (use.Count > 150) use = use.GetRange(0, 150);
+    for (int i = 0; i < use.Count; i++) use[i].Ref = i + 1;
+    return use;
+  }
+  // Finds the same thing again (same name and kind, nearest to where it was) and uses it the way Windows offers.
+  public static string Do(IntPtr h, string label, string kind, int x, int y, string mode, string text) {
+    JItem best = null; long bd = long.MaxValue;
+    foreach (var it in Read(h)) { if (it.Label != label || it.Kind != kind) continue; long d = Math.Abs(it.X - x) + Math.Abs(it.Y - y); if (d < bd) { bd = d; best = it; } }
+    if (best == null) throw new Exception("That is not in the window any more.");
+    if (mode == "type") {
+      try { best.Acc.set_accValue(best.Child, text); if (S(best.Acc.get_accValue(best.Child)) == text) return "OK"; } catch {}
+      try { best.Acc.accSelect(1, best.Child); } catch {}   // take the focus; the keys follow from PowerShell
+      return "FOCUS";
+    }
+    try { best.Acc.accDoDefaultAction(best.Child); return "OK"; } catch {}
+    if (best.Visible) { JW.SetCursorPos(best.X, best.Y); System.Threading.Thread.Sleep(80); JW.mouse_event(2, 0, 0, 0, UIntPtr.Zero); JW.mouse_event(4, 0, 0, 0, UIntPtr.Zero); return "OK"; }
+    throw new Exception("Windows wouldn't let me press that.");
+  }
+}
+`;
+const PS_HEAD = `$ErrorActionPreference='Stop'
+$acc=[System.Reflection.Assembly]::LoadWithPartialName('Accessibility').Location
+Add-Type -ReferencedAssemblies $acc -TypeDefinition @'
+${CS}
 '@
-$A=[System.Windows.Automation.AutomationElement]
-# Without these, ordinary Windows controls (boxes, buttons in older apps) show up as blank panes.
-$script:warn=''
-try { $csp=[System.Reflection.Assembly]::Load('UIAutomationClientSideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($csp.GetName()) } catch { $script:warn='providers: ' + $_.Exception.Message }
 function JName($h){ $s=New-Object System.Text.StringBuilder 512; [void][JW]::GetWindowText($h,$s,512); $s.ToString() }
 function JProc($h){ $p=0; [void][JW]::GetWindowThreadProcessId($h,[ref]$p); try { (Get-Process -Id $p).ProcessName } catch { '' } }
 function JTarget($want){
@@ -154,30 +212,6 @@ function JTarget($want){
   $script:hit=[IntPtr]::Zero
   [void][JW]::EnumWindows({ param($h,$p) if ([JW]::IsWindowVisible($h)) { $t=JName $h; $n=JProc $h; if ($t -and $n -notmatch $mine -and $t -ne 'Program Manager' -and (-not $want -or $t -like "*$want*" -or $n -like "*$want*")) { $script:hit=$h; return $false } }; return $true }, [IntPtr]::Zero)
   $script:hit
-}
-function JItems($h){
-  $root=$A::FromHandle($h)
-  $types=@('Button','Edit','MenuItem','ListItem','TabItem','CheckBox','RadioButton','ComboBox','Hyperlink','TreeItem','SplitButton','Document','DataItem','MenuBar','Menu')
-  $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
-  $script:total=$all.Count
-  # Things on screen first. A window Windows reports as hidden (a locked or minimised desktop) still lists its
-  # controls, without places; Jarvis then uses them through Windows instead of the mouse.
-  $vis=@(); $hid=@()
-  foreach($e in $all){
-    try {
-      $c=$e.Current; $t=$c.ControlType.ProgrammaticName -replace '^ControlType\\.',''
-      if ($t -eq 'Pane') { $pp=$e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }; if ($pp -match 'ValuePattern') { $t='Edit' } elseif ($pp -match 'InvokePattern') { $t='Button' } }   # an older control Windows only knows as a pane
-      if ($types -notcontains $t) { continue }
-      $r=$c.BoundingRectangle; $ok=(-not $c.IsOffscreen) -and $r.Width -ge 2 -and $r.Height -ge 2 -and -not [double]::IsInfinity($r.X)
-      $v=''; try { $vp=$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $c.IsPassword) { $v=$vp.Current.Value } } catch {}
-      $o=[pscustomobject]@{ ref=0; kind=$t.ToLower(); label=$c.Name; value=$v; enabled=$c.IsEnabled; secret=$c.IsPassword; id=$c.AutomationId; x=$(if ($ok) { [int]($r.X+$r.Width/2) } else { 0 }); y=$(if ($ok) { [int]($r.Y+$r.Height/2) } else { 0 }) }
-      if ($ok) { $vis+=$o } else { $hid+=$o }
-      if ($vis.Count -ge 150) { break }
-    } catch {}
-  }
-  $out=@($(if ($vis.Count) { $vis } else { $hid | Select-Object -First 150 }))
-  $i=0; foreach($o in $out){ $i++; $o.ref=$i }
-  $out
 }
 `;
 
@@ -198,34 +232,15 @@ Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::Se
   snapshot: app => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { '{}'; exit }
-$f=''; try { $f=$A::FocusedElement.Current.Name } catch {}
-$items=@(JItems $h)
-[pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=$f; total=$script:total; warn=$script:warn; items=$items } | ConvertTo-Json -Depth 4 -Compress`,
-  // A step finds the same thing again (same name and kind, nearest to where it was) and uses it the way
-  // Windows offers: Invoke for buttons, Value for boxes; a real mouse click only when nothing else works.
+$items=@([JA]::Read($h) | ForEach-Object { [pscustomobject]@{ ref=$_.Ref; kind=$_.Kind; label=$_.Label; value=$_.Value; enabled=$_.Enabled; secret=$_.Secret; x=$_.X; y=$_.Y } })
+[pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=''; total=[JA]::Seen; items=$items } | ConvertTo-Json -Depth 4 -Compress`,
   act: (app, item, kind, text = '') => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
 [void][JW]::SetForegroundWindow($h)
-$root=$A::FromHandle($h)
-$best=$null; $bd=1e9
-foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){
-  try { $c=$e.Current; $k=($c.ControlType.ProgrammaticName -replace '^ControlType\\.','').ToLower()
-    if ($k -eq 'pane') { $pp=$e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }; if ($pp -match 'ValuePattern') { $k='edit' } elseif ($pp -match 'InvokePattern') { $k='button' } }
-    if ($c.Name -ne ${psq(item.label || '')} -or $k -ne ${psq(item.kind || '')}) { continue }
-    $r=$c.BoundingRectangle; $d=[math]::Abs($r.X+$r.Width/2-${Number(item.x) || 0})+[math]::Abs($r.Y+$r.Height/2-${Number(item.y) || 0}); if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { $d=1e8 }; if ($d -lt $bd) { $bd=$d; $best=$e } } catch {}
-}
-if (-not $best) { throw 'That is not in the window any more.' }
-$c=$best.Current; $r=$c.BoundingRectangle
-if (${psq(kind)} -eq 'type') {
-  try { $best.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(${psq(text)}); 'OK'; exit } catch {}
-  $best.SetFocus(); Start-Sleep -Milliseconds 150; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(require('./actions').sendKeysEscape(text))}); 'OK'; exit
-}
-foreach($p in @([System.Windows.Automation.InvokePattern]::Pattern,[System.Windows.Automation.SelectionItemPattern]::Pattern,[System.Windows.Automation.TogglePattern]::Pattern,[System.Windows.Automation.ExpandCollapsePattern]::Pattern)){
-  try { $o=$best.GetCurrentPattern($p); if ($p -eq [System.Windows.Automation.InvokePattern]::Pattern) { $o.Invoke() } elseif ($p -eq [System.Windows.Automation.SelectionItemPattern]::Pattern) { $o.Select() } elseif ($p -eq [System.Windows.Automation.TogglePattern]::Pattern) { $o.Toggle() } else { $o.Expand() }; 'OK'; exit } catch {}
-}
-[void][JW]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2)); Start-Sleep -Milliseconds 80
-[JW]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [JW]::mouse_event(4,0,0,0,[UIntPtr]::Zero); 'OK'`
+$r=[JA]::Do($h, ${psq(item.label || '')}, ${psq(item.kind || '')}, ${Number(item.x) || 0}, ${Number(item.y) || 0}, ${psq(kind)}, ${psq(text)})
+if ($r -eq 'FOCUS') { Start-Sleep -Milliseconds 150; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(require('./actions').sendKeysEscape(text))}) }
+'OK'`
 };
 
 module.exports = { operate, riskOf, parseStep, stepPrompt, windowForPrompt, describeStep, SCREEN_PS, OFF_LIMITS, MAX_STEPS };
