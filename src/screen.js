@@ -156,17 +156,23 @@ function JItems($h){
   $root=$A::FromHandle($h)
   $types=@('Button','Edit','MenuItem','ListItem','TabItem','CheckBox','RadioButton','ComboBox','Hyperlink','TreeItem','SplitButton','Document','DataItem','MenuBar','Menu')
   $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
-  $out=@(); $i=0
+  $script:total=$all.Count
+  # Things on screen first. A window Windows reports as hidden (a locked or minimised desktop) still lists its
+  # controls, without places; Jarvis then uses them through Windows instead of the mouse.
+  $vis=@(); $hid=@()
   foreach($e in $all){
     try {
       $c=$e.Current; $t=$c.ControlType.ProgrammaticName -replace '^ControlType\\.',''
-      if ($types -notcontains $t -or $c.IsOffscreen) { continue }
-      $r=$c.BoundingRectangle; if ($r.Width -lt 2 -or $r.Height -lt 2) { continue }
+      if ($types -notcontains $t) { continue }
+      $r=$c.BoundingRectangle; $ok=(-not $c.IsOffscreen) -and $r.Width -ge 2 -and $r.Height -ge 2 -and -not [double]::IsInfinity($r.X)
       $v=''; try { $vp=$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $c.IsPassword) { $v=$vp.Current.Value } } catch {}
-      $i++; $out+=[pscustomobject]@{ ref=$i; kind=$t.ToLower(); label=$c.Name; value=$v; enabled=$c.IsEnabled; secret=$c.IsPassword; id=$c.AutomationId; x=[int]($r.X+$r.Width/2); y=[int]($r.Y+$r.Height/2) }
-      if ($i -ge 150) { break }
+      $o=[pscustomobject]@{ ref=0; kind=$t.ToLower(); label=$c.Name; value=$v; enabled=$c.IsEnabled; secret=$c.IsPassword; id=$c.AutomationId; x=$(if ($ok) { [int]($r.X+$r.Width/2) } else { 0 }); y=$(if ($ok) { [int]($r.Y+$r.Height/2) } else { 0 }) }
+      if ($ok) { $vis+=$o } else { $hid+=$o }
+      if ($vis.Count -ge 150) { break }
     } catch {}
   }
+  $out=@($(if ($vis.Count) { $vis } else { $hid | Select-Object -First 150 }))
+  $i=0; foreach($o in $out){ $i++; $o.ref=$i }
   $out
 }
 `;
@@ -189,7 +195,8 @@ Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::Se
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { '{}'; exit }
 $f=''; try { $f=$A::FocusedElement.Current.Name } catch {}
-[pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=$f; items=@(JItems $h) } | ConvertTo-Json -Depth 4 -Compress`,
+$items=@(JItems $h)
+[pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=$f; total=$script:total; items=$items } | ConvertTo-Json -Depth 4 -Compress`,
   // A step finds the same thing again (same name and kind, nearest to where it was) and uses it the way
   // Windows offers: Invoke for buttons, Value for boxes; a real mouse click only when nothing else works.
   act: (app, item, kind, text = '') => `${PS_HEAD}
@@ -200,7 +207,7 @@ $root=$A::FromHandle($h)
 $best=$null; $bd=1e9
 foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){
   try { $c=$e.Current; if ($c.Name -ne ${psq(item.label || '')} -or ($c.ControlType.ProgrammaticName -replace '^ControlType\\.','').ToLower() -ne ${psq(item.kind || '')}) { continue }
-    $r=$c.BoundingRectangle; $d=[math]::Abs($r.X+$r.Width/2-${Number(item.x) || 0})+[math]::Abs($r.Y+$r.Height/2-${Number(item.y) || 0}); if ($d -lt $bd) { $bd=$d; $best=$e } } catch {}
+    $r=$c.BoundingRectangle; $d=[math]::Abs($r.X+$r.Width/2-${Number(item.x) || 0})+[math]::Abs($r.Y+$r.Height/2-${Number(item.y) || 0}); if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { $d=1e8 }; if ($d -lt $bd) { $bd=$d; $best=$e } } catch {}
 }
 if (-not $best) { throw 'That is not in the window any more.' }
 $c=$best.Current; $r=$c.BoundingRectangle

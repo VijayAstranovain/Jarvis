@@ -180,6 +180,7 @@ app.whenReady().then(async () => {
         let seen = '', asked = '';
         const think = async p => { if (!seen) { seen = p; const m = p.match(/\[(\d+)\] (?:edit|document): /); return m ? `{"do":"type","ref":${m[1]},"text":"hello from Jarvis"}` : '{"do":"done","answer":"no box"}'; } return '{"do":"done","answer":"Typed it."}'; };
         const out = await Promise.race([J.operateScreen('type hello from Jarvis', 'notepad', { think, approve: async (_t, short) => { asked = short; return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
+        try { const r = J.realScreen(); await r.focus('notepad'); const sn = await r.snapshot(); say(`NOTE notepad snapshot: total=${sn.total} items=${JSON.stringify(sn.items).slice(0, 400)}`); } catch (e) { say('NOTE notepad snapshot failed: ' + e.message); }
         say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));
         ok(/Window: .*Notepad/i.test(seen) && /\[\d+\] (edit|document)/.test(seen), 'screen operator reads the Notepad window and its text box');
         ok(/^type “hello from Jarvis” into/.test(asked), 'screen operator asks before typing (' + asked + ')');
