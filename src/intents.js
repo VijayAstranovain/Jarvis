@@ -17,6 +17,11 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // File clerk (#16): "sort my downloads", "tidy up the desktop by month", "what did I download today".
+  if ((m = t.match(/^(?:please )?(?:sort|tidy|tidy up|clean up|organi[sz]e)(?: up)? (?:my |the )?(downloads?|desktop|documents)(?: folder)?(?: (?:by|into) (type|month|date)s?)?$/i))) {
+    return plan('', [{ type: 'file_sort', folder: m[1].toLowerCase().replace(/^download$/, 'downloads'), by: /month|date/i.test(m[2] || '') ? 'month' : 'type' }]);
+  }
+  if (/^what (?:did i|have i) download(?:ed)?(?: today)?$|^(?:any|show(?: me)?|what are(?: my)?) (?:new |recent |latest )?downloads(?: today)?$/i.test(t)) return plan('', [{ type: 'file_recent', folder: 'downloads', days: 1 }]);
   // Follow-ups (#15): "send the follow-ups", "who do I need to follow up with", "follow up with Ravi on Friday about the quote".
   if (/^(?:please )?send (?:all |out )?(?:the |my |today'?s )?follow[ -]?ups?(?: now| for today)?$/i.test(t)) return plan('', [{ type: 'followup_send', ref: 'due' }]);
   if (/\bfollow[ -]?ups?\b/i.test(t) && /\b(any|who|which|what|due|pending|list|check|today)\b/i.test(t) && !/\b(send|with)\b/i.test(t)) return plan('', [{ type: 'followup_list' }]);

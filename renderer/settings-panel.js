@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    files: { nav: 'Files', icon: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'), title: 'Files', intro: 'Jarvis finds, opens, renames and sorts your files and downloads. Every change can be undone, and nothing is deleted without your OK.' },
     social: { nav: 'Social', icon: ic('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>'), title: 'Social', intro: 'Your YouTube channel and Facebook Page: how they are doing, comments waiting for an answer, scheduled posts and a content calendar. Every reply and post waits for your OK.' },
     hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
@@ -195,6 +196,24 @@
       ])
     ].join('');
 
+    if (v === 'files') {
+      const F = C.files || { roots: [], history: [] };
+      const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      return [
+        group('Try saying', [
+          row('“Find my GST invoice from last week”', 'Then “open the first one”, “rename it to March GST invoice”, or “move it to Invoices”.', ''),
+          row('“Sort my downloads”', 'Loose files go into PDFs, Images, Documents and other folders. You see what will move first. Say “by month” for month folders.', status(true, 'Asks you')),
+          row('“Delete D2”', 'Goes to the Recycle Bin, never straight away, and only after your OK.', status(true, 'Asks you'))
+        ]),
+        group('Where he looks', [
+          row('Your folders', F.roots.length ? F.roots.map(esc).join('<br>') : 'Downloads, Desktop, Documents, Pictures, Videos and Music.', ''),
+          `<div class="srow col"><div class="stext"><div class="stitle">Also look in</div><div class="sdesc">Other folders, one per line. Only your own folders; system folders are never touched.</div></div><textarea class="f" rows="2" style="min-height:64px" data-k="fileFolders" placeholder="D:\\Projects">${esc(C.cfg.fileFolders || '')}</textarea></div>`
+        ]),
+        `<div id="files-history" data-count="${F.history.length}">` + group('Recent changes', F.history.length
+          ? F.history.map(h => row(esc(h.what), esc(when(h.at)), `<button class="ghost" data-files-undo="${esc(h.id)}">Undo</button>`))
+          : [row('Nothing changed yet', 'Renames, moves and sorts show here, each with an Undo button.', '')]) + '</div>'
+      ].join('');
+    }
     if (v === 'followups') {
       const list = C.followups || [];
       const when = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -382,6 +401,8 @@
       const a = {}; q('[data-fu]').forEach(i => { a[i.dataset.fu] = i.value.trim(); });
       try { C.followups = await call('followupAdd', a); rerender(); window.toast && window.toast('Added'); } catch (e) { window.toast && window.toast(e.message); }
     });
+    q('textarea[data-k]').forEach(i => i.onchange = () => save({ [i.dataset.k]: i.value.trim() }));
+    q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-fu-done]').forEach(b => b.onclick = async () => { C.followups = await call('followupDone', { id: b.dataset.fuDone }); rerender(); window.toast && window.toast('Off the list'); });
     q('[data-forget-person]').forEach(b => b.onclick = async () => { const r = await call('forgetPerson', { name: b.dataset.forgetPerson }); C.people = (C.people || []).filter(p => p.name !== b.dataset.forgetPerson); C.facts = r.facts; rerender(); window.toast && window.toast('Forgotten'); });
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });

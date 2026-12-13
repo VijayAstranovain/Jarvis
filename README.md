@@ -80,6 +80,15 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
 - No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
 
+## Files: "Jarvis, find my GST invoice from last week"
+
+- **Find**: *"find my GST invoice from last week"*, *"where's the PDF I downloaded yesterday?"*, *"what did I download today?"*. He looks in your Downloads, Desktop, Documents, Pictures, Videos, Music and OneDrive (add more in Settings › **Files**), newest first, and calls them D1, D2 …
+- **Open**: *"open the first one"*, *"show D2 in the folder"*. Installers are only shown, never run.
+- **Rename and move**: *"rename it to March GST invoice"* (it stays a PDF), *"move it to Invoices"*. Nothing is ever overwritten: a clash becomes *"… (2)"*.
+- **Sort**: *"sort my downloads"* (or *"tidy up the desktop by month"*). The card shows what will move (*"Sort 14 files in Downloads: 6 to PDFs, 5 to Images …"*) and waits for your OK. Half-finished downloads, shortcuts and anything from the last two minutes stay put.
+- **Undo**: *"undo that"*, or **Undo** next to each change in Settings › Files.
+- **Delete** only when you say so, only to the Recycle Bin, and only after your OK. He never touches system folders, app data or hidden files.
+
 ## Social media: "Jarvis, how is my YouTube doing?"
 
 - **Connect once** in Settings › **Social**: your YouTube channel (its @handle) with a free YouTube key, and your Facebook Page ID with a Page token. Both stay on this PC, never shown again. Press **Test**.
