@@ -106,6 +106,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **Undo**: *"undo that"*, or **Undo** next to each change in Settings › Files.
 - **Delete** only when you say so, only to the Recycle Bin, and only after your OK. He never touches system folders, app data or hidden files.
 
+## Working in any app: "Jarvis, in Notepad, type the meeting points"
+
+- Say what to get done and in which app: *"in Excel, add a total row"*, *"open Windows Settings and turn on night light"*, *"in Tally, set the GST rate to 18"*. With no app named he works in the window in front.
+- He reads the window the way Windows describes it to screen readers (its buttons, boxes and menus), and looks at the screen when an app shows nothing. One step at a time; each step is shown and **waits for your OK** (tap or say yes). Say no and he stops right there.
+- In Settings › Privacy you can let simple steps go ahead; anything that saves, sends, deletes, pays or closes always asks.
+- He never types passwords (you type them yourself, then tap Done), and never touches his own windows or Windows security prompts.
+
 ## Social media: "Jarvis, how is my YouTube doing?"
 
 - **Connect once** in Settings › **Social**: your YouTube channel (its @handle) with a free YouTube key, and your Facebook Page ID with a Page token. Both stay on this PC, never shown again. Press **Test**.

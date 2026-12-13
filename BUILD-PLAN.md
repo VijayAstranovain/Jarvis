@@ -59,7 +59,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [x] #14 Skill 16: Social media manager. YouTube and Facebook: stats, comments to answer, scheduled posts, content calendar.
 - [x] #15 Skill 17: WhatsApp follow-ups. Drafts and sends follow-ups to leads and clients after OK.
 - [x] #16 Skill 18: File clerk. Finds, renames and sorts files and downloads; never deletes without OK.
-- [ ] #17 Skill 19: Screen operator. Clicks and types in any desktop app by looking at the screen, step by step with OK.
+- [x] #17 Skill 19: Screen operator. Clicks and types in any desktop app by looking at the screen, step by step with OK.
 - [x] #18 Skill 41: Website security auditor. Checks only what any visitor can see (SSL and expiry, security headers, visible CMS/plugin versions, SPF/DMARC, mixed content) and writes a polite report to send as an offer. Never breaks in.
 - [ ] #19 Skill 40: Cyber security guard. Vijay's own PCs, accounts, servers and domains: suspicious logins, leaked passwords, updates, open ports on own servers, SSL/domain expiry. Fixes only after OK.
 
@@ -119,3 +119,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 13 Dec: #16 File clerk (PR #82, v0.6.24). 'Find my GST invoice from last week' searches his own folders newest first (D1, D2 …); open, show in folder, rename (keeps the type), move; 'sort my downloads' shows what will move and asks first; 'undo that' or Undo in Settings › Files puts it back; delete only to the Recycle Bin after his OK. Never system folders, app data or hidden files; never overwrites.
 - 13 Dec: #84 Think and act like Vijay (PR #85, v0.6.25). 'Learn how I write' reads his sent mail and pasted messages into a style profile used for every draft, reply, follow-up and post; Settings › Like me holds who he is and what matters; each card says what he chose before (never answers for him); the morning briefing ends with what he'd start with.
 - 13 Dec: #18 Website security auditor (PR #86, v0.6.26). 'Check the security of acme.in': one ordinary visit (certificate and expiry, http→https, security headers, visible versions, mixed content, unencrypted forms, SPF, DMARC); spoken grade and main fixes; a polite one-page report in Documents › Jarvis › audits with his name and company. Never logs in, guesses pages or scans.
+- 13 Dec: #17 Screen operator (PR #83, v0.6.27). 'In Notepad, type the meeting points': reads the app window through Windows' accessibility interface (MSAA; a look at the screen when an app shows nothing), one step at a time, his OK before each click or keystroke (Settings › Privacy can let simple steps go; saving, sending, deleting and closing always ask). Never types passwords or drives Jarvis or Windows security prompts.

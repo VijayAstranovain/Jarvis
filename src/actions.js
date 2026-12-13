@@ -33,6 +33,7 @@ const CATALOG = {
   calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
   site_audit:  { risky: false, fields: '{"url": "the website, like acme.in"} checks only what any visitor can see (certificate, security settings, visible software versions, mixed content, SPF and DMARC) and writes a polite report he can send as an offer; never breaks in' },
+  operate_screen: { risky: false, fields: '{"goal": "what to get done in the app, in plain words", "app": "the app or window (excel, tally, notepad, settings), or empty for the one in front"} works inside any desktop app by reading its window: clicks, fills boxes, presses keys, one step at a time, asking his OK before each step; never types passwords' },
   learn_me:    { risky: false, fields: '{"text": "a message or a few sentences in his own words, if he gave some"} learns how he writes from his own sent mail (and anything he says or pastes), so drafts and replies sound like him ("learn how I write", "write like me")' },
   file_find:   { risky: false, fields: '{"query": "words from the name, or what it is (GST invoice, Aadhaar, offer letter)", "kind": "pdf | image | video | audio | document | sheet | slides | archive | installer, if he said", "folder": "downloads | desktop | documents | pictures, if he said", "days": "how recent, e.g. 1 for today, 7 for last week"} finds files in his own folders, newest first; each gets a ref like D2' },
   file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1} what came in lately ("what did I download today")' },
@@ -120,6 +121,7 @@ function describe(a) {
     case 'calendar_book': return `Book “${String(a.title || 'a meeting').slice(0, 80)}”${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
     case 'briefing': return 'Give your briefing';
     case 'site_audit': return `Check the security of ${a.url || 'the website'}`;
+    case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
     case 'learn_me': return 'Learn how you write';
     case 'file_find': return `Find ${a.query ? '“' + String(a.query).slice(0, 80) + '”' : 'files'}`;
     case 'file_recent': return `Check what's new in ${a.folder || 'Downloads'}`;
@@ -179,7 +181,7 @@ function ps(script, timeout = 30000) {
   return new Promise((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
       { windowsHide: true, timeout, maxBuffer: 1024 * 1024 },
-      (err, stdout, stderr) => err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout.trim()));
+      (err, stdout, stderr) => err ? reject(new Error(err.killed ? `PowerShell took longer than ${Math.round(timeout / 1000)} seconds` : (String(stderr || '').trim() || String(err.message).split('\n')[0]).slice(0, 400))) : resolve(stdout.trim()));
   });
 }
 const psq = s => `'${String(s).replace(/'/g, "''")}'`;
@@ -207,7 +209,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ homeScan, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ homeScan, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -244,6 +246,7 @@ function createExecutor({ homeScan, siteAudit, learnMe, files, followups, social
       case 'calendar_check': if (!calendar) throw new Error('The calendar is not set up.'); return (await calendar.day(String(a.day || 'today'))).text;
       case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
       case 'site_audit': if (!siteAudit) throw new Error('The website check is not available here.'); return siteAudit(String(a.url || ''));
+      case 'operate_screen': if (!operateScreen) throw new Error('The screen operator is not available here.'); return operateScreen(String(a.goal || ''), String(a.app || ''));
       case 'learn_me': if (!learnMe) throw new Error('Learning your style is not available here.'); return learnMe(String(a.text || ''));
       case 'file_find': case 'file_recent': case 'file_open': case 'file_rename': case 'file_move': case 'file_sort': case 'file_delete': case 'file_undo': {
         if (!files) throw new Error('The file clerk is not available here.');
@@ -348,4 +351,4 @@ function createExecutor({ homeScan, siteAudit, learnMe, files, followups, social
   };
 }
 
-module.exports = { CATALOG, catalogForPrompt, normalize, describe, createExecutor, sendKeysEscape, comboToSendKeys };
+module.exports = { CATALOG, catalogForPrompt, normalize, describe, createExecutor, sendKeysEscape, comboToSendKeys, ps, psq };
