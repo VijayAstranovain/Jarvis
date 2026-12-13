@@ -417,7 +417,7 @@ function realScreen() {
       if (process.platform !== 'win32') throw new Error('The screen operator works on Windows.');
       const r = String(await ps(screenOp.SCREEN_PS.focus(app), 45000)).trim();
       if (!r.startsWith('OK|')) throw new Error(app ? `I couldn't find ${app} open.` : 'Bring the app you want to the front first.');
-      target = r.split('|')[1] || app;
+      target = app || r.split('|')[1] || '';   // the app he named, else the program that was in front
     },
     snapshot: async () => { const o = JSON.parse(String(await ps(screenOp.SCREEN_PS.snapshot(target), 60000)).trim() || '{}'); o.items = [].concat(o.items || []); return o; },
     click: item => ps(screenOp.SCREEN_PS.act(target, item, 'click'), 45000),
