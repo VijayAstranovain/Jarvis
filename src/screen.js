@@ -143,7 +143,8 @@ public class JW {
 '@
 $A=[System.Windows.Automation.AutomationElement]
 # Without these, ordinary Windows controls (boxes, buttons in older apps) show up as blank panes.
-try { Add-Type -AssemblyName UIAutomationClientSideProviders; [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([System.Reflection.AssemblyName]::new('UIAutomationClientSideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')) } catch {}
+$script:warn=''
+try { $csp=[System.Reflection.Assembly]::Load('UIAutomationClientSideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($csp.GetName()) } catch { $script:warn='providers: ' + $_.Exception.Message }
 function JName($h){ $s=New-Object System.Text.StringBuilder 512; [void][JW]::GetWindowText($h,$s,512); $s.ToString() }
 function JProc($h){ $p=0; [void][JW]::GetWindowThreadProcessId($h,[ref]$p); try { (Get-Process -Id $p).ProcessName } catch { '' } }
 function JTarget($want){
@@ -165,6 +166,7 @@ function JItems($h){
   foreach($e in $all){
     try {
       $c=$e.Current; $t=$c.ControlType.ProgrammaticName -replace '^ControlType\\.',''
+      if ($t -eq 'Pane') { $pp=$e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }; if ($pp -match 'ValuePattern') { $t='Edit' } elseif ($pp -match 'InvokePattern') { $t='Button' } }   # an older control Windows only knows as a pane
       if ($types -notcontains $t) { continue }
       $r=$c.BoundingRectangle; $ok=(-not $c.IsOffscreen) -and $r.Width -ge 2 -and $r.Height -ge 2 -and -not [double]::IsInfinity($r.X)
       $v=''; try { $vp=$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $c.IsPassword) { $v=$vp.Current.Value } } catch {}
@@ -198,7 +200,7 @@ $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { '{}'; exit }
 $f=''; try { $f=$A::FocusedElement.Current.Name } catch {}
 $items=@(JItems $h)
-[pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=$f; total=$script:total; items=$items } | ConvertTo-Json -Depth 4 -Compress`,
+[pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=$f; total=$script:total; warn=$script:warn; items=$items } | ConvertTo-Json -Depth 4 -Compress`,
   // A step finds the same thing again (same name and kind, nearest to where it was) and uses it the way
   // Windows offers: Invoke for buttons, Value for boxes; a real mouse click only when nothing else works.
   act: (app, item, kind, text = '') => `${PS_HEAD}
@@ -208,7 +210,9 @@ if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
 $root=$A::FromHandle($h)
 $best=$null; $bd=1e9
 foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){
-  try { $c=$e.Current; if ($c.Name -ne ${psq(item.label || '')} -or ($c.ControlType.ProgrammaticName -replace '^ControlType\\.','').ToLower() -ne ${psq(item.kind || '')}) { continue }
+  try { $c=$e.Current; $k=($c.ControlType.ProgrammaticName -replace '^ControlType\\.','').ToLower()
+    if ($k -eq 'pane') { $pp=$e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }; if ($pp -match 'ValuePattern') { $k='edit' } elseif ($pp -match 'InvokePattern') { $k='button' } }
+    if ($c.Name -ne ${psq(item.label || '')} -or $k -ne ${psq(item.kind || '')}) { continue }
     $r=$c.BoundingRectangle; $d=[math]::Abs($r.X+$r.Width/2-${Number(item.x) || 0})+[math]::Abs($r.Y+$r.Height/2-${Number(item.y) || 0}); if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { $d=1e8 }; if ($d -lt $bd) { $bd=$d; $best=$e } } catch {}
 }
 if (-not $best) { throw 'That is not in the window any more.' }

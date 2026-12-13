@@ -205,6 +205,7 @@ if (-not $w) { 'no window from the root' } else {
 }`, 60000);
           say('NOTE UIA dump: ' + String(dump).replace(/\s+/g, ' ').slice(0, 1500));
         } catch (e) { say('NOTE UIA dump failed: ' + e.message.slice(0, 300)); }
+        try { const r = J.realScreen(); await r.focus('Smoke test form'); const sn = await r.snapshot(); say(`NOTE form snapshot: total=${sn.total} warn=${sn.warn} items=${JSON.stringify(sn.items).slice(0, 500)}`); } catch (e) { say('NOTE form snapshot failed: ' + e.message.slice(0, 300)); }
         say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));
         ok(/Window: Smoke test form/.test(seen) && /\[\d+\] edit: Customer name/.test(seen) && /\[\d+\] button: Bold/.test(seen), 'screen operator reads a real window: its box and its button');
         ok(asked[0] === 'type “Ravi Kumar” into “Customer name”' && asked[1] === 'click “Bold”', 'screen operator asks before each step (' + asked.join(' · ') + ')');
