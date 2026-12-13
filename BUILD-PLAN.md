@@ -65,7 +65,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 
 ## P2
 
-- [ ] #20 Skill 50: Auto-discover home devices. Scan the home Wi-Fi, list every device by IP (fridge, TV, washing machine, phones), identify the brand, connect directly where possible, one-time brand login where needed.
+- [x] #20 Skill 50: Auto-discover home devices. Scan the home Wi-Fi, list every device by IP (fridge, TV, washing machine, phones), identify the brand, connect directly where possible, one-time brand login where needed.
 - [x] #21 Skill 44: Smart home control. Lights, fans, AC, TV, geyser, smart plugs (Home Assistant, Smart Life, Alexa, Google Home, brand clouds). **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #22 Skill 45: Home security. CCTV view, doorbell, door lock (lock/unlock after OK). **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [ ] #23 Skill 46: Home sensors. Door open at night, gas leak, water tank level: warns right away. **Via Hermes (#51):** Through Hermes's Home Assistant link.
@@ -121,3 +121,4 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 13 Dec: #18 Website security auditor (PR #86, v0.6.26). 'Check the security of acme.in': one ordinary visit (certificate and expiry, http→https, security headers, visible versions, mixed content, unencrypted forms, SPF, DMARC); spoken grade and main fixes; a polite one-page report in Documents › Jarvis › audits with his name and company. Never logs in, guesses pages or scans.
 - 13 Dec: #17 Screen operator (PR #83, v0.6.27). 'In Notepad, type the meeting points': reads the app window through Windows' accessibility interface (MSAA; a look at the screen when an app shows nothing), one step at a time, his OK before each click or keystroke (Settings › Privacy can let simple steps go; saving, sending, deleting and closing always ask). Never types passwords or drives Jarvis or Windows security prompts.
 - 13 Dec: #19 Cyber security guard (PR #87, v0.6.28). 'Run a security check': this PC (virus protection, definitions, firewall, Windows updates, failed sign-ins), his listed domains (certificate and domain expiry, Hostinger renewals), his listed servers (risky doors open to the internet), his email addresses in known leaks (his own HIBP key). Once a day quietly, spoken only when urgent; fixes only after his OK. Settings › Cyber guard.
+- 13 Dec: #20 Auto-discover home devices (PR #88, v0.6.29). 'What devices are on my Wi-Fi?': only his home network (devices announcing themselves, a tiny hello to each address, Windows' neighbour list with makers); Settings › Home devices lists each with brand, model and how to connect (Home Assistant Connect button, or the brand app login once). No passwords or port scans.
