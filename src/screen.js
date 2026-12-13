@@ -142,6 +142,8 @@ public class JW {
 }
 '@
 $A=[System.Windows.Automation.AutomationElement]
+# Without these, ordinary Windows controls (boxes, buttons in older apps) show up as blank panes.
+try { Add-Type -AssemblyName UIAutomationClientSideProviders; [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([System.Reflection.AssemblyName]::new('UIAutomationClientSideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')) } catch {}
 function JName($h){ $s=New-Object System.Text.StringBuilder 512; [void][JW]::GetWindowText($h,$s,512); $s.ToString() }
 function JProc($h){ $p=0; [void][JW]::GetWindowThreadProcessId($h,[ref]$p); try { (Get-Process -Id $p).ProcessName } catch { '' } }
 function JTarget($want){

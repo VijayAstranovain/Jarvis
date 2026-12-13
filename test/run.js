@@ -1582,7 +1582,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
   test('screen: the Windows scripts read the window and use it the way Windows offers', () => {
     const snap = S.SCREEN_PS.snapshot("O'Brien");
-    assert.match(snap, /JTarget 'O''Brien'/); assert.match(snap, /ConvertTo-Json/); assert.match(snap, /IsPassword/);
+    assert.match(snap, /JTarget 'O''Brien'/); assert.match(snap, /RegisterClientSideProviderAssembly/); assert.match(snap, /ConvertTo-Json/); assert.match(snap, /IsPassword/);
     const act = S.SCREEN_PS.act('notepad', { label: 'Save', kind: 'button', x: 10, y: 20 }, 'click');
     assert.match(act, /InvokePattern/); assert.match(act, /-ne 'Save'/); assert.match(act, /-ne 'button'/);
     assert.match(S.SCREEN_PS.act('notepad', { label: 'Text', kind: 'edit' }, 'type', 'a+b'), /ValuePattern\]::Pattern\)\.SetValue\('a\+b'\)/);
