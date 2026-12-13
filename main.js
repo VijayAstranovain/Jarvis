@@ -249,6 +249,7 @@ const execute = actions.createExecutor({
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
+  cameraView: (camera, question) => cameraView(camera, question), scene: a => runScene(a),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
   schedule: (minutes, text) => setTimeout(() => { send('alert', { title: 'Reminder', detail: text, level: 'amber' }); say(`${cfg.name}, a reminder: ${text}`); }, minutes * 60000),
@@ -312,6 +313,49 @@ const briefingFile = () => path.join(store.dir, 'briefing.json');
 const lastBriefed = () => { try { return JSON.parse(fs.readFileSync(briefingFile(), 'utf8')).day || ''; } catch { return ''; } };
 const today = () => new Date().toLocaleDateString('en-CA');
 // Today's calendar, plus Hermes's reminders when Hermes is running. Spoken as is.
+// ---------------------------------------------------------------- home security, sensors, scenes (#22, #23, #24)
+const homeplus = require('./src/homeplus');
+async function cameraView(camera, question) {
+  if (!homeSvc.ready(cfg)) throw new Error('Cameras need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
+  const cam = homeplus.pickCamera(await homeSvc.haFetch(cfg, '/api/states'), camera);
+  if (!cam) throw new Error(`I couldn't find a ${camera || 'door'} camera in Home Assistant.`);
+  const base = String(cfg.homeAssistantUrl).replace(/\/+$/, '');
+  const r = await fetch(`${base}/api/camera_proxy/${cam.entity_id}`, { headers: { Authorization: 'Bearer ' + cfg.homeAssistantToken }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`the camera didn't answer (${r.status})`);
+  const jpeg = Buffer.from(await r.arrayBuffer());
+  const file = path.join(os.homedir(), 'Pictures', 'Jarvis', `camera-${Date.now()}.jpg`);
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, jpeg);
+  shell.openPath(file);
+  const name = (cam.attributes && cam.attributes.friendly_name) || cam.entity_id;
+  if (!question) return `Here's the ${name}.`;
+  return brain.see(question, jpeg, cfg, 'picture');
+}
+async function runScene(a) {
+  if (a.missing) return `I don't know your “${a.name}” scene yet. Add its steps in Settings › Scenes, like: ${a.name}: lights off, fan on, lock front door.`;
+  if (!a.entity) throw new Error('That scene has no steps.');
+  if (!homeSvc.ready(cfg)) throw new Error('Scenes need Home Assistant.');
+  const dom = a.entity.split('.')[0];
+  await homeSvc.haFetch(cfg, `/api/services/${dom}/turn_on`, { entity_id: a.entity });
+  return `${a.name.charAt(0).toUpperCase() + a.name.slice(1)} is on.`;
+}
+// Sensors: every 30 seconds while Home Assistant is connected. Danger is always said; the doorbell unless he is on a call.
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), homeplus };
+let homeStates = null;
+const homeSaid = new Set();
+async function homeWatchTick() {
+  if (cfg.homeWatch === false || !homeSvc.ready(cfg)) return;
+  const states = await homeSvc.haFetch(cfg, '/api/states');
+  const alerts = homeStates ? homeplus.sensorAlerts(homeStates, states, { tankLow: Number(cfg.tankLow) || 20 }) : [];
+  homeStates = states;
+  for (const al of alerts) {
+    if (homeSaid.has(al.key)) continue;
+    homeSaid.add(al.key);
+    send('alert', { title: al.title, detail: al.line, level: al.level === 'red' ? 'red' : 'amber' });
+    log(`home: ${al.title}`);
+    if (al.level === 'red' || !quiet()) say(al.line);
+  }
+}
+
 async function briefingText() {
   const h = new Date().getHours();
   const parts = [`${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${cfg.name}.`];
@@ -543,7 +587,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
     store.saveMemory(memory);
 
     const speaking = early ? early.done : say(plan.say);
-    const list = actions.normalize(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk));   // "send the follow-ups": one message each, each asks first
+    const sceneStates = (plan.actions || []).some(a => a && a.type === 'scene') && homeSvc.ready(cfg) ? await homeSvc.haFetch(cfg, '/api/states').catch(() => []) : [];
+    const list = actions.normalize(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' }));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
     const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
@@ -1072,7 +1117,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', fileFolders: 'str', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1183,6 +1228,7 @@ function setupAccountsIpc() {
       const t = SETTING_TYPES[k];
       if (t === 'bool') next[k] = Boolean(v);
       else if (t === 'num') { const n = Number(v); if (Number.isFinite(n)) next[k] = n; }
+      else if (t === 'text') next[k] = String(v ?? '').slice(0, 3000);
       else if (t === 'radar') next.radar = { enabled: Boolean(v.enabled), everyMinutes: Math.max(15, Number(v.everyMinutes) || 120), watch: (Array.isArray(v.watch) ? v.watch : []).map(String).map(x => x.trim()).filter(Boolean).slice(0, 20) };
       else next[k] = String(v ?? '').slice(0, 200);
     }
@@ -1277,7 +1323,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
-  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); }
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak

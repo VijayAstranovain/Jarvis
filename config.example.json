@@ -59,6 +59,9 @@
   "hermesAutoStart": true,
   "hermesUrl": "http://127.0.0.1:8642",
   "hermesApiKey": "",
+  "homeWatch": true,
+  "tankLow": 20,
+  "scenes": "",
   "radar": {
     "enabled": false,
     "everyMinutes": 120,

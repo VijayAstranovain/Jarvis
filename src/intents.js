@@ -11,6 +11,10 @@ function match(raw, name = 'Jarvis') {
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
   if (/\bgit ?hub\b/i.test(t) && /\b(how|check|status|repos?|pr|pull|issues?|notifications?)\b/i.test(t)) return plan('Checking GitHub.', [{ type: 'github_overview', account: 'all' }]);
   if (/\b(notifications?|any (new )?messages?|what came in|anything new)\b/i.test(t) && !/\b(send|reply)\b/i.test(t)) return plan('Checking.', [{ type: 'notify_check' }]);
+  // Home security (#22) and scenes (#24): "show the front door camera", "who is at the door", "run the movie scene".
+  if ((m = t.match(/^(?:please )?(?:show|open|check)(?: me)? (?:the |my )?(.{0,30}?)\s*(?:camera|cctv|cam)$/i))) return plan('', [{ type: 'camera_view', camera: m[1].trim() || 'door' }]);
+  if (/^(?:who(?:'s| is) at|who is at|anyone at|is (?:someone|anyone) at) (?:the )?(?:front )?(?:door|gate)$/i.test(t)) return plan('', [{ type: 'camera_view', camera: /gate/i.test(t) ? 'gate' : 'door', question: 'Who is at the door?' }]);
+  if ((m = t.match(/^(?:run|start|activate) (?:the |my )?(.{2,30}?) (?:scene|mode|routine)$/i))) return plan('', [{ type: 'scene', name: m[1] }]);
   // Home: "turn on the living room lights", "switch off the fan", "lights off".
   if ((m = t.match(/^(?:please )?(?:turn|switch|put)\s+(on|off)\s+(?:the\s+)?(.+)$/i)) || (m = t.match(/^(?:please )?(?:turn|switch|put)\s+(?:the\s+)?(.+?)\s+(on|off)$/i)) || (m = t.match(/^(?:the\s+)?(.+?\b(?:lights?|lamps?|fan|tv|ac|plug|heater|geyser))\s+(on|off)$/i))) {
     const [state, target] = /^(on|off)$/i.test(m[1]) ? [m[1], m[2]] : [m[2], m[1]];

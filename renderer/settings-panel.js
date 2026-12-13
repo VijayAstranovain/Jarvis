@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    scenes: { nav: 'Scenes & alerts', icon: ic('<path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/><circle cx="12" cy="12" r="4"/>'), title: 'Scenes & alerts', intro: 'One sentence runs a set of home actions (“good night”, “I’m home”, “leaving”), and Jarvis warns you the moment something is wrong at home. All through your Home Assistant.' },
     likeme: { nav: 'Like me', icon: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 4.5l1.5 1.5L21 3.5"/>'), title: 'Like me', intro: 'How you think, write and decide, so Jarvis works the way you would. All of it stays on this PC. Anything that sends, pays or deletes still waits for your yes.' },
     files: { nav: 'Files', icon: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'), title: 'Files', intro: 'Jarvis finds, opens, renames and sorts your files and downloads. Every change can be undone, and nothing is deleted without your OK.' },
     social: { nav: 'Social', icon: ic('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>'), title: 'Social', intro: 'Your YouTube channel and Facebook Page: how they are doing, comments waiting for an answer, scheduled posts and a content calendar. Every reply and post waits for your OK.' },
@@ -199,6 +200,20 @@
       ])
     ].join('');
 
+    if (v === 'scenes') {
+      return [
+        group('Scenes', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Your scenes</div><div class="sdesc">One per line: the name, a colon, then the steps. Say “good night” and he does them all. Your own Home Assistant scenes and scripts work by name too. Locks in a scene still ask first.</div></div><textarea class="f" rows="5" style="min-height:110px" data-k="scenes" placeholder="good night: living room lights off, bedroom fan on, lock front door">${esc(c.scenes || '')}</textarea></div>`
+        ]),
+        group('Alerts', [
+          row('Warn me right away', 'A door or window opening at night (10 pm to 6 am), gas, smoke, carbon monoxide or a water leak, the doorbell, and the water tank running low. Danger is always said out loud.', toggle('homeWatch')),
+          row('Water tank low at', 'Percent, for a tank level sensor in Home Assistant.', `<input class="f txt num" type="number" min="5" max="90" step="5" data-k="tankLow" value="${esc(c.tankLow ?? 20)}">`)
+        ]),
+        group('Cameras', [
+          row('“Show the front door camera”', 'A still from your Home Assistant camera opens on the PC. “Who is at the door?” also says who he sees.', status(Boolean(C.has.homeAssistantToken && c.homeAssistantUrl), C.has.homeAssistantToken && c.homeAssistantUrl ? 'Home Assistant connected' : 'Add Home Assistant in Hermes'))
+        ])
+      ].join('');
+    }
     if (v === 'likeme') {
       const T = C.twin || { about: '', style: '', samples: 0, decisions: 0 };
       const area = (k, rows, ph, val) => `<textarea class="f" rows="${rows}" style="min-height:${rows * 22}px" data-twin="${k}" placeholder="${esc(ph)}">${esc(val || '')}</textarea>`;
