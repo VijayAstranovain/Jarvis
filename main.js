@@ -103,8 +103,17 @@ const followupsLib = require('./src/followups');
 const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 'followups.json'), settings: () => cfg });
 const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
-// File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
-// Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
+// Website security check (#18): only what any visitor sees; a polite report saved in Documents\Jarvis\audits.
+const siteAuditLib = require('./src/siteaudit');
+async function siteAudit(url) {
+  const r = await siteAuditLib.audit(url);
+  const dir = path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'audits');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${r.site.domain} ${new Date().toISOString().slice(0, 10)}.html`);
+  fs.writeFileSync(file, siteAuditLib.reportHtml(r, { from: cfg.reportFrom || '', company: cfg.reportCompany || '' }));
+  log(`site audit ${r.site.domain}: ${r.grade} (${r.issues} issues) -> ${file}`);
+  return `${siteAuditLib.spoken(r)} It's in Documents, Jarvis, audits.`;
+}
 // Like me (#84): how he thinks, writes and decides, kept on this PC; every draft is in his style, every card says
 // what he chose last time. It never answers for him: risky actions still wait for his own yes.
 const twinLib = require('./src/twin');
@@ -117,6 +126,8 @@ async function learnMe(text = '') {
   log(`like me: learned style from ${twin.data().samples} messages (${fromMail} from sent mail)`);
   return `Got it. I've learned how you write${fromMail ? ` from ${fromMail} of your sent emails` : ''}; drafts and replies will sound like you now. ${style.split('\n')[0].replace(/^-\s*/, '')}`;
 }
+// File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
+// Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
 const filesLib = require('./src/files');
 const fileClerk = filesLib.createClerk({
   home: process.env.JARVIS_FILES_HOME || os.homedir(),
@@ -233,7 +244,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  social, followups, files: fileClerk, learnMe,
+  social, followups, files: fileClerk, siteAudit, learnMe,
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
@@ -422,7 +433,7 @@ async function browseFor(goal, url, { think, approve, signIn } = {}) {
     });
   } finally { browsing = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -1061,7 +1072,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', fileFolders: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', fileFolders: 'str', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };

@@ -17,6 +17,10 @@ function match(raw, name = 'Jarvis') {
     if (/\b(computer|pc|laptop|wifi|wi-fi|bluetooth|volume|mic|microphone|camera)\b/i.test(target)) return null;
     return plan(`Turning ${state.toLowerCase()} the ${target}.`, [{ type: 'home', target, state: state.toLowerCase() }]);
   }
+  // Website security check (#18): "check the security of acme.in", "audit acme.in", "is acme.in secure".
+  if (!/^(?:please )?(?:send|email|mail|forward|reply|share|whatsapp)\b/i.test(t) && ((m = t.match(/\b(?:security|secure|audit|ssl|vulnerab\w*)\b.*?\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?)/i)) || (m = t.match(/^(?:audit|check)\s+((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,})(?:'s)?(?: (?:security|website|site))?$/i)) || (m = t.match(/\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,})\b.*\b(?:security|secure|audit)\b/i)))) {
+    if (!new RegExp('@' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(t)) return plan(`Checking ${m[1].replace(/^https?:\/\//, '')} the way any visitor sees it.`, [{ type: 'site_audit', url: m[1] }]);
+  }
   // File clerk (#16): "sort my downloads", "tidy up the desktop by month", "what did I download today".
   if ((m = t.match(/^(?:please )?(?:sort|tidy|tidy up|clean up|organi[sz]e)(?: up)? (?:my |the )?(downloads?|desktop|documents)(?: folder)?(?: (?:by|into) (type|month|date)s?)?$/i))) {
     return plan('', [{ type: 'file_sort', folder: m[1].toLowerCase().replace(/^download$/, 'downloads'), by: /month|date/i.test(m[2] || '') ? 'month' : 'type' }]);

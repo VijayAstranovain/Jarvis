@@ -80,6 +80,10 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
 - No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
 
+## Website security check: "Jarvis, check the security of acme.in"
+
+- He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
+- You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
 ## Like me: Jarvis thinks, writes and decides the way you do
 
 - **Writes like you:** say *"Jarvis, learn how I write"*. He reads your own sent mail (from the mailboxes in Accounts) and anything you paste in Settings › **Like me**, and writes a short style profile. Every draft, email, reply, follow-up and post is then written the way you write. You can read and change the profile there.
