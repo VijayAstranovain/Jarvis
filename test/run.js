@@ -1398,8 +1398,8 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.equal(FL.kindOf('GST Invoice.PDF'), 'pdf'); assert.equal(FL.kindOf('IMG_001.jpeg'), 'image'); assert.equal(FL.kindOf('setup.exe'), 'installer'); assert.equal(FL.kindOf('notes'), 'other');
     assert.equal(FL.kindFromWords('the photos from Goa'), 'image'); assert.equal(FL.kindFromWords('my excel sheet'), 'sheet'); assert.equal(FL.kindFromWords('the quote'), '');
     assert.equal(FL.safeName('Q3 invoice: final?'), 'Q3 invoice- final'); assert.equal(FL.safeName('CON'), ''); assert.equal(FL.safeName('  ..  '), '');
-    const taken = new Set(['/d/a.pdf', '/d/a (2).pdf']);
-    assert.equal(FL.freePath('/d/a.pdf', p => taken.has(p)), '/d/a (3).pdf'); assert.equal(FL.freePath('/d/b.pdf', p => taken.has(p)), '/d/b.pdf');
+    const d = path.join(os.tmpdir(), 'd'), taken = new Set([path.join(d, 'a.pdf'), path.join(d, 'a (2).pdf')]);
+    assert.equal(FL.freePath(path.join(d, 'a.pdf'), p => taken.has(p)), path.join(d, 'a (3).pdf')); assert.equal(FL.freePath(path.join(d, 'b.pdf'), p => taken.has(p)), path.join(d, 'b.pdf'));
     assert.deepEqual(FL.words('find my GST invoice pdf from last week'), ['gst', 'invoice']);
   });
   test('files: finds by words, kind and how recent, newest first, with D refs', () => {
@@ -1421,6 +1421,13 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.equal(clerk.allowed(path.join(home, 'AppData', 'x')), false);
     assert.equal(clerk.allowed(os.tmpdir()), false);
     assert.throws(() => clerk.rename({ ref: path.join(home, 'AppData', 'Roaming', 'secret invoice.pdf'), to: 'x' }), /only touch files in your own folders/);
+  });
+  test('files: a home folder that itself sits under AppData (like a test machine\'s Temp) still works', () => {
+    const home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-files-')), 'AppData', 'Local', 'Temp', 'u');
+    fs.mkdirSync(path.join(home, 'Downloads'), { recursive: true }); fs.writeFileSync(path.join(home, 'Downloads', 'quote.pdf'), 'x');
+    const clerk = FL.createClerk({ home });
+    assert.equal(clerk.allowed(path.join(home, 'Downloads', 'quote.pdf')), true);
+    assert.match(clerk.find({ query: 'quote' }), /^Found one/);
   });
   atest('files: opens, shows in folder, and never runs an installer', async () => {
     const { put, clerk, opened, shown } = mk();

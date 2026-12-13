@@ -80,7 +80,7 @@ function createClerk({ home, extra = () => [], journalFile, trash = null, openPa
     return [...new Set(list)].filter(p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
   };
   // Only his own folders. A path outside them (C:\Windows, Program Files, AppData) is refused.
-  const allowed = p => { const abs = path.resolve(p); return roots().some(r => within(r, abs)) && !abs.split(path.sep).some(s => SKIP_DIRS.test(s) && s !== '.'); };
+  const allowed = p => { const abs = path.resolve(p); return roots().some(r => within(r, abs) && !path.relative(r, abs).split(path.sep).some(s => s && SKIP_DIRS.test(s))); };
   const guard = p => { if (!allowed(p)) throw new Error("I only touch files in your own folders, like Downloads and Documents."); return path.resolve(p); };
 
   // Named folders he says out loud: "downloads", "desktop", "documents", or a full path inside his folders.
