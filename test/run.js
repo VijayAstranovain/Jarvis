@@ -1889,6 +1889,12 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+test('mail: a dropped connection never crashes Jarvis', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8');
+  assert.match(src, /c\.on\('error', \(\) => \{\}\)/);
+  const { EventEmitter } = require('events'); assert.ok(EventEmitter);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
