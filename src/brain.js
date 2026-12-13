@@ -23,6 +23,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
+    ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
   return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
@@ -52,6 +53,7 @@ Rules:
 - Use "look" only when the user asks you to look, see, read or check something with the camera or on the screen.
 - Questions about what the user is doing, working on, reading or watching right now ("what am I doing?", "what is this?", "explain this error", "is this right?") mean: look at the screen ("source": "screen") with their question.
 - For his calendar: "calendar_check" (what is on), "calendar_book" (book a meeting: work out "when" from the current time), "briefing" (brief me, how does my day look).
+- Think like him: when "About him" or "How he writes" is given, write every draft, email, reply, follow-up and post in his style as if he wrote it, and when asked what to do, suggest what he would most likely do. "learn_me" when he says "learn how I write" or "write like me". Things he tells you about himself go in "remember".
 - To do something inside a desktop app (Excel, Tally, Notepad, Windows Settings, any program: fill a box, click through, change an option) use "operate_screen" with the goal and the app; it asks his OK before each step. "open_app" only opens it; a website is "browse".
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - For following up with leads and clients on WhatsApp: "followup_add" (follow up with Ravi on Friday about the quote), "followup_list" (who is due), "followup_send" ("send the follow-ups" = ref "due"; for one person write the full message), "followup_done" (they replied, deal closed).
@@ -267,6 +269,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
+    ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
   return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${ctx.speaker || cfg.name} said: "${text.replace(/"/g, "'")}"`;

@@ -105,6 +105,18 @@ const followups = followupsLib.createFollowupActions({ store: followupStore, her
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 // File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
 // Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
+// Like me (#84): how he thinks, writes and decides, kept on this PC; every draft is in his style, every card says
+// what he chose last time. It never answers for him: risky actions still wait for his own yes.
+const twinLib = require('./src/twin');
+const twin = twinLib.createTwin({ file: path.join(store.dir, 'like-me.json') });
+async function learnMe(text = '') {
+  if (text.trim()) twin.addSamples([text]);
+  let fromMail = 0;
+  try { const s = await hub.sentSamples(); fromMail = s.length; twin.addSamples(s); } catch (e) { log('like me: sent mail ' + e.message); }
+  const style = await twin.learn(msgs => brain.complete(`${twinLib.STYLE_PROMPT}\n\nHis messages:\n${msgs.slice(0, 30000)}`, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 500, timeoutMs: 120000 }));
+  log(`like me: learned style from ${twin.data().samples} messages (${fromMail} from sent mail)`);
+  return `Got it. I've learned how you write${fromMail ? ` from ${fromMail} of your sent emails` : ''}; drafts and replies will sound like you now. ${style.split('\n')[0].replace(/^-\s*/, '')}`;
+}
 const filesLib = require('./src/files');
 const fileClerk = filesLib.createClerk({
   home: process.env.JARVIS_FILES_HOME || os.homedir(),
@@ -221,7 +233,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  social, followups, files: fileClerk,
+  social, followups, files: fileClerk, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -303,6 +315,13 @@ async function briefingText() {
       const r = await hermes.ask("Which of my reminders or routines are due today? One short sentence. If none, reply exactly: none.", { timeoutMs: 25000 });
       if (r && !/^\s*none\.?\s*$/i.test(r)) parts.push(r);
     } catch (e) { log('briefing: hermes ' + e.message); }
+  }
+  // What he would most likely start with, the way he works (#84).
+  if (twin.ready() && parts.length > 2) {
+    try {
+      const first = await Promise.race([brain.summarize('what to start the day with', `${twin.context(cfg.name)}\n\nToday:\n${parts.slice(1).join('\n')}`, cfg, `In ONE short sentence starting with "I'd start with", say what ${cfg.name} would most likely want to do first today, the way he works.`), wait(25000).then(() => '')]);
+      if (/^I'd start with/i.test(String(first).trim())) parts.push(String(first).trim());
+    } catch (e) { log('briefing: like me ' + e.message); }
   }
   try { fs.writeFileSync(briefingFile(), JSON.stringify({ day: today() })); } catch {}
   return parts.join(' ');
@@ -442,7 +461,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), operateScreen, realScreen, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), operateScreen, realScreen, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -541,7 +560,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), files: fileClerk.context() },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -561,7 +580,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
       if (a.risky && cfg.askBeforeRisky !== false) {
         await speaking;   // finish the sentence before asking
         const first = actions.describe(a).split("\n")[0].replace(/:$/, "");
-        const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a), yes: 'Allow', no: 'Skip', ttl: 180000, voice: `Shall I ${first.charAt(0).toLowerCase() + first.slice(1)}? Yes or no.` });
+        const habit = twin.habit(a);   // what he chose last time (#84): a hint, never an answer
+        const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a) + (habit ? `\n\n${habit.text}` : ''), yes: 'Allow', no: 'Skip', ttl: 180000, voice: `Shall I ${first.charAt(0).toLowerCase() + first.slice(1)}?${habit && habit.n >= 2 ? ` You usually say ${habit.ok ? 'yes' : 'no'}.` : ''} Yes or no.` });
+        twin.record(a, ok);
         if (!ok) { send('step', { label: actions.describe(a), status: 'skipped' }); outcomes.push({ a, status: 'skipped' }); continue; }
       }
       send('step', { label: actions.describe(a), status: 'running' });
@@ -1178,6 +1199,7 @@ function setupAccountsIpc() {
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
+      twin: twin.data(),
       people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
   h('saveConfig', patch => {
@@ -1240,6 +1262,11 @@ function setupAccountsIpc() {
     return list.length ? `Connected · ${list.length} event${list.length === 1 ? '' : 's'} in the next 7 days` : 'Connected · nothing in the next 7 days';
   });
   h('socialTest', () => social.test());
+  h('twinGet', () => twin.data());
+  h('twinSave', ({ about, style } = {}) => { if (about !== undefined) twin.setAbout(about); if (style !== undefined) twin.setStyle(style); return twin.data(); });
+  h('twinSamples', ({ text } = {}) => { twin.addSamples(String(text || '').split(/\n\s*-{3,}\s*\n|\n{3,}/)); return twin.data(); });
+  h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
+  h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
   h('followupAdd', a => { followups.add(a || {}); return followupStore.open(); });
   h('followupDone', ({ id } = {}) => { followupStore.done(id); return followupStore.open(); });

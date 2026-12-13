@@ -33,6 +33,7 @@ const CATALOG = {
   calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
   operate_screen: { risky: false, fields: '{"goal": "what to get done in the app, in plain words", "app": "the app or window (excel, tally, notepad, settings), or empty for the one in front"} works inside any desktop app by reading its window: clicks, fills boxes, presses keys, one step at a time, asking his OK before each step; never types passwords' },
+  learn_me:    { risky: false, fields: '{"text": "a message or a few sentences in his own words, if he gave some"} learns how he writes from his own sent mail (and anything he says or pastes), so drafts and replies sound like him ("learn how I write", "write like me")' },
   file_find:   { risky: false, fields: '{"query": "words from the name, or what it is (GST invoice, Aadhaar, offer letter)", "kind": "pdf | image | video | audio | document | sheet | slides | archive | installer, if he said", "folder": "downloads | desktop | documents | pictures, if he said", "days": "how recent, e.g. 1 for today, 7 for last week"} finds files in his own folders, newest first; each gets a ref like D2' },
   file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1} what came in lately ("what did I download today")' },
   file_open:   { risky: false, fields: '{"ref": "D2, or the first one, or that", "show": true to show it selected in its folder instead of opening it} (installers are only shown, never run)' },
@@ -118,6 +119,7 @@ function describe(a) {
     case 'calendar_book': return `Book “${String(a.title || 'a meeting').slice(0, 80)}”${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
     case 'briefing': return 'Give your briefing';
     case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
+    case 'learn_me': return 'Learn how you write';
     case 'file_find': return `Find ${a.query ? '“' + String(a.query).slice(0, 80) + '”' : 'files'}`;
     case 'file_recent': return `Check what's new in ${a.folder || 'Downloads'}`;
     case 'file_open': return a.show ? `Show ${a.ref || 'it'} in its folder` : `Open ${a.ref || 'the file'}`;
@@ -203,7 +205,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ operateScreen, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ operateScreen, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -240,6 +242,7 @@ function createExecutor({ operateScreen, files, followups, social, calendar, bri
       case 'calendar_check': if (!calendar) throw new Error('The calendar is not set up.'); return (await calendar.day(String(a.day || 'today'))).text;
       case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
       case 'operate_screen': if (!operateScreen) throw new Error('The screen operator is not available here.'); return operateScreen(String(a.goal || ''), String(a.app || ''));
+      case 'learn_me': if (!learnMe) throw new Error('Learning your style is not available here.'); return learnMe(String(a.text || ''));
       case 'file_find': case 'file_recent': case 'file_open': case 'file_rename': case 'file_move': case 'file_sort': case 'file_delete': case 'file_undo': {
         if (!files) throw new Error('The file clerk is not available here.');
         const fn = { file_find: 'find', file_recent: 'recent', file_open: 'open', file_rename: 'rename', file_move: 'move', file_sort: 'sort', file_delete: 'remove', file_undo: 'undo' }[a.type];

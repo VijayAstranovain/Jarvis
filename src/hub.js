@@ -52,6 +52,15 @@ function createHub({ store, summarize, log = () => {} }) {
         'Answer what was found, mentioning refs like E2.')) + note(failed);
     },
 
+    // A few of his own sent emails from every mailbox, to learn how he writes (#84).
+    async sentSamples({ perBox = 15 } = {}) {
+      const accs = store.list('email');
+      if (!accs.length) return [];
+      const { results, failed } = await mail.acrossAccounts(accs, id => store.secret(id), (a, pw) => mail.sent(a, pw, { limit: perBox }), { timeoutMs: 60000 });
+      failed.forEach(f => log(`sent mail ${f.account}: ${f.error}`));
+      return results;
+    },
+
     async send({ account, to, subject = '', body = '' } = {}) {
       if (!to) throw new Error('Who should it go to?');
       const [acc] = pick('email', account, { one: true });
