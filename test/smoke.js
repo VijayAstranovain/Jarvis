@@ -193,6 +193,18 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
         };
         const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
         const seen = prompts[0] || '';
+        try {
+          const dump = await require('../src/actions').ps(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$w=[System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,'Smoke test form')))
+if (-not $w) { 'no window from the root' } else {
+  $walk=[System.Windows.Automation.TreeWalker]::RawViewWalker; $q=New-Object System.Collections.Queue; $q.Enqueue($w); $n=0; $o=@()
+  while ($q.Count -and $n -lt 40) { $e=$q.Dequeue(); $n++; $c=$e.Current; $o+=($c.ControlType.ProgrammaticName+':'+$c.Name+':'+$c.IsOffscreen+':'+$c.BoundingRectangle); $ch=$walk.GetFirstChild($e); while ($ch) { $q.Enqueue($ch); $ch=$walk.GetNextSibling($ch) } }
+  $o -join ' | '
+  'findall=' + $w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition).Count
+  'session=' + (Get-Process -Id $PID).SessionId + ' interactive=' + [Environment]::UserInteractive
+}`, 60000);
+          say('NOTE UIA dump: ' + String(dump).replace(/\s+/g, ' ').slice(0, 1500));
+        } catch (e) { say('NOTE UIA dump failed: ' + e.message.slice(0, 300)); }
         say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));
         ok(/Window: Smoke test form/.test(seen) && /\[\d+\] edit: Customer name/.test(seen) && /\[\d+\] button: Bold/.test(seen), 'screen operator reads a real window: its box and its button');
         ok(asked[0] === 'type “Ravi Kumar” into “Customer name”' && asked[1] === 'click “Bold”', 'screen operator asks before each step (' + asked.join(' · ') + ')');
