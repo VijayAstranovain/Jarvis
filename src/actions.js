@@ -53,6 +53,7 @@ const CATALOG = {
   content_plan:    { risky: false, fields: '{"date": "today | tomorrow | friday | 2026-12-14", "platform": "youtube | facebook | instagram", "idea": "what the post or video is about"} adds an idea to his content calendar (on this PC)' },
   content_calendar: { risky: false, fields: '{"range": "today | week | month | friday"} says what is planned and scheduled' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
+  home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
   lock:        { risky: true,  fields: '{} locks the PC; asks first' },
   screenshot:  { risky: false, fields: '{} saves a screenshot to Pictures\\\\Jarvis' },
@@ -138,6 +139,7 @@ function describe(a) {
     case 'social_post': return `${a.when && !/^(now|today)$/i.test(String(a.when)) ? 'Schedule' : 'Post'} on ${/face ?book|fb/i.test(String(a.platform || 'facebook')) ? 'your Facebook Page' : a.platform}${a.when && !/^(now|today)$/i.test(String(a.when)) ? ' for ' + String(a.when).replace('T', ' at ') : ' now'}\n\n${String(a.text || '').slice(0, 500)}`;
     case 'content_plan': return `Plan a post${a.date ? ' for ' + a.date : ''}: ${String(a.idea || '').slice(0, 120)}`;
     case 'content_calendar': return 'Check your content calendar';
+    case 'home_scan': return 'Find the devices on your Wi-Fi';
     case 'reminder': return `Remind you in ${a.minutes} min`;
     case 'lock': return 'Lock the PC';
     case 'screenshot': return 'Take a screenshot';
@@ -205,7 +207,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ homeScan, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -301,6 +303,7 @@ function createExecutor({ siteAudit, learnMe, files, followups, social, calendar
         fs.appendFileSync(file, `# ${a.title || 'Note'}\n\n${a.text || ''}\n\n`);
         return `Saved to ${file}`;
       }
+      case 'home_scan': if (!homeScan) throw new Error('Finding home devices is not available here.'); return homeScan();
       case 'reminder': { schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder')); return null; }
       case 'lock': await ps('rundll32.exe user32.dll,LockWorkStation'); return null;
       case 'screenshot': {

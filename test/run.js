@@ -1578,6 +1578,54 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// Home devices (#20): only his home Wi-Fi; names, brands, kinds and how to connect each.
+{
+  const H = require('../src/homescan');
+  test('home devices: only private home networks, never others', () => {
+    assert.ok(H.isPrivate('192.168.1.20') && H.isPrivate('10.0.0.5') && H.isPrivate('172.20.1.1'));
+    assert.ok(!H.isPrivate('8.8.8.8') && !H.isPrivate('172.32.0.1') && !H.isPrivate('192.169.1.1') && !H.isPrivate('x'));
+    const nets = H.homeNets({ 'Wi-Fi': [{ family: 'IPv4', address: '192.168.1.7', internal: false }], 'vEthernet (WSL)': [{ family: 'IPv4', address: '172.22.0.1', internal: false }], Loopback: [{ family: 'IPv4', address: '127.0.0.1', internal: true }], Office: [{ family: 'IPv4', address: '49.36.1.2', internal: false }] });
+    assert.deepEqual(nets, [{ base: '192.168.1', self: '192.168.1.7', iface: 'Wi-Fi' }]);
+  });
+  test('home devices: reads Windows\' neighbour list and the makers', () => {
+    const arp = `Interface: 192.168.1.7 --- 0x5\n  Internet Address      Physical Address      Type\n  192.168.1.1           50-c7-bf-11-22-33     dynamic\n  192.168.1.12          8c-77-12-aa-bb-cc     dynamic\n  192.168.1.30          24-0a-c4-00-11-22     dynamic\n  192.168.1.41          da-11-22-33-44-55     dynamic\n  192.168.1.255         ff-ff-ff-ff-ff-ff     static\n  224.0.0.22            01-00-5e-00-00-16     static\n`;
+    const n = H.parseNeighbours(arp);
+    assert.deepEqual(n.map(x => x.ip), ['192.168.1.1', '192.168.1.12', '192.168.1.30', '192.168.1.41']);
+    assert.equal(H.brandOfMac('8c:77:12:aa:bb:cc'), 'Samsung'); assert.equal(H.brandOfMac('24-0a-c4-00-11-22'), 'Espressif (smart plug or switch)');
+    assert.equal(H.brandOfMac('da:11:22:33:44:55'), 'private address (phone or laptop)'); assert.equal(H.brandOfMac('00:00:00:00:00:01'), '');
+  });
+  test('home devices: TVs and others describe themselves', () => {
+    assert.deepEqual(H.parseSsdp('HTTP/1.1 200 OK\r\nSERVER: Linux/4.0 UPnP/1.0 Samsung\r\nLOCATION: http://192.168.1.12:9197/dmr\r\nST: urn:dial-multiscreen-org:service:dial:1\r\n\r\n'), { server: 'Linux/4.0 UPnP/1.0 Samsung', location: 'http://192.168.1.12:9197/dmr', st: 'urn:dial-multiscreen-org:service:dial:1' });
+    assert.deepEqual(H.parseDescription('<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>[TV] Living Room</friendlyName><manufacturer>Samsung Electronics</manufacturer><modelName>UA55AU7700</modelName></device></root>'), { name: '[TV] Living Room', maker: 'Samsung Electronics', model: 'UA55AU7700', kindHint: 'urn:schemas-upnp-org:device:MediaRenderer:1' });
+  });
+  test('home devices: one list with kinds, brands and how to connect', () => {
+    const list = H.merge({
+      neighbours: [{ ip: '192.168.1.1', mac: '50:c7:bf:11:22:33' }, { ip: '192.168.1.12', mac: '8c:77:12:aa:bb:cc' }, { ip: '192.168.1.30', mac: '24:0a:c4:00:11:22' }, { ip: '192.168.1.41', mac: 'da:11:22:33:44:55' }, { ip: '192.168.1.7', mac: '11:22:33:44:55:66' }, { ip: '192.168.1.50', mac: '00:00:00:00:00:01' }],
+      ssdp: [{ ip: '192.168.1.12', name: '[TV] Living Room', maker: 'Samsung Electronics', model: 'UA55AU7700', kindHint: 'MediaRenderer' }],
+      gateway: '192.168.1.1', self: '192.168.1.7'
+    });
+    assert.deepEqual(list.map(d => [d.ip, d.kind]), [['192.168.1.1', 'Wi-Fi router'], ['192.168.1.12', 'TV'], ['192.168.1.30', 'smart plug or switch'], ['192.168.1.41', 'phone or tablet'], ['192.168.1.50', 'device']]);
+    const tv = list[1]; assert.equal(tv.name, '[TV] Living Room'); assert.equal(tv.ha, 'samsungtv'); assert.match(tv.how, /accept the prompt on the TV once/);
+    assert.equal(list[2].ha, 'tuya'); assert.match(list[2].how, /Smart Life app login once/);
+    assert.equal(list[3].how, ''); assert.match(list[4].how, /tell me what it is/);
+    assert.equal(H.spoken(list), 'I found 5 devices on your Wi-Fi: a Wi-Fi router, a TV, a smart plug or switch, a phone or tablet and a device. 2 can be connected through Home Assistant; the list is in Settings, Home devices.');
+    assert.equal(H.spoken([]), "I couldn't see any other devices on your Wi-Fi.");
+  });
+  atest('home devices: a hello only goes to his own network; descriptions only from home addresses', async () => {
+    const asked = [];
+    const out = await H.describe([{ ip: '192.168.1.12', location: 'http://192.168.1.12:9197/dmr' }, { ip: '192.168.1.13', location: 'http://evil.example.com/x' }], { fetchImpl: async u => { asked.push(u); return { ok: true, text: async () => '<friendlyName>TV</friendlyName>' }; } });
+    assert.deepEqual(asked, ['http://192.168.1.12:9197/dmr']); assert.equal(out[0].name, 'TV'); assert.equal(out[1].name, undefined);
+  });
+  test('home devices: quick commands, brain and settings know it', () => {
+    const I = require('../src/intents');
+    for (const t of ['what devices are on my wifi', 'scan my home network', 'find devices at home', "Jarvis, what's on my wi-fi"]) assert.deepEqual((I.match(t) || {}).actions, [{ type: 'home_scan' }], t);
+    assert.equal(normalize([{ type: 'home_scan' }])[0].risky, false);
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"home_scan"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), /homescanLib\.homeNets\(\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), /'homeScan', 'homeDevices', 'homeOpen'/);
+  });
+}
+
 // Website security auditor (#18): only what any visitor sees; a polite report; never breaks in.
 {
   const A = require('../src/siteaudit');

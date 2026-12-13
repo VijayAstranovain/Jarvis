@@ -11,6 +11,8 @@ function match(raw, name = 'Jarvis') {
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
   if (/\bgit ?hub\b/i.test(t) && /\b(how|check|status|repos?|pr|pull|issues?|notifications?)\b/i.test(t)) return plan('Checking GitHub.', [{ type: 'github_overview', account: 'all' }]);
   if (/\b(notifications?|any (new )?messages?|what came in|anything new)\b/i.test(t) && !/\b(send|reply)\b/i.test(t)) return plan('Checking.', [{ type: 'notify_check' }]);
+  // Home devices (#20): "what devices are on my wifi", "scan my home network", "find devices at home".
+  if (/^(?:please )?(?:scan|check|search) (?:my |the )?(?:home )?(?:wi-?fi|wifi|network)(?: for devices)?$|^what(?:'s| is| are)? (?:devices )?(?:connected )?(?:on|to) my (?:home )?(?:wi-?fi|wifi|network)$|^(?:find|discover|list) (?:the |my )?(?:home |smart )?devices(?: (?:at home|on my (?:wi-?fi|wifi|network)))?$|^what devices are (?:on|connected to) my (?:home )?(?:wi-?fi|wifi|network)$/i.test(t)) return plan('Looking around your Wi-Fi. It takes about half a minute.', [{ type: 'home_scan' }]);
   // Home: "turn on the living room lights", "switch off the fan", "lights off".
   if ((m = t.match(/^(?:please )?(?:turn|switch|put)\s+(on|off)\s+(?:the\s+)?(.+)$/i)) || (m = t.match(/^(?:please )?(?:turn|switch|put)\s+(?:the\s+)?(.+?)\s+(on|off)$/i)) || (m = t.match(/^(?:the\s+)?(.+?\b(?:lights?|lamps?|fan|tv|ac|plug|heater|geyser))\s+(on|off)$/i))) {
     const [state, target] = /^(on|off)$/i.test(m[1]) ? [m[1], m[2]] : [m[2], m[1]];
