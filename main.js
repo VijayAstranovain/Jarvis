@@ -104,6 +104,11 @@ const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 
 const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 // Website security check (#18): only what any visitor sees; a polite report saved in Documents\Jarvis\audits.
+// Accountant's helper (#25): bill and GST mails into one sheet per month in Documents\Jarvis\accounts.
+const accountantLib = require('./src/accountant');
+const ledger = accountantLib.createLedger({ dir: path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'accounts') });
+const accountant = accountantLib.createAccountant({ ledger, fetchMails: range => hub.invoiceMails(range), openPath: f => shell.openPath(f).then(err => { if (err) throw new Error(err); }) });
+
 const siteAuditLib = require('./src/siteaudit');
 async function siteAudit(url) {
   const r = await siteAuditLib.audit(url);
@@ -256,7 +261,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  social, followups, files: fileClerk, siteAudit, learnMe,
+  accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -581,7 +586,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -1324,6 +1329,7 @@ function setupAccountsIpc() {
     return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
+      ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
       home: { ...homeDevices(), ha: Boolean(cfg.homeAssistantUrl) },
@@ -1398,6 +1404,10 @@ function setupAccountsIpc() {
   h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
   h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
+  h('ledger', () => ({ months: ledger.months(), folder: ledger.dir, mailboxes: accounts.list('email').length }));
+  h('ledgerCollect', async ({ month = 'this' } = {}) => ({ said: await accountant.collect({ month }), months: ledger.months() }));
+  h('ledgerOpen', async ({ month = 'this' } = {}) => { await accountant.open({ month }); return true; });
+  h('ledgerFolder', async () => { fs.mkdirSync(ledger.dir, { recursive: true }); await shell.openPath(ledger.dir); return true; });
   h('followupAdd', a => { followups.add(a || {}); return followupStore.open(); });
   h('followupDone', ({ id } = {}) => { followupStore.done(id); return followupStore.open(); });
   h('hermesInstall', () => { hermes.install(); return true; });

@@ -36,6 +36,14 @@ function match(raw, name = 'Jarvis') {
     return plan('', [{ type: 'file_sort', folder: m[1].toLowerCase().replace(/^download$/, 'downloads'), by: /month|date/i.test(m[2] || '') ? 'month' : 'type' }]);
   }
   if (/^what (?:did i|have i) download(?:ed)?(?: today)?$|^(?:any|show(?: me)?|what are(?: my)?) (?:new |recent |latest )?downloads(?: today)?$/i.test(t)) return plan('', [{ type: 'file_recent', folder: 'downloads', days: 1 }]);
+  // Accountant's helper (#25): "put this month's invoices in the sheet", "how much GST did I pay last month", "open the GST sheet".
+  {
+    const mon = (t.match(/\b(last|this|previous) month\b|\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/i) || []);
+    const month = mon[2] ? mon[2].toLowerCase() : /last|previous/i.test(mon[1] || '') ? 'last' : 'this';
+    if (/^(?:please )?(?:open|show)(?: me)? (?:my |the )?(?:gst|invoices?|bills?|accounts?)(?: sheet| excel)(?: for .+)?$/i.test(t)) return plan('', [{ type: 'invoice_open', month }]);
+    if (/^(?:please )?(?:put|add|collect|gather|update|refresh|fill|do)\b.{0,40}\b(?:invoices?|bills?|gst|receipts?)\b.{0,30}\b(?:sheet|excel|ledger|spreadsheet)\b/i.test(t) || /^(?:please )?(?:update|refresh|make|prepare) (?:my |the )?(?:gst|invoices?|bills?) (?:sheet|ledger|register)(?: for .+)?$/i.test(t)) return plan('Reading your bills. It takes a minute.', [{ type: 'invoice_collect', month }]);
+    if (/^how much (?:gst|tax|did i spend on bills)\b/i.test(t) && !/\b(sales|charge|add)\b/i.test(t)) return plan('', [{ type: 'invoice_summary', month }]);
+  }
   // Follow-ups (#15): "send the follow-ups", "who do I need to follow up with", "follow up with Ravi on Friday about the quote".
   if (/^(?:please )?send (?:all |out )?(?:the |my |today'?s )?follow[ -]?ups?(?: now| for today)?$/i.test(t)) return plan('', [{ type: 'followup_send', ref: 'due' }]);
   if (/\bfollow[ -]?ups?\b/i.test(t) && /\b(any|who|which|what|due|pending|list|check|today)\b/i.test(t) && !/\b(send|with)\b/i.test(t)) return plan('', [{ type: 'followup_list' }]);

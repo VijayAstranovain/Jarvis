@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    invoices: { nav: 'Bills & GST', icon: ic('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h6M9 16h3"/>'), title: 'Bills & GST', intro: 'Your bill, invoice and GST mails from every mailbox, in one sheet per month that opens in Excel. Jarvis only reads; nothing is paid or filed.' },
     homedevices: { nav: 'Home devices', icon: ic('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M9.5 15a3.5 3.5 0 0 1 5 0M8 12.5a6 6 0 0 1 8 0"/>'), title: 'Home devices', intro: 'Everything on your home Wi-Fi: TV, fridge, AC, plugs, cameras and phones, with the brand and how to connect each one. Only your own network; nothing is changed.' },
     guard: { nav: 'Cyber guard', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'), title: 'Cyber guard', intro: 'Jarvis keeps an eye on your own PC, domains, servers and email addresses, and tells you only when something needs you. He fixes things only after your OK.' },
     scenes: { nav: 'Scenes & alerts', icon: ic('<path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/><circle cx="12" cy="12" r="4"/>'), title: 'Scenes & alerts', intro: 'One sentence runs a set of home actions (“good night”, “I’m home”, “leaving”), and Jarvis warns you the moment something is wrong at home. All through your Home Assistant.' },
@@ -295,6 +296,22 @@
       ].join('');
     }
 
+    if (v === 'invoices') {
+      const L = C.ledger || { months: [] };
+      const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+      return [
+        group('', [
+          row('Collect', L.mailboxes ? `Reads ${L.mailboxes === 1 ? 'your mailbox' : 'your ' + L.mailboxes + ' mailboxes'} for bills, invoices, receipts and GST portal mails, and adds the new ones to the month’s sheet. PDFs are saved beside it. Or say “put this month’s invoices in the sheet”.` : 'Connect a mailbox first in Accounts › Email; Jarvis reads bills from there.',
+            `<div class="btns"><button data-inv-collect="this" ${L.mailboxes ? '' : 'disabled'}>This month</button><button data-inv-collect="last" ${L.mailboxes ? '' : 'disabled'}>Last month</button></div>`),
+          row('Where', 'Documents › Jarvis › accounts. One file per month, like “GST 2026-12.csv”, with date, from, invoice number, GSTIN, taxable value, CGST, SGST, IGST and total.', `<div class="btns"><button class="ghost" data-inv-folder>Open folder</button></div>`)
+        ]),
+        `<div id="inv-months" data-count="${L.months.length}">` + group(L.months.length ? 'Months' : '', L.months.length
+          ? L.months.map(m => row(esc(m.name), `${m.count} bill${m.count === 1 ? '' : 's'} · ${inr(m.inr)} in all · ${inr(m.gst)} GST${m.notices ? ` · ${m.notices} GST portal mail${m.notices === 1 ? '' : 's'}` : ''}`, `<button class="ghost" data-inv-open="${esc(m.key)}">Open sheet</button>`))
+          : [row('No months yet', 'Press “This month” above, or say “update my GST sheet”.', '')]) + '</div>',
+        group('', [row('Your accountant', 'Ask “how much GST did I pay last month?” any time. The sheets stay on this PC; send them to your accountant yourself.', status(true, 'Reads only'))])
+      ].join('');
+    }
+
     if (v === 'social') return [
       group('YouTube', [
         row('Your channel', 'Its @handle (for example @astranova) or the channel link.', text('youtubeChannel', '@yourchannel')),
@@ -473,6 +490,9 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-inv-collect]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Reading your bills…'); try { const r = await call('ledgerCollect', { month: b.dataset.invCollect }); C.ledger = { ...(C.ledger || {}), months: r.months }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
+    q('[data-inv-open]').forEach(b => b.onclick = async () => { try { await call('ledgerOpen', { month: b.dataset.invOpen }); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-inv-folder]').forEach(b => b.onclick = () => call('ledgerFolder').catch(e => window.toast && window.toast(e.message)));
     q('[data-fu-done]').forEach(b => b.onclick = async () => { C.followups = await call('followupDone', { id: b.dataset.fuDone }); rerender(); window.toast && window.toast('Off the list'); });
     q('[data-forget-person]').forEach(b => b.onclick = async () => { const r = await call('forgetPerson', { name: b.dataset.forgetPerson }); C.people = (C.people || []).filter(p => p.name !== b.dataset.forgetPerson); C.facts = r.facts; rerender(); window.toast && window.toast('Forgotten'); });
     q('[data-forget]').forEach(b => b.onclick = async () => { C.facts = await call('forget', { index: Number(b.dataset.forget) }); rerender(); window.toast && window.toast('Forgotten'); });

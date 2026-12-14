@@ -101,6 +101,15 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Bills and GST: "Jarvis, put this month's invoices in the sheet"
+
+- **One sheet per month.** He reads your bill, invoice, receipt and GST portal mails from every connected mailbox and writes them into *Documents › Jarvis › accounts › GST 2026-12.csv* (opens in Excel): date, who it's from, invoice number, GSTIN, taxable value, CGST, SGST, IGST, GST total and total, with a rupee total at the bottom. Dollar bills (Stripe, Google, Anthropic…) are marked USD and kept apart.
+- **PDFs saved beside it**, in a folder for the month, named by date and company. When the amount is only inside the PDF, he says so.
+- **Run it again any time**: only new bills are added; the same invoice reaching two mailboxes is counted once. Close the sheet in Excel first.
+- **"How much GST did I pay last month?"** answers from the sheet. *"Open the GST sheet"* opens it.
+- **Settings › Bills & GST** has This month / Last month buttons and every month's totals.
+- He only reads (nothing is marked read, paid or filed). The sheets stay on your PC; you send them to your accountant.
+
 ## Like me: Jarvis thinks, writes and decides the way you do
 
 - **Writes like you:** say *"Jarvis, learn how I write"*. He reads your own sent mail (from the mailboxes in Accounts) and anything you paste in Settings › **Like me**, and writes a short style profile. Every draft, email, reply, follow-up and post is then written the way you write. You can read and change the profile there.

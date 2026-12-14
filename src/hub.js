@@ -61,6 +61,15 @@ function createHub({ store, summarize, log = () => {} }) {
       return results;
     },
 
+    // Bill and GST mails of one month from every mailbox (#25). A mailbox that can't be read is named, not fatal.
+    async invoiceMails({ since, before } = {}) {
+      const accs = pick('email', 'all');
+      const { results, failed } = await mail.acrossAccounts(accs, id => store.secret(id), (a, pw) => mail.invoices(a, pw, { since, before }), { timeoutMs: 120000 });
+      failed.forEach(f => log(`invoices ${f.account}: ${f.error}`));
+      if (!results.length && failed.length === accs.length) throw new Error(`I couldn't read your mail: ${failed[0].error}.`);
+      return results;
+    },
+
     async send({ account, to, subject = '', body = '' } = {}) {
       if (!to) throw new Error('Who should it go to?');
       const [acc] = pick('email', account, { one: true });

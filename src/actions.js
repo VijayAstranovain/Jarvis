@@ -55,6 +55,9 @@ const CATALOG = {
   social_post:     { risky: true,  fields: '{"platform": "facebook", "text": "the full post", "when": "2026-12-14T18:00 in his own time to schedule, or now", "link": "optional URL"} posts or schedules on his Facebook Page; always asks first' },
   content_plan:    { risky: false, fields: '{"date": "today | tomorrow | friday | 2026-12-14", "platform": "youtube | facebook | instagram", "idea": "what the post or video is about"} adds an idea to his content calendar (on this PC)' },
   content_calendar: { risky: false, fields: '{"range": "today | week | month | friday"} says what is planned and scheduled' },
+  invoice_collect: { risky: false, fields: '{"month": "this | last | november | 2026-11"} reads his bill, invoice, receipt and GST mails from all mailboxes into that month\'s sheet (Documents\\\\Jarvis\\\\accounts, opens in Excel) with GSTIN, taxable value, CGST/SGST/IGST and total, saves the PDFs beside it, and says the totals ("put this month\'s invoices in the sheet", "update my GST sheet")' },
+  invoice_summary: { risky: false, fields: '{"month": "this | last | november"} answers from the sheet: how many bills, how much in all, how much GST ("how much GST did I pay last month")' },
+  invoice_open:    { risky: false, fields: '{"month": "this | last | november"} opens that month\'s sheet in Excel' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
@@ -123,6 +126,9 @@ function describe(a) {
     case 'note': return `Save note “${a.title}”`;
     case 'calendar_check': return `Check your calendar${a.day && a.day !== 'today' ? ' for ' + a.day : ''}`;
     case 'calendar_book': return `Book “${String(a.title || 'a meeting').slice(0, 80)}”${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
+    case 'invoice_collect': { const m = String(a.month || 'this').trim(); return `Put ${/^(this|this month|)$/i.test(m) ? 'this month' : /^last/i.test(m) ? 'last month' : m.charAt(0).toUpperCase() + m.slice(1)}'s bills in the sheet`; }
+    case 'invoice_summary': return 'Check your bills and GST';
+    case 'invoice_open': return 'Open the GST sheet';
     case 'briefing': return 'Give your briefing';
     case 'site_audit': return `Check the security of ${a.url || 'the website'}`;
     case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
@@ -217,7 +223,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -283,6 +289,10 @@ function createExecutor({ cameraView, scene, homeScan, guard, operateScreen, sit
         if (a.type === 'social_post') return social.post(a);
         if (a.type === 'content_plan') return social.addPlan(a);
         return social.calendar(a);
+      }
+      case 'invoice_collect': case 'invoice_summary': case 'invoice_open': {
+        if (!accountant) throw new Error("The accountant's helper is not available here.");
+        return accountant[{ invoice_collect: 'collect', invoice_summary: 'summary', invoice_open: 'open' }[a.type]]({ month: String(a.month || 'this') });
       }
       case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();
       case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;
