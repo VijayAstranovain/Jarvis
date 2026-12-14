@@ -1,4 +1,5 @@
 {
+  "astraUrl": "https://admin.rankpulse.io",
   "name": "sir",
   "brain": "claude-code",
   "claudeModel": "sonnet",

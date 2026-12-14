@@ -23,6 +23,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
+    ctx.leads ? `His sales leads (use the ref with lead_contact or lead_mark):\n${ctx.leads}` : '',
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
@@ -61,6 +62,7 @@ Rules:
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - His own security: "guard_check" (is my PC safe, run a security check, check my domains and servers, have my passwords leaked); "guard_fix" only for the fixes it offers. Only his own PC, the domains and servers he listed, and his own email addresses.
 - For his bills and GST: "invoice_collect" (put this month's invoices in the sheet, update my GST sheet, collect last month's bills), "invoice_summary" (how much GST did I pay last month, how much did I spend on bills), "invoice_open" (open the GST sheet). It only reads mail; nothing is paid or filed.
+- For sales leads from Astra Intelligence (his lead finder): "lead_find" (find 10 dentists in Hyderabad, get leads for builders in Pune), "lead_import" (import the leads I downloaded), "lead_list" (how are my leads, who replied), "lead_contact" (follow up with L2: it goes on the WhatsApp follow-ups), "lead_mark" (Acme signed, L4 not interested). Use the L refs from his leads list.
 - For following up with leads and clients on WhatsApp: "followup_add" (follow up with Ravi on Friday about the quote), "followup_list" (who is due), "followup_send" ("send the follow-ups" = ref "due"; for one person write the full message), "followup_done" (they replied, deal closed).
 - For his YouTube channel and Facebook Page: "social_check" (how are they doing), "social_comments" (comments to answer), "social_reply" (write the full reply), "social_post" (write the full post; work out "when" from the current time to schedule it), "content_plan" and "content_calendar" (his content calendar).
 - To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
@@ -182,7 +184,14 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
       headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
       body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) })
     });
-    if (!res.ok) { const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status; throw e; }
+    if (!res.ok) {
+      const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status;
+      // "Please try again in 2.5s" (or a Retry-After header): how long a per-minute limit lasts.
+      const m = t.match(/try again in ([\d.]+)\s*(ms|s)\b/i), h = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
+      e.retryMs = m ? Number(m[1]) * (m[2].toLowerCase() === 'ms' ? 1 : 1000) : Number.isFinite(h) && h > 0 ? h * 1000 : null;
+      e.perDay = /per day|TPD|RPD/i.test(t);
+      throw e;
+    }
     if (!onText) { const d = await res.json(); return String(d.choices?.[0]?.message?.content || ''); }
     let text = '', buf = '';
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -214,7 +223,14 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
   let last;
   for (const model of models) {
     try {
-      const out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs });
+      let out;
+      try { out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }); }
+      catch (e) {
+        // A per-minute limit that clears within a few seconds: wait it out once rather than drop to a weaker model.
+        if (e.status !== 429 || e.perDay || !(e.retryMs > 0 && e.retryMs <= 8000)) throw e;
+        await new Promise(r => setTimeout(r, e.retryMs + 250));
+        out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs });
+      }
       // Thinking models sometimes spend the whole answer thinking and say nothing: that is "Sorry, I didn't catch that" for him. Next model.
       if (!String(out || '').trim()) { const e = new Error(`${which} ${model} gave an empty answer`); e.status = 'empty'; throw e; }
       return out;
@@ -274,6 +290,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
+    ctx.leads ? `His sales leads (use the ref with lead_contact or lead_mark):\n${ctx.leads}` : '',
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');

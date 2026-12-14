@@ -78,7 +78,7 @@ const vault = {
 const accounts = accountsLib.createStore(store.dir, vault);
 const { createVoiceprints } = require('./src/voiceprint');
 const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
-const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log });
+const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log, onMail: list => list.forEach(m => m.unread && typeof leadReplied === 'function' && leadReplied(m.fromAddress, 'mail')) });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
 const homeSvc = require('./src/services/home');
@@ -104,6 +104,36 @@ const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 
 const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 // Website security check (#18): only what any visitor sees; a polite report saved in Documents\Jarvis\audits.
+// Sales lead finder (#26): leads from Astra Intelligence's Lead Finder (its leads link, or a file he exported), kept on this PC.
+const leadsLib = require('./src/leads');
+const leadStore = leadsLib.createLeads({ file: path.join(store.dir, 'leads.json') });
+const leads = leadsLib.createLeadActions({
+  store: leadStore, followups: followupStore,
+  async fetchFeed(query, count) {
+    if (!cfg.leadsFeedUrl) return null;
+    const r = await fetch(leadsLib.feedUrl(cfg.leadsFeedUrl, query, count), { headers: { Accept: 'application/json, text/csv', 'User-Agent': 'Jarvis', ...(cfg.leadsApiKey ? { Authorization: 'Bearer ' + cfg.leadsApiKey } : {}) }, signal: AbortSignal.timeout(60000) })
+      .catch(e => { throw new Error(`Astra Intelligence didn't answer (${e.name === 'TimeoutError' ? 'it took too long' : e.message}).`); });
+    if (r.status === 401 || r.status === 403) throw new Error('Astra Intelligence refused the key. Check it in Settings › Leads.');
+    if (!r.ok) throw new Error(`Astra Intelligence answered with an error (${r.status}).`);
+    return r.text();
+  },
+  latestExport() {
+    const dl = path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Downloads');
+    let best = null;
+    try { for (const n of fs.readdirSync(dl)) { if (!/lead/i.test(n) || !/\.(csv|json)$/i.test(n)) continue; const t = fs.statSync(path.join(dl, n)).mtimeMs; if (!best || t > best.t) best = { f: path.join(dl, n), t }; } } catch {}
+    return best && Date.now() - best.t < 30 * 864e5 ? best.f : '';
+  },
+  openAstra: async () => { if (!/^https:\/\//i.test(String(cfg.astraUrl || ''))) return false; await shell.openExternal(cfg.astraUrl); return true; }
+});
+const leadContext = () => leadStore.list().filter(x => x.status !== 'lost').slice(-15).map(x => `${x.id} · ${x.company}${x.person ? ' (' + x.person + ')' : ''}${x.city ? ' · ' + x.city : ''} · ${x.status}${x.phone ? '' : ' · no phone'}`).join('\n');
+// A message from a lead he contacted: marked replied, and he hears about it.
+function leadReplied(sender, how) {
+  const x = leadStore.replied(sender);
+  if (!x) return;
+  log(`leads: ${x.id} replied on ${how}`);
+  send('alert', { title: 'A lead replied', detail: `${x.person || x.company} answered on ${how}.`, level: 'green' });
+}
+
 // Accountant's helper (#25): bill and GST mails into one sheet per month in Documents\Jarvis\accounts.
 const accountantLib = require('./src/accountant');
 const ledger = accountantLib.createLedger({ dir: path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'accounts') });
@@ -261,7 +291,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -586,7 +616,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -685,7 +715,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -881,6 +911,7 @@ function onNotifyLine(line) {
   const item = inbox.add(r.note);
   if (!item) return;
   if (/whatsapp/i.test(item.app)) { const f = followupStore.replied(item.title); if (f) log(`followups: ${f.id} replied on WhatsApp`); }   // they answered: off the list
+  if (/whatsapp|mail|outlook|gmail/i.test(item.app)) leadReplied(item.title, /whatsapp/i.test(item.app) ? 'WhatsApp' : 'mail');
   log(`notification ${item.ref} from ${item.app}`);
   send('alert', { title: item.title ? `${item.app} · ${item.title}` : item.app, detail: item.body.slice(0, 240), level: 'amber' });
   if (cfg.speakNotifications === false || sleeping) return;
@@ -1220,14 +1251,14 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
-  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1329,6 +1360,7 @@ function setupAccountsIpc() {
     return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
+      leads: leadStore.list().slice(-60).reverse(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1404,6 +1436,10 @@ function setupAccountsIpc() {
   h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
   h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
+  h('leadsImport', () => ({ said: leads.importFile({}), list: leadStore.list().slice(-60).reverse() }));
+  h('leadsFind', async ({ query = '', count = 10 } = {}) => ({ said: await leads.find({ query, count }), list: leadStore.list().slice(-60).reverse() }));
+  h('leadMark', ({ id, status } = {}) => { leads.mark({ ref: id, status }); return leadStore.list().slice(-60).reverse(); });
+  h('leadContact', ({ id } = {}) => { const said = leads.contact({ ref: id }); return { said, list: leadStore.list().slice(-60).reverse(), followups: followupStore.open() }; });
   h('ledger', () => ({ months: ledger.months(), folder: ledger.dir, mailboxes: accounts.list('email').length }));
   h('ledgerCollect', async ({ month = 'this' } = {}) => ({ said: await accountant.collect({ month }), months: ledger.months() }));
   h('ledgerOpen', async ({ month = 'this' } = {}) => { await accountant.open({ month }); return true; });

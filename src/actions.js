@@ -58,6 +58,11 @@ const CATALOG = {
   invoice_collect: { risky: false, fields: '{"month": "this | last | november | 2026-11"} reads his bill, invoice, receipt and GST mails from all mailboxes into that month\'s sheet (Documents\\\\Jarvis\\\\accounts, opens in Excel) with GSTIN, taxable value, CGST/SGST/IGST and total, saves the PDFs beside it, and says the totals ("put this month\'s invoices in the sheet", "update my GST sheet")' },
   invoice_summary: { risky: false, fields: '{"month": "this | last | november"} answers from the sheet: how many bills, how much in all, how much GST ("how much GST did I pay last month")' },
   invoice_open:    { risky: false, fields: '{"month": "this | last | november"} opens that month\'s sheet in Excel' },
+  lead_find:    { risky: false, fields: '{"query": "who he wants, e.g. dentists in Hyderabad, real estate builders in Pune", "count": 10} gets leads from Astra Intelligence\'s Lead Finder and adds the new ones to his list (refs L1, L2 …)' },
+  lead_import:  { risky: false, fields: '{"path": "a file path, or empty for the newest leads file in Downloads"} reads leads he exported (CSV or JSON) into his list' },
+  lead_list:    { risky: false, fields: '{} how his leads stand: new, contacted, replied, won, and who replied' },
+  lead_contact: { risky: false, fields: '{"ref": "L2, or the company or person", "when": "today | tomorrow | friday", "about": "what to talk about, if he said"} puts the lead on his WhatsApp follow-ups; the message still waits for his OK' },
+  lead_mark:    { risky: false, fields: '{"ref": "L2, or the company or person", "status": "won | lost | replied | contacted"} updates a lead ("Acme signed", "L4 is not interested")' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
@@ -129,6 +134,11 @@ function describe(a) {
     case 'invoice_collect': { const m = String(a.month || 'this').trim(); return `Put ${/^(this|this month|)$/i.test(m) ? 'this month' : /^last/i.test(m) ? 'last month' : m.charAt(0).toUpperCase() + m.slice(1)}'s bills in the sheet`; }
     case 'invoice_summary': return 'Check your bills and GST';
     case 'invoice_open': return 'Open the GST sheet';
+    case 'lead_find': return `Find leads${a.query ? ': ' + String(a.query).slice(0, 80) : ''}`;
+    case 'lead_import': return 'Import your leads file';
+    case 'lead_list': return 'Check your leads';
+    case 'lead_contact': return `Follow up with ${a.ref || 'the lead'}${a.when ? ' ' + a.when : ''}`;
+    case 'lead_mark': return `Mark ${a.ref || 'the lead'} ${a.status || 'won'}`;
     case 'briefing': return 'Give your briefing';
     case 'site_audit': return `Check the security of ${a.url || 'the website'}`;
     case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
@@ -223,7 +233,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -293,6 +303,10 @@ function createExecutor({ accountant, cameraView, scene, homeScan, guard, operat
       case 'invoice_collect': case 'invoice_summary': case 'invoice_open': {
         if (!accountant) throw new Error("The accountant's helper is not available here.");
         return accountant[{ invoice_collect: 'collect', invoice_summary: 'summary', invoice_open: 'open' }[a.type]]({ month: String(a.month || 'this') });
+      }
+      case 'lead_find': case 'lead_import': case 'lead_list': case 'lead_contact': case 'lead_mark': {
+        if (!leads) throw new Error('The lead finder is not available here.');
+        return leads[{ lead_find: 'find', lead_import: 'importFile', lead_list: 'list', lead_contact: 'contact', lead_mark: 'mark' }[a.type]](a);
       }
       case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();
       case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;

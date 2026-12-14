@@ -101,6 +101,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Sales leads: "Jarvis, find 10 leads for dentists in Hyderabad"
+
+- **From Astra Intelligence.** He asks its Lead Finder through the leads link you add in **Settings › Leads** (with its key, kept on your PC) and puts only the new ones on your list as L1, L2 … No link yet? Export the leads from the Lead Finder into Downloads and say *"import the leads I downloaded"* (CSV or JSON).
+- **Never twice**: the same phone, email, website or name in the same city is one lead.
+- **"Follow up with L2"** puts the lead on your WhatsApp follow-ups; *"send the follow-ups"* shows each message for your OK, as always.
+- **Replies are tracked**: a WhatsApp or mail notification from a lead you contacted marks it *replied* and a card tells you. *"How are my leads?"* says how many are new, contacted and replied, and who is waiting for you. *"Acme signed"* or *"L4 is not interested"* marks it won or lost.
+
 ## Bills and GST: "Jarvis, put this month's invoices in the sheet"
 
 - **One sheet per month.** He reads your bill, invoice, receipt and GST portal mails from every connected mailbox and writes them into *Documents › Jarvis › accounts › GST 2026-12.csv* (opens in Excel): date, who it's from, invoice number, GSTIN, taxable value, CGST, SGST, IGST, GST total and total, with a rupee total at the bottom. Dollar bills (Stripe, Google, Anthropic…) are marked USD and kept apart.

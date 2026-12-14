@@ -36,6 +36,10 @@ function match(raw, name = 'Jarvis') {
     return plan('', [{ type: 'file_sort', folder: m[1].toLowerCase().replace(/^download$/, 'downloads'), by: /month|date/i.test(m[2] || '') ? 'month' : 'type' }]);
   }
   if (/^what (?:did i|have i) download(?:ed)?(?: today)?$|^(?:any|show(?: me)?|what are(?: my)?) (?:new |recent |latest )?downloads(?: today)?$/i.test(t)) return plan('', [{ type: 'file_recent', folder: 'downloads', days: 1 }]);
+  // Lead finder (#26): "find 10 leads for dentists in Hyderabad", "import the leads I downloaded", "how are my leads".
+  if ((m = t.match(/^(?:please )?(?:find|get|search|pull)(?: me)?(?: (\d{1,2}))?(?: new| more| fresh)? (?:sales )?leads? (?:for|in|of|from) (.{3,80})$/i))) return plan('Asking Astra Intelligence.', [{ type: 'lead_find', query: m[2].replace(/^astra intelligence\s*(for|about)?\s*/i, ''), count: Number(m[1]) || 10 }]);
+  if (/^(?:please )?(?:import|load|read|add) (?:the |my )?leads?(?: file)?(?: (?:i|that i) (?:just )?(?:downloaded|exported))?(?: from (?:downloads|astra intelligence))?$/i.test(t)) return plan('', [{ type: 'lead_import' }]);
+  if (/^(?:how are|how're|what about|check|show|any news on|status of) (?:my |the )?(?:sales )?leads(?: doing| going)?$|^(?:did )?any (?:of my )?leads? repl(?:y|ied)$/i.test(t)) return plan('', [{ type: 'lead_list' }]);
   // Accountant's helper (#25): "put this month's invoices in the sheet", "how much GST did I pay last month", "open the GST sheet".
   {
     const mon = (t.match(/\b(last|this|previous) month\b|\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/i) || []);

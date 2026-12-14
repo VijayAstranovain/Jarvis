@@ -4,7 +4,7 @@ const github = require('./services/github');
 const azure = require('./services/azure');
 const hostinger = require('./services/hostinger');
 
-function createHub({ store, summarize, log = () => {} }) {
+function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
   let lastMail = [];   // what Jarvis last read out, so "reply to the second one" works: refs E1, E2…
 
   const pick = (type, label, { one = false } = {}) => {
@@ -20,6 +20,7 @@ function createHub({ store, summarize, log = () => {} }) {
 
   function remember(list) {
     lastMail = list.slice(0, 40).map((m, i) => ({ ...m, ref: 'E' + (i + 1) }));
+    try { onMail(lastMail); } catch {}   // e.g. a lead he contacted wrote back (#26)
     return lastMail;
   }
 
