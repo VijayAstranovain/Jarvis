@@ -2062,6 +2062,21 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+atest('brain: a per-minute limit that clears in seconds is waited out once; a daily one is not', async () => {
+  const B = require('../src/brain'); const real = global.fetch; const calls = [];
+  const reply = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => body, json: async () => JSON.parse(body) });
+  try {
+    let n = 0;
+    global.fetch = async (url, o) => { calls.push(JSON.parse(o.body).model); return ++n === 1 ? reply(429, '{"error":{"message":"Rate limit reached for model `m1` on tokens per minute (TPM): Limit 8000, Used 7000, Requested 4800. Please try again in 0.3s."}}') : reply(200, '{"choices":[{"message":{"content":"hello"}}]}'); };
+    const t = Date.now();
+    assert.equal(await B.askChat('groq', { groqApiKey: 'gsk_x', groqModel: 'm1' }, [{ role: 'user', content: 'hi' }]), 'hello');
+    assert.deepEqual(calls, ['m1', 'm1']); assert.ok(Date.now() - t >= 300);
+    n = 0; calls.length = 0;
+    global.fetch = async (url, o) => { calls.push(JSON.parse(o.body).model); return reply(429, '{"error":{"message":"Rate limit reached for model `m2` on tokens per day (TPD). Please try again in 0.2s."}}'); };
+    await assert.rejects(B.askChat('groq', { groqApiKey: 'gsk_x', groqModel: 'm2' }, [{ role: 'user', content: 'hi' }]), /429/);
+    assert.deepEqual(calls, ['m2']);
+  } finally { global.fetch = real; }
+});
 test('mail: a dropped connection never crashes Jarvis', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8');
   assert.match(src, /c\.on\('error', \(\) => \{\}\)/);

@@ -184,7 +184,14 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
       headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
       body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) })
     });
-    if (!res.ok) { const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status; throw e; }
+    if (!res.ok) {
+      const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status;
+      // "Please try again in 2.5s" (or a Retry-After header): how long a per-minute limit lasts.
+      const m = t.match(/try again in ([\d.]+)\s*(ms|s)\b/i), h = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
+      e.retryMs = m ? Number(m[1]) * (m[2].toLowerCase() === 'ms' ? 1 : 1000) : Number.isFinite(h) && h > 0 ? h * 1000 : null;
+      e.perDay = /per day|TPD|RPD/i.test(t);
+      throw e;
+    }
     if (!onText) { const d = await res.json(); return String(d.choices?.[0]?.message?.content || ''); }
     let text = '', buf = '';
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -216,7 +223,14 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
   let last;
   for (const model of models) {
     try {
-      const out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs });
+      let out;
+      try { out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }); }
+      catch (e) {
+        // A per-minute limit that clears within a few seconds: wait it out once rather than drop to a weaker model.
+        if (e.status !== 429 || e.perDay || !(e.retryMs > 0 && e.retryMs <= 8000)) throw e;
+        await new Promise(r => setTimeout(r, e.retryMs + 250));
+        out = await chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs });
+      }
       // Thinking models sometimes spend the whole answer thinking and say nothing: that is "Sorry, I didn't catch that" for him. Next model.
       if (!String(out || '').trim()) { const e = new Error(`${which} ${model} gave an empty answer`); e.status = 'empty'; throw e; }
       return out;
