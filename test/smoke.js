@@ -316,8 +316,8 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       ok(/^﻿Date,From,Invoice no,GSTIN/.test(csv) && /AB12345,36AAACB2894G1ZP,1000,90,90,,180,1180,INR/.test(csv), 'the November sheet is written for Excel with GSTIN and the tax split');
       const said = await J.execute({ type: 'invoice_summary', month: '2026-11' });
       ok(/^November 2026: 2 bills, 4,720 rupees in all, of which 720 rupees is GST\./.test(said), 'how much GST: answered from the sheet (' + said + ')');
-      let asked = ''; try { await J.execute({ type: 'invoice_collect', month: 'this' }); } catch (e) { asked = e.message; }
-      ok(/No mailbox is connected yet/.test(asked), 'collecting with no mailbox says to connect one (' + asked + ')');
+      const asked = await js(`window.acc.call('ledgerCollect', { month: 'this' })`);
+      ok(!asked.ok && /No mailbox is connected yet/.test(asked.error), 'the page\'s Collect button reaches Jarvis, and with no mailbox says to connect one (' + asked.error + ')');
     }
     await js(`document.querySelector('[data-v="social"]').click()`); await wait(400); await shot(settings, 'settings-social');
     // Saving settings, and keys never reaching the window.

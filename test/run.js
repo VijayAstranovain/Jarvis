@@ -1968,6 +1968,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     assert.match(main, /accountant, social, followups/); assert.match(main, /h\('ledgerCollect'/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /data-inv-collect/);
+    for (const c of ['ledgerCollect', 'ledgerOpen', 'ledgerFolder']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));   // the page may call them
   });
   atest('accounts: the executor runs the accountant', async () => {
     const seen = [];
