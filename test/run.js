@@ -1889,6 +1889,99 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// #25 Accountant's helper: bill and GST mails into a sheet per month.
+{
+  const P = require('../src/accountant');
+  const os = require('os');
+  const NOW = new Date(2026, 11, 14, 12).getTime();
+  test('accounts: months are understood the way he says them', () => {
+    assert.equal(P.monthKey('this', NOW), '2026-12'); assert.equal(P.monthKey('last month', NOW), '2026-11');
+    assert.equal(P.monthKey('november', NOW), '2026-11'); assert.equal(P.monthKey('nov 2025', NOW), '2025-11');
+    assert.equal(P.monthKey('2026-03', NOW), '2026-03'); assert.equal(P.monthKey('last', new Date(2026, 0, 5).getTime()), '2025-12');
+    assert.equal(P.monthKey('december', new Date(2026, 2, 1).getTime()), '2025-12');   // a month still ahead means last year's
+    assert.equal(P.monthKey('someday', NOW), '');
+    assert.deepEqual([P.monthRange('2026-12').since.getMonth(), P.monthRange('2026-12').before.getFullYear()], [11, 2027]);
+  });
+  test('accounts: an Indian GST invoice mail becomes a sheet row with the tax split', () => {
+    const r = P.parseInvoice({ messageId: '<1@a>', date: '2026-12-03T09:00:00Z', from: 'Airtel <ebill@airtel.com>', fromAddress: 'ebill@airtel.com', mailbox: 'vijay@astranova.in', subject: 'Your Airtel bill for December',
+      text: 'Tax Invoice\nInvoice No: AB/12345\nGSTIN: 36AAACB2894G1ZP\nTaxable Value: Rs. 1,00,000.00\nCGST @ 9%: Rs. 9,000.00\nSGST @ 9% : Rs. 9,000.00\nTotal Amount Payable: ₹1,18,000.00' });
+    assert.deepEqual([r.from, r.invoiceNo, r.gstin, r.taxable, r.cgst, r.sgst, r.igst, r.gst, r.total, r.currency, r.kind, r.date], ['Airtel', 'AB/12345', '36AAACB2894G1ZP', 100000, 9000, 9000, null, 18000, 118000, 'INR', 'invoice', '2026-12-03']);
+  });
+  test('accounts: IGST, a dollar bill, a GST portal mail; newsletters and chatter are left out', () => {
+    const a = P.parseInvoice({ from: '<billing@hostinger.com>', fromAddress: 'billing@hostinger.com', subject: 'Invoice H-2201', text: 'Invoice number: H-2201\nIGST (18%) ₹ 540.00\nGrand Total ₹ 3,540.00' });
+    assert.deepEqual([a.from, a.igst, a.gst, a.total, a.taxable], ['Hostinger', 540, 540, 3540, 3000]);
+    const b = P.parseInvoice({ from: 'Anthropic <invoice@stripe.com>', fromAddress: 'invoice@stripe.com', subject: 'Your receipt from Anthropic #2231-9981', text: 'Receipt number 2231-9981\nAmount paid $20.00\nTotal $20.00' });
+    assert.deepEqual([b.currency, b.total, b.kind, b.invoiceNo], ['USD', 20, 'receipt', '2231-9981']);
+    const c = P.parseInvoice({ from: 'GST Network <noreply@gst.gov.in>', fromAddress: 'noreply@gst.gov.in', subject: 'Reminder to file GSTR-3B for November', text: 'Dear taxpayer, the due date is 20 December.' });
+    assert.equal(c.kind, 'GST notice');
+    assert.equal(P.parseInvoice({ from: 'Shop', fromAddress: 'news@shop.in', subject: 'Big sale ends tonight, 50% off', text: 'Invoice yourself happy. Total savings Rs 500' }), null);
+    assert.equal(P.parseInvoice({ from: 'Ravi', fromAddress: 'ravi@x.in', subject: 'Lunch?', text: 'Are you free tomorrow?' }), null);
+    assert.equal(P.parseInvoice({ from: 'Ravi', fromAddress: 'ravi@x.in', subject: 'About the bill', text: 'Will send the bill tomorrow.' }), null);   // talk about a bill, no bill
+    assert.equal(P.parseInvoice({ from: 'Zoho', fromAddress: 'billing@zoho.com', subject: 'Invoice INV-77', text: 'Please find attached.', attachments: [{ filename: 'INV-77.pdf' }] }).files[0], 'INV-77.pdf');
+  });
+  test('accounts: the sheet opens in Excel, never runs a formula, totals rupees only', () => {
+    const csv = P.toCsv([{ date: '2026-12-01', from: '=HYPERLINK("x")', total: 100, gst: 18, taxable: 82, currency: 'INR', kind: 'invoice' }, { date: '2026-12-02', from: 'Stripe', total: 20, currency: 'USD', kind: 'receipt' }]);
+    assert.ok(csv.startsWith('﻿Date,From,Invoice no,GSTIN,Taxable value,CGST,SGST,IGST,GST total,Total,Currency'));
+    assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
+    assert.match(csv, /Total \(INR\),,2 bills,,82,,,,18,100,INR/);
+  });
+  atest('accounts: collect, again, summary and open', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-acc-'));
+    const ledger = P.createLedger({ dir });
+    let mails = [
+      { messageId: '<1@a>', mailbox: 'a@x.in', date: '2026-12-03T09:00:00Z', from: 'Airtel <ebill@airtel.com>', fromAddress: 'ebill@airtel.com', subject: 'Your bill', text: 'Invoice No: AB12345\nCGST Rs 90\nSGST Rs 90\nTotal Amount Payable Rs 1,180', attachments: [{ filename: 'bill.pdf', content: Buffer.from('%PDF') }] },
+      { messageId: '<2@a>', mailbox: 'b@x.in', date: '2026-12-05T09:00:00Z', from: 'Zoho <billing@zoho.com>', fromAddress: 'billing@zoho.com', subject: 'Invoice INV-77', text: 'See the PDF.', attachments: [{ filename: 'INV-77.pdf', content: Buffer.from('%PDF') }] },
+      { messageId: '<3@a>', mailbox: 'a@x.in', date: '2026-12-06T09:00:00Z', from: 'Ravi', fromAddress: 'ravi@x.in', subject: 'Lunch', text: 'Free tomorrow?' }
+    ];
+    const ranges = []; const opened = [];
+    const acc = P.createAccountant({ ledger, fetchMails: async r => { ranges.push(r); return mails; }, openPath: async f => opened.push(f), now: () => NOW });
+    const said = await acc.collect({ month: 'this' });
+    assert.equal(said, 'December 2026: 2 bills, 1,180 rupees in all, of which 180 rupees is GST. One has the amount only in the PDF; it\'s saved beside the sheet. 2 new ones added to the sheet in Documents, Jarvis, accounts.');
+    assert.equal(ranges[0].since.getDate(), 1); assert.equal(ranges[0].before.getMonth(), 0);
+    assert.ok(fs.existsSync(path.join(dir, '2026-12', '2026-12-03 Airtel bill.pdf')) && fs.existsSync(path.join(dir, 'GST 2026-12.csv')));
+    // The same Airtel invoice also in another mailbox (a new message id) is not added twice.
+    mails = [{ ...mails[0], messageId: '<9@b>', mailbox: 'b@x.in' }];
+    assert.match(await acc.collect({ month: 'december' }), /Nothing new since last time\.$/);
+    assert.equal(ledger.load('2026-12').length, 2);
+    assert.match(acc.summary({ month: 'this' }), /^December 2026: 2 bills/);
+    assert.match(acc.summary({ month: 'last' }), /I haven't collected November 2026 yet/);
+    await acc.open({ month: 'this' }); assert.deepEqual(opened, [path.join(dir, 'GST 2026-12.csv')]);
+    await assert.rejects(acc.open({ month: 'last' }), /no sheet for November 2026/);
+    await assert.rejects(acc.collect({ month: 'someday' }), /which month/);
+    assert.deepEqual(ledger.months().map(m => [m.key, m.count, m.inr, m.gst]), [['2026-12', 2, 1180, 180]]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  test('accounts: Jarvis knows the actions, reads only, and the quick commands', () => {
+    const A = require('../src/actions'); const I = require('../src/intents');
+    assert.deepEqual(A.normalize([{ type: 'invoice_collect' }, { type: 'invoice_summary' }, { type: 'invoice_open' }]).map(a => a.risky), [false, false, false]);
+    assert.equal(A.describe({ type: 'invoice_collect', month: 'last' }), "Put last month's bills in the sheet");
+    assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"invoice_collect"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"invoice_collect"/);
+    const q = s => { const p = I.match(s); return p && p.actions[0] ? [p.actions[0].type, p.actions[0].month] : null; };
+    assert.deepEqual(q("Jarvis, put this month's invoices in the sheet"), ['invoice_collect', 'this']);
+    assert.deepEqual(q('update my GST sheet'), ['invoice_collect', 'this']);
+    assert.deepEqual(q("collect last month's bills into the excel"), ['invoice_collect', 'last']);
+    assert.deepEqual(q('how much GST did I pay last month'), ['invoice_summary', 'last']);
+    assert.deepEqual(q('how much gst did i pay in november'), ['invoice_summary', 'november']);
+    assert.deepEqual(q('open the GST sheet'), ['invoice_open', 'this']);
+    assert.notDeepEqual(q('find my GST invoice'), ['invoice_collect', 'this']);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /accountant, social, followups/); assert.match(main, /h\('ledgerCollect'/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /data-inv-collect/);
+    for (const c of ['ledgerCollect', 'ledgerOpen', 'ledgerFolder']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));   // the page may call them
+  });
+  atest('accounts: the executor runs the accountant', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ accountant: { collect: async a => { seen.push(['c', a.month]); return 'ok'; }, summary: a => { seen.push(['s', a.month]); return 's'; }, open: async () => null } });
+    assert.equal(await ex({ type: 'invoice_collect', month: 'last' }), 'ok'); assert.equal(await ex({ type: 'invoice_summary' }), 's');
+    assert.deepEqual(seen, [['c', 'last'], ['s', 'this']]);
+  });
+  test('accounts: the mail search looks only at bill words and the GST portal, and saves PDFs', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8');
+    assert.match(src, /async function invoices/); assert.match(src, /from: 'gst\.gov\.in'/); assert.doesNotMatch(src.match(/async function invoices[\s\S]*?\r?\n}\r?\n/)[0], /flags|\\\\Seen|messageFlagsAdd/);
+  });
+}
+
 test('mail: a dropped connection never crashes Jarvis', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8');
   assert.match(src, /c\.on\('error', \(\) => \{\}\)/);

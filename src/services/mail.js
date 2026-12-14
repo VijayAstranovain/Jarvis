@@ -82,6 +82,32 @@ async function sent(acc, password, { limit = 25 } = {}) {
   } finally { await c.logout().catch(() => {}); }
 }
 
+// Bills, invoices, receipts and GST mails in one month (#25), with their PDFs. Peeks only: nothing is marked read.
+const BILL_WORDS = ['invoice', 'bill', 'receipt', 'GST', 'payment received', 'payment successful', 'order confirmation'];
+async function invoices(acc, password, { since, before, limit = 80 } = {}) {
+  return withBox(acc, password, async c => {
+    const seen = new Set();
+    for (const w of BILL_WORDS) for (const u of (await c.search({ since, before, subject: w }, { uid: true }) || [])) seen.add(u);
+    for (const u of (await c.search({ since, before, from: 'gst.gov.in' }, { uid: true }) || [])) seen.add(u);
+    const uids = [...seen].sort((a, b) => a - b).slice(-limit);
+    const out = [];
+    if (!uids.length) return out;
+    for await (const m of c.fetch(uids, { uid: true, envelope: true, source: { start: 0, maxLength: 6 * 1024 * 1024 } }, { uid: true })) {
+      const e = m.envelope || {};
+      let text = '', attachments = [];
+      try {
+        const p = await simpleParser(m.source);
+        text = String(p.text || (p.html ? String(p.html).replace(/<(br|\/p|\/tr|\/div)[^>]*>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#8377;|&#x20b9;/gi, '₹') : '')).slice(0, 30000);
+        attachments = (p.attachments || []).filter(a => /pdf/i.test(a.contentType || '') || /\.pdf$/i.test(a.filename || '')).slice(0, 3)
+          .map(a => ({ filename: a.filename || 'invoice.pdf', contentType: a.contentType, content: a.size < 5 * 1024 * 1024 ? a.content : null }));
+      } catch { /* too big or broken: headers only */ }
+      out.push({ mailbox: acc.meta.email, subject: e.subject || '', from: e.from && e.from[0] ? `${e.from[0].name || ''} <${e.from[0].address || ''}>`.trim() : '', fromAddress: e.from && e.from[0] ? e.from[0].address : '',
+        date: e.date ? new Date(e.date).toISOString() : '', messageId: e.messageId || '', text, attachments });
+    }
+    return out;
+  });
+}
+
 async function send(acc, password, { to, subject, body, inReplyTo, references }) {
   const t = nodemailer.createTransport({ host: acc.meta.smtp, port: 465, secure: true, auth: { user: acc.meta.email, pass: password } });
   const info = await t.sendMail({ from: acc.meta.email, to, subject, text: body, inReplyTo, references });
@@ -113,4 +139,4 @@ function friendlyError(e) {
   return m.slice(0, 160);
 }
 
-module.exports = { sent, test, unread, search, send, acrossAccounts, friendlyError };
+module.exports = { invoices, BILL_WORDS, sent, test, unread, search, send, acrossAccounts, friendlyError };

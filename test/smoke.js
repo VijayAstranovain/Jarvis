@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -298,6 +298,27 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
     await shot(settings, 'settings-followups');
     await js(`document.querySelector('[data-fu-done]').click()`); await wait(800);
     ok(await js(`document.querySelector('#fu-list').dataset.count === '0'`), 'Done takes them off the list');
+    // #25 Bills & GST: a month's bills (here put in directly; no mailbox on the test machine) show with totals and an Open sheet button;
+    // the sheet is written for Excel; "how much GST" answers from it; Collect asks for a mailbox when none is connected.
+    {
+      const J = global.jarvisSmoke;
+      const P = require('../src/accountant');
+      const mails = [
+        { messageId: '<a@x>', date: '2026-11-04T10:00:00Z', from: 'Airtel <ebill@airtel.com>', fromAddress: 'ebill@airtel.com', subject: 'Your Airtel bill', text: 'Invoice No: AB12345\nGSTIN 36AAACB2894G1ZP\nTaxable Value Rs 1,000.00\nCGST @ 9% Rs 90.00\nSGST @ 9% Rs 90.00\nTotal Amount Payable Rs 1,180.00' },
+        { messageId: '<b@x>', date: '2026-11-09T10:00:00Z', from: 'Hostinger <billing@hostinger.com>', fromAddress: 'billing@hostinger.com', subject: 'Invoice H-2201', text: 'Invoice number: H-2201\nIGST 18% ₹ 540.00\nGrand Total ₹ 3,540.00' }
+      ];
+      J.ledger.add('2026-11', mails.map(P.parseInvoice));
+      await js(`window.SettingsPanel.refresh()`);
+      await js(`document.querySelector('[data-v="invoices"]').click()`); await wait(500);
+      ok(await js(`document.querySelector('#inv-months').dataset.count === '1' && /November 2026/.test(document.querySelector('#inv-months').textContent) && /2 bills · ₹4,720 in all · ₹720 GST/.test(document.querySelector('#inv-months').textContent) && !!document.querySelector('[data-inv-open="2026-11"]') && !!document.querySelector('[data-inv-collect="this"]')`), 'Bills & GST page lists the month with its totals and an Open sheet button');
+      await shot(settings, 'settings-invoices');
+      const csv = fs.readFileSync(J.ledger.csvFile('2026-11'), 'utf8');
+      ok(/^﻿Date,From,Invoice no,GSTIN/.test(csv) && /AB12345,36AAACB2894G1ZP,1000,90,90,,180,1180,INR/.test(csv), 'the November sheet is written for Excel with GSTIN and the tax split');
+      const said = await J.execute({ type: 'invoice_summary', month: '2026-11' });
+      ok(/^November 2026: 2 bills, 4,720 rupees in all, of which 720 rupees is GST\./.test(said), 'how much GST: answered from the sheet (' + said + ')');
+      const asked = await js(`window.acc.call('ledgerCollect', { month: 'this' })`);
+      ok(!asked.ok && /No mailbox is connected yet/.test(asked.error), 'the page\'s Collect button reaches Jarvis, and with no mailbox says to connect one (' + asked.error + ')');
+    }
     await js(`document.querySelector('[data-v="social"]').click()`); await wait(400); await shot(settings, 'settings-social');
     // Saving settings, and keys never reaching the window.
     await js(`window.acc.call('saveConfig', { groqApiKey: 'gsk_smoke', hotkey: 'Alt+J' })`);
