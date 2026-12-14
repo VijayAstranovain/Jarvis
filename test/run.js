@@ -1977,7 +1977,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
   test('accounts: the mail search looks only at bill words and the GST portal, and saves PDFs', () => {
     const src = fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8');
-    assert.match(src, /async function invoices/); assert.match(src, /from: 'gst\.gov\.in'/); assert.doesNotMatch(src.match(/async function invoices[\s\S]*?\n}\n/)[0], /flags|\\\\Seen|messageFlagsAdd/);
+    assert.match(src, /async function invoices/); assert.match(src, /from: 'gst\.gov\.in'/); assert.doesNotMatch(src.match(/async function invoices[\s\S]*?\r?\n}\r?\n/)[0], /flags|\\\\Seen|messageFlagsAdd/);
   });
 }
 
