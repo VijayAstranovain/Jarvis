@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'leads', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -298,6 +298,33 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
     await shot(settings, 'settings-followups');
     await js(`document.querySelector('[data-fu-done]').click()`); await wait(800);
     ok(await js(`document.querySelector('#fu-list').dataset.count === '0'`), 'Done takes them off the list');
+    // #26 Leads: a file exported from Astra Intelligence is imported; its leads link (here a local test one) gives more, never twice;
+    // "Follow up" puts a lead on the WhatsApp follow-ups; a WhatsApp from that number marks it replied.
+    {
+      const J = global.jarvisSmoke;
+      const http = require('http');
+      fs.writeFileSync(path.join(filesHome, 'Downloads', 'astra leads export.csv'), 'Business Name,Phone,City,Category\nSmile Dental,+91 98480 11111,Hyderabad,Dentist\n"Bright, Clinic",9848022222,Hyderabad,Dentist\n');
+      let asked = '';
+      const srv = http.createServer((q, r) => { asked = q.url + ' ' + (q.headers.authorization || ''); r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ leads: [{ name: 'Smile Dental', phone: '9848011111', city: 'Hyderabad' }, { name: 'Tooth Care', contact: 'Dr. Rao', phone: '9848033333', city: 'Hyderabad', website: 'https://toothcare.in' }] })); });
+      await new Promise(r => srv.listen(0, '127.0.0.1', r));
+      await js(`window.acc.call('saveConfig', { leadsFeedUrl: 'http://127.0.0.1:${srv.address().port}/leads', leadsApiKey: 'smoke-key' })`);
+      await js(`window.SettingsPanel.refresh()`);
+      await js(`document.querySelector('[data-v="leads"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('[data-k="astraUrl"]') && !!document.querySelector('[data-key="leadsFeedUrl"]') && !!document.querySelector('[data-lead-import]') && document.querySelector('#lead-list').dataset.count === '0'`), 'Leads page has the Astra Intelligence link, Find, Import and an empty list');
+      await js(`document.querySelector('[data-lead-import]').click()`); await wait(800);
+      ok(await js(`document.querySelector('#lead-list').dataset.count === '2' && /Bright, Clinic/.test(document.querySelector('#lead-list').textContent)`), 'Import reads the leads file from Downloads');
+      await js(`document.querySelector('[data-lead-q]').value = 'dentists in Hyderabad'; document.querySelector('[data-lead-find]').click()`); await wait(1500);
+      ok(await js(`document.querySelector('#lead-list').dataset.count === '3' && /Tooth Care/.test(document.querySelector('#lead-list').textContent)`) && /q=dentists\+in\+Hyderabad/.test(asked) && /Bearer smoke-key/.test(asked), 'Find asks Astra Intelligence with his key and adds only the new lead (' + asked.split(' ')[0] + ')');
+      await shot(settings, 'settings-leads');
+      await js(`document.querySelector('[data-lead-contact="L1"]').click()`); await wait(800);
+      const fu = await js(`window.acc.call('config')`);
+      ok(fu.data.followups.some(f => f.name === 'Smile Dental' && f.phone === '919848011111') && J.leadStore.find('L1').status === 'contacted', 'Follow up puts the lead on the WhatsApp follow-ups');
+      ok(J.leadStore.replied('+91 98480 11111') && J.leadStore.find('L1').status === 'replied', 'a WhatsApp from the lead marks it replied');
+      ok(!JSON.stringify(fu.data).includes('smoke-key') && !JSON.stringify(fu.data).includes('/leads'), 'the leads link and key never reach the window');
+      await js(`window.acc.call('followupDone', { id: '${(fu.data.followups.find(f => f.name === 'Smile Dental') || {}).id}' })`);
+      await js(`window.acc.call('saveConfig', { leadsFeedUrl: '', leadsApiKey: '' })`);
+      srv.close();
+    }
     // #25 Bills & GST: a month's bills (here put in directly; no mailbox on the test machine) show with totals and an Open sheet button;
     // the sheet is written for Excel; "how much GST" answers from it; Collect asks for a mailbox when none is connected.
     {

@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    leads: { nav: 'Leads', icon: ic('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M11 8v6M8 11h6"/>'), title: 'Leads', intro: 'Sales leads from Astra Intelligence’s Lead Finder, kept on this PC. Jarvis chases them on WhatsApp through your follow-ups and tells you when one replies. Every message waits for your OK.' },
     invoices: { nav: 'Bills & GST', icon: ic('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h6M9 16h3"/>'), title: 'Bills & GST', intro: 'Your bill, invoice and GST mails from every mailbox, in one sheet per month that opens in Excel. Jarvis only reads; nothing is paid or filed.' },
     homedevices: { nav: 'Home devices', icon: ic('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M9.5 15a3.5 3.5 0 0 1 5 0M8 12.5a6 6 0 0 1 8 0"/>'), title: 'Home devices', intro: 'Everything on your home Wi-Fi: TV, fridge, AC, plugs, cameras and phones, with the brand and how to connect each one. Only your own network; nothing is changed.' },
     guard: { nav: 'Cyber guard', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'), title: 'Cyber guard', intro: 'Jarvis keeps an eye on your own PC, domains, servers and email addresses, and tells you only when something needs you. He fixes things only after your OK.' },
@@ -296,6 +297,27 @@
       ].join('');
     }
 
+    if (v === 'leads') {
+      const list = C.leads || [];
+      const tag = { new: 'New', contacted: 'Contacted', replied: 'Replied', won: 'Won', lost: 'Lost' };
+      return [
+        group('Astra Intelligence', [
+          row('Lead Finder address', 'Where Astra Intelligence opens in your browser.', text('astraUrl', 'https://admin.rankpulse.io')),
+          row('Leads link', 'The link Astra Intelligence gives for its leads (JSON or CSV). <b>{query}</b> and <b>{count}</b> in it are filled in; otherwise ?q= and &limit= are added. Kept on this PC.', key('leadsFeedUrl', '', 'Paste the leads link')),
+          row('Key', 'If the link needs one (sent as a Bearer token). Kept on this PC.', key('leadsApiKey', '', 'Paste the key'))
+        ]),
+        group('Get leads', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Find</div><div class="sdesc">Or say “Jarvis, find 10 leads for dentists in Hyderabad”. No link yet? Export from the Lead Finder into Downloads and press Import.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-lead-q placeholder="dentists in Hyderabad"><button data-lead-find ${C.has.leadsFeedUrl ? '' : 'disabled'}>Find</button><button class="ghost" data-lead-import>Import file</button></div></div>`
+        ]),
+        `<div id="lead-list" data-count="${list.length}">` + group(list.length ? `${list.length} lead${list.length === 1 ? '' : 's'}` : '', list.length
+          ? list.map(x => row(`${esc(x.id)} · ${esc(x.company)}${x.person ? ' · ' + esc(x.person) : ''} <span class="pill ${x.status === 'replied' || x.status === 'won' ? 'ok' : ''}"><i></i>${tag[x.status] || esc(x.status)}</span>`,
+              [x.category, x.city, x.phone ? '+' + x.phone : 'no phone', x.email].filter(Boolean).map(esc).join(' · '),
+              `<div class="btns">${x.status === 'new' && x.phone ? `<button class="ghost" data-lead-contact="${esc(x.id)}">Follow up</button>` : ''}${x.status !== 'won' ? `<button class="ghost" data-lead-mark="${esc(x.id)}" data-status="won">Won</button>` : ''}${x.status !== 'lost' && x.status !== 'won' ? `<button class="ghost" data-lead-mark="${esc(x.id)}" data-status="lost">Lost</button>` : ''}</div>`))
+          : [row('No leads yet', 'Find some above, or import a file you exported from Astra Intelligence.', '')]) + '</div>'
+      ].join('');
+    }
+
     if (v === 'invoices') {
       const L = C.ledger || { months: [] };
       const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
@@ -490,6 +512,10 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-lead-find]').forEach(b => b.onclick = async () => { const i = document.querySelector('[data-lead-q]'); b.disabled = true; window.toast && window.toast('Asking Astra Intelligence…'); try { const r = await call('leadsFind', { query: i ? i.value.trim() : '' }); C.leads = r.list; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
+    q('[data-lead-import]').forEach(b => b.onclick = async () => { try { const r = await call('leadsImport'); C.leads = r.list; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-lead-mark]').forEach(b => b.onclick = async () => { try { C.leads = await call('leadMark', { id: b.dataset.leadMark, status: b.dataset.status }); rerender(); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-lead-contact]').forEach(b => b.onclick = async () => { try { const r = await call('leadContact', { id: b.dataset.leadContact }); C.leads = r.list; C.followups = r.followups; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-inv-collect]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Reading your bills…'); try { const r = await call('ledgerCollect', { month: b.dataset.invCollect }); C.ledger = { ...(C.ledger || {}), months: r.months }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-inv-open]').forEach(b => b.onclick = async () => { try { await call('ledgerOpen', { month: b.dataset.invOpen }); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-inv-folder]').forEach(b => b.onclick = () => call('ledgerFolder').catch(e => window.toast && window.toast(e.message)));

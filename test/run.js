@@ -1982,6 +1982,86 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// #26 Sales lead finder: leads from Astra Intelligence, chased through follow-ups, replies tracked.
+{
+  const L = require('../src/leads');
+  const F = require('../src/followups');
+  const os = require('os');
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-leads-'));
+  test('leads: any shape from Astra Intelligence or an export becomes a lead', () => {
+    assert.deepEqual(L.parseFeed('[{"name":"A"}]'), [{ name: 'A' }]);
+    assert.deepEqual(L.parseFeed('{"leads":[{"name":"B"}]}'), [{ name: 'B' }]);
+    assert.deepEqual(L.parseCsv('﻿Business Name,Phone\n"Bright, Clinic",98480 22222\r\nSmile,1\n'), [{ 'Business Name': 'Bright, Clinic', Phone: '98480 22222' }, { 'Business Name': 'Smile', Phone: '1' }]);
+    const x = L.normalizeLead({ business_name: 'Tooth Care', 'Contact Person': 'Dr. Rao', Designation: 'Owner', mobile: '098480 33333', Email: 'Rao@ToothCare.in', Website: 'https://www.toothcare.in/', City: 'Hyderabad', category: 'Dentist', rating: '4.6', lead_id: 'RP-9' });
+    assert.deepEqual([x.company, x.person, x.role, x.phone, x.email, x.city, x.category, x.rating, x.sourceId], ['Tooth Care', 'Dr. Rao', 'Owner', '919848033333', 'rao@toothcare.in', 'Hyderabad', 'Dentist', 4.6, 'RP-9']);
+    assert.equal(L.normalizeLead({ phone: '123' }), null);
+    assert.throws(() => L.parseFeed('{"leads": 5}'), /not a list/);
+  });
+  test('leads: the leads link gets his search; only https (or this PC for testing)', () => {
+    assert.equal(L.feedUrl('https://admin.rankpulse.io/api/leads?token=1', 'dentists in Hyderabad', 10), 'https://admin.rankpulse.io/api/leads?token=1&q=dentists+in+Hyderabad&limit=10');
+    assert.equal(L.feedUrl('https://x.io/leads/{query}.csv?n={count}', 'a b', 5), 'https://x.io/leads/a%20b.csv?n=5');
+    assert.throws(() => L.feedUrl('http://x.io/leads', 'a', 1), /https/);
+    assert.match(L.feedUrl('http://127.0.0.1:5000/leads', 'a', 1), /^http:\/\/127/);
+  });
+  atest('leads: found leads are added once, listed, chased through follow-ups, and a reply is noticed', async () => {
+    const dir = tmp();
+    const store = L.createLeads({ file: path.join(dir, 'leads.json'), now: () => new Date('2026-12-14T09:00:00Z').getTime() });
+    const fu = F.createFollowups({ file: path.join(dir, 'followups.json'), now: () => new Date('2026-12-14T09:00:00Z').getTime() });
+    let feed = JSON.stringify([{ name: 'Smile Dental', phone: '9848011111', city: 'Hyderabad', category: 'Dentist' }, { name: 'Tooth Care', contact: 'Dr. Rao', email: 'rao@toothcare.in', website: 'toothcare.in', city: 'Hyderabad' }, { name: 'Bright Clinic', phone: '9848022222', city: 'Hyderabad' }, { name: 'Pearl', phone: '9848044444' }]);
+    const asked = [];
+    const A = L.createLeadActions({ store, followups: fu, fetchFeed: async (q, n) => { asked.push([q, n]); return feed; } });
+    assert.equal(await A.find({ query: 'dentists in Hyderabad', count: 99 }), '4 new leads for dentists in Hyderabad: L1 Smile Dental (Hyderabad), L2 Tooth Care (Hyderabad) and L3 Bright Clinic (Hyderabad), and 1 more. Say "follow up with L1" to chase one on WhatsApp.');
+    assert.deepEqual(asked[0], ['dentists in Hyderabad', 50]);
+    feed = 'name,phone,city\nSmile Dental,+91 98480 11111,Hyderabad\n';
+    assert.equal(await A.find({ query: 'dentists' }), 'All 1 leads for dentists are already on your list.');
+    assert.equal(A.list(), 'Leads: 4 new, 0 contacted and 0 replied.');
+    assert.equal(A.contact({ ref: 'L1' }), 'Smile Dental is on your follow-ups for today. Say "send the follow-ups" and I\'ll show you the message first.');
+    assert.deepEqual(fu.due().map(f => [f.name, f.phone, f.kind, f.about]), [['Smile Dental', '919848011111', 'lead', 'your dentist business']]);
+    assert.throws(() => A.contact({ ref: 'tooth care' }), /Tooth Care has no phone number; the mail is rao@toothcare.in/);
+    assert.throws(() => A.contact({ ref: 'L9' }), /isn't on your leads list/);
+    assert.equal(store.replied('Bright Clinic'), null);   // not contacted: nothing to track
+    assert.equal(store.replied('+91 98480 11111').id, 'L1');
+    store.mark('L2', 'contacted'); assert.equal(store.replied('Rao <rao@toothcare.in>'.match(/[\w.@]+@[\w.]+/)[0]).id, 'L2');
+    assert.equal(A.list(), 'Leads: 2 new, 0 contacted and 2 replied. Waiting for you: Smile Dental and Dr. Rao replied.');
+    assert.equal(A.mark({ ref: 'pearl', status: 'not interested' }), 'Pearl marked lost.');
+    assert.equal(A.mark({ ref: 'L1', status: 'they signed' }), 'Smile Dental marked won.');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  atest('leads: without a link he is told where to add it, and an exported file can be imported', async () => {
+    const dir = tmp();
+    const store = L.createLeads({ file: path.join(dir, 'leads.json') });
+    let opened = 0;
+    const file = path.join(dir, 'leads export.csv'); fs.writeFileSync(file, 'Company,Mobile\nAcme Builders,9848055555\n');
+    const A = L.createLeadActions({ store, fetchFeed: async () => null, openAstra: async () => { opened++; return true; }, latestExport: () => file });
+    assert.match(await A.find({ query: 'builders' }), /^Astra Intelligence isn't connected to me yet\. Add its leads link in Settings › Leads; I've opened the Lead Finder/);
+    assert.equal(opened, 1);
+    assert.match(A.importFile({}), /^One new lead from leads export\.csv: L1 Acme Builders\./);
+    assert.throws(() => L.createLeadActions({ store, latestExport: () => '' }).importFile({}), /couldn't find a leads file/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  test('leads: Jarvis knows the actions, none of them sends, and the quick commands', () => {
+    const A = require('../src/actions'); const I = require('../src/intents');
+    assert.deepEqual(A.normalize(['lead_find', 'lead_import', 'lead_list', 'lead_contact', 'lead_mark'].map(type => ({ type }))).map(a => a.risky), [false, false, false, false, false]);
+    assert.equal(A.describe({ type: 'lead_find', query: 'dentists in Hyderabad' }), 'Find leads: dentists in Hyderabad');
+    { const p = require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { leads: 'L1 · Acme · new' }); assert.match(p, /"lead_find"/); assert.match(p, /His sales leads[^\n]*\nL1 · Acme/); }
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"lead_find"/);
+    const q = s => { const p = I.match(s); return p && p.actions[0] ? p.actions[0] : null; };
+    assert.deepEqual(q('Jarvis, find 10 leads for dentists in Hyderabad'), { type: 'lead_find', query: 'dentists in Hyderabad', count: 10 });
+    assert.deepEqual(q('get me 5 new leads for builders in Pune'), { type: 'lead_find', query: 'builders in Pune', count: 5 });
+    assert.equal(q('import the leads I downloaded').type, 'lead_import');
+    assert.equal(q('how are my leads').type, 'lead_list');
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /'leadsFeedUrl', 'leadsApiKey'/); assert.match(main, /leadReplied\(item\.title/); assert.match(main, /leads: leadContext\(\)/);
+    assert.equal(require('../config.example.json').astraUrl, 'https://admin.rankpulse.io');
+    for (const c of ['leadsImport', 'leadsFind', 'leadMark', 'leadContact']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+  });
+  atest('leads: the executor runs the lead finder', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ leads: { find: async a => { seen.push(a.query); return 'f'; }, list: () => 'l' } });
+    assert.equal(await ex({ type: 'lead_find', query: 'q' }), 'f'); assert.equal(await ex({ type: 'lead_list' }), 'l'); assert.deepEqual(seen, ['q']);
+  });
+}
+
 test('mail: a dropped connection never crashes Jarvis', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/services/mail.js'), 'utf8');
   assert.match(src, /c\.on\('error', \(\) => \{\}\)/);
