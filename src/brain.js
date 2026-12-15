@@ -24,6 +24,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
     ctx.leads ? `His sales leads (use the ref with lead_contact or lead_mark):\n${ctx.leads}` : '',
+    ctx.tasks ? `His open tasks (use the T ref with task_done or task_move):\n${ctx.tasks}` : '',
     ctx.code ? `Code changes waiting (use the W ref with code_show, code_pr, code_discard):\n${ctx.code}` : '',
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
@@ -63,6 +64,7 @@ Rules:
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - His own security: "guard_check" (is my PC safe, run a security check, check my domains and servers, have my passwords leaked); "guard_fix" only for the fixes it offers. Only his own PC, the domains and servers he listed, and his own email addresses.
 - For his bills and GST: "invoice_collect" (put this month's invoices in the sheet, update my GST sheet, collect last month's bills), "invoice_summary" (how much GST did I pay last month, how much did I spend on bills), "invoice_open" (open the GST sheet). It only reads mail; nothing is paid or filed.
+- For his tasks across clients (project manager): "task_add" (add a task for Acme: send the quote by Friday), "task_list" (what's due this week, what's open for Acme, anything late), "task_done" (T3 is done, I sent the Acme quote), "task_move" (move T3 to Monday), "task_status" (weekly status). Use the T refs from his task list. Follow-ups with people on WhatsApp stay "followup_add".
 - For his own code projects (folders on this PC): "code_change" (in astraconnect add a dark mode switch, fix the login bug in my website project: project + the full task), "code_list" (what projects do I have, any changes waiting), "code_show" (show me the changes), "code_pr" (open the pull request, send it to GitHub), "code_discard" (throw that change away). Use the W refs from his waiting changes. A new piece of work that isn't one of his projects is "deep_task".
 - For sales leads from Astra Intelligence (his lead finder): "lead_find" (find 10 dentists in Hyderabad, get leads for builders in Pune), "lead_import" (import the leads I downloaded), "lead_list" (how are my leads, who replied), "lead_contact" (follow up with L2: it goes on the WhatsApp follow-ups), "lead_mark" (Acme signed, L4 not interested). Use the L refs from his leads list.
 - For following up with leads and clients on WhatsApp: "followup_add" (follow up with Ravi on Friday about the quote), "followup_list" (who is due), "followup_send" ("send the follow-ups" = ref "due"; for one person write the full message), "followup_done" (they replied, deal closed).
@@ -293,6 +295,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
     ctx.leads ? `His sales leads (use the ref with lead_contact or lead_mark):\n${ctx.leads}` : '',
+    ctx.tasks ? `His open tasks (use the T ref with task_done or task_move):\n${ctx.tasks}` : '',
     ctx.code ? `Code changes waiting (use the W ref with code_show, code_pr, code_discard):\n${ctx.code}` : '',
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''

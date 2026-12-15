@@ -2195,6 +2195,84 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// #28 Project manager: tasks across clients, deadlines, late and due said once a day, a weekly status page.
+{
+  const T = require('../src/tasks');
+  const os = require('os');
+  const TUE = Date.UTC(2026, 11, 15, 9);   // Tuesday 15 December 2026
+  test('tasks: deadlines the way he says them', () => {
+    const k = s => T.dueKey(s, TUE);
+    assert.deepEqual(['friday', 'by Friday', 'tomorrow', '20 december', 'Dec 20', '20/12', 'on the 21st of December', '5 january', 'end of the week', 'end of month', 'next week', 'in 3 days', '2027-02-01', 'none', ''].map(k),
+      ['2026-12-18', '2026-12-18', '2026-12-16', '2026-12-20', '2026-12-20', '2026-12-20', '2026-12-21', '2027-01-05', '2026-12-18', '2026-12-31', '2026-12-25', '2026-12-18', '2027-02-01', '', '']);
+    assert.equal(k('banana'), null);
+    assert.equal(T.spokenDay('2026-12-18', '2026-12-15'), 'Friday'); assert.equal(T.spokenDay('2026-12-14', '2026-12-15'), 'yesterday'); assert.equal(T.spokenDay('2027-01-05', '2026-12-15'), 'Tuesday 5 January');
+  });
+  atest('tasks: added, listed per client and week, done, moved; late ones said; the weekly status page', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-tasks-'));
+    let now = Date.UTC(2026, 11, 14, 9);   // Monday
+    const store = T.createTasks({ file: path.join(dir, 'tasks.json'), now: () => now });
+    const opened = [];
+    const A = T.createTaskActions({ store, reportDir: path.join(dir, 'status'), openPath: async f => opened.push(f), owner: () => 'Vijay', company: () => 'Astranova' });
+    assert.equal(A.list({}), 'No tasks yet. Say "add a task for Acme: send the quote by Friday".');
+    assert.equal(A.add({ title: 'send the revised quote', client: 'Acme', due: 'Friday' }), 'Added T1 for Acme: send the revised quote, due Friday.');
+    assert.equal(A.add({ title: 'logo drafts', client: 'acme', due: 'tomorrow' }), 'Added T2 for Acme: logo drafts, due tomorrow.');   // same client, his spelling
+    assert.equal(A.add({ title: 'site visit report', client: 'Sri Homes', due: '22 december' }), 'Added T3 for Sri Homes: site visit report, due Tuesday 22 December.');
+    assert.equal(A.add({ title: 'to renew the domain', due: 'end of month' }), 'Added T4: renew the domain, due Thursday 31 December.');
+    assert.equal(A.add({ title: 'call the CA', client: 'me' }), 'Added T5: call the CA.');
+    assert.throws(() => A.add({ title: 'x', due: 'whenever-ish soon' }), /I didn't get the deadline/);
+    assert.throws(() => A.add({ title: '' }), /What is the task/);
+    assert.equal(A.list({ range: 'week' }), '2 tasks due this week: T2 logo drafts for Acme (tomorrow) and T1 send the revised quote for Acme (Friday).');
+    assert.equal(A.list({ client: 'acme' }), '2 tasks open for Acme: T2 logo drafts (tomorrow) and T1 send the revised quote (Friday).');
+    assert.equal(A.list({ client: 'Zeta' }), 'No tasks for Zeta. Your clients: Acme and Sri Homes.');
+    assert.equal(T.dueLine(store), '');
+    now = Date.UTC(2026, 11, 16, 9);   // Wednesday: logo drafts were due yesterday
+    assert.equal(A.list({ range: 'late' }), 'One task late: T2 logo drafts for Acme (was due yesterday).');
+    store.move('T1', 'today');
+    assert.equal(T.dueLine(store), 'One task is late: T2 logo drafts for Acme (was due yesterday); due today: T1 send the revised quote for Acme.');
+    assert.equal(A.done({ ref: 'T2' }), 'Done: logo drafts for Acme. 1 left for Acme.');
+    assert.equal(A.done({ ref: 'revised quote' }), 'Done: send the revised quote for Acme. Nothing left for Acme.');
+    assert.throws(() => A.done({ ref: 'T99' }), /isn't on your task list/);
+    assert.equal(A.move({ ref: 'T3', due: 'monday' }), 'T3 site visit report is now due Monday.');
+    assert.equal(A.move({ ref: 'domain', due: 'none' }), 'T4 renew the domain has no deadline now.');
+    // Friday: the weekly status.
+    now = Date.UTC(2026, 11, 18, 11);
+    assert.equal(await A.status(), 'This week: 2 done and 3 open across 2 clients. The status page is in Documents, Jarvis, status.');
+    assert.equal(path.basename(opened[0]), 'Week of 14 Dec 2026.md');
+    const page = fs.readFileSync(opened[0], 'utf8');
+    assert.match(page, /^# Weekly status: 14 Dec – 20 Dec 2026\n\nVijay, Astranova · 2 done, 3 open\.\n/);
+    assert.match(page, /## Acme\n\n\*\*Done this week\*\*\n- logo drafts \(due 15 Dec\)\n- send the revised quote \(due 16 Dec\)/);
+    assert.match(page, /## Sri Homes\n\n\*\*Next week\*\*\n- site visit report \(due 21 Dec\)/);
+    assert.match(page, /## Own work\n\n\*\*Open\*\*\n- renew the domain\n- call the CA/);
+    store.add({ title: 'old invoice', client: 'Sri Homes', due: '2026-12-10' });
+    assert.match(T.weeklyReport(store, { dir: path.join(dir, 'status') }).said, /^This week: 2 done and 4 open across 2 clients, 1 late \(old invoice for Sri Homes\)\. Sri Homes has the most open, 2\./);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  test('tasks: Jarvis knows the actions (none of them sends) and the quick commands', () => {
+    const A = require('../src/actions'); const I = require('../src/intents');
+    assert.deepEqual(A.normalize(['task_add', 'task_list', 'task_done', 'task_move', 'task_status'].map(type => ({ type }))).map(a => a.risky), [false, false, false, false, false]);
+    assert.equal(A.describe({ type: 'task_add', title: 'send the quote', client: 'Acme', due: 'Friday' }), 'Add a task for Acme: send the quote (Friday)');
+    { const p = require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { tasks: 'T1 · quote · Acme' }); assert.match(p, /"task_add"/); assert.match(p, /His open tasks[^\n]*\nT1 · quote/); }
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"task_status"/);
+    const q = s => { const p = I.match(s); return p && p.actions[0] ? p.actions[0] : null; };
+    assert.deepEqual(q('Jarvis, add a task for Acme: send the revised quote by Friday'), { type: 'task_add', title: 'send the revised quote', client: 'Acme', due: 'Friday' });
+    assert.deepEqual(q('add a task for Acme Builders to send the quote on 20 december'), { type: 'task_add', title: 'send the quote', client: 'Acme Builders', due: '20 december' });
+    assert.deepEqual(q('add a task to call the bank tomorrow'), { type: 'task_add', title: 'call the bank', client: '', due: 'tomorrow' });
+    assert.deepEqual(q('add a task: pay by card'), { type: 'task_add', title: 'pay by card', client: '', due: '' });
+    assert.deepEqual(q("what's due this week"), { type: 'task_list', client: '', range: 'this week' });
+    assert.deepEqual(q('anything late'), { type: 'task_list', client: '', range: 'late' });
+    assert.deepEqual(q('what are my tasks for Acme'), { type: 'task_list', client: 'Acme', range: 'open' });
+    assert.deepEqual(q('T3 is done'), { type: 'task_done', ref: 'T3' });
+    assert.equal(q('weekly status').type, 'task_status');
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /tasks: taskContext\(\)/); assert.match(main, /tasksLib\.dueLine\(taskStore\)/); assert.match(main, /taskTick\(\)/);
+    for (const c of ['taskAdd', 'taskDone', 'taskRemove', 'taskStatus']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+  });
+  atest('tasks: the executor runs the task list', async () => {
+    const ex = require('../src/actions').createExecutor({ tasks: { add: a => 'a ' + a.title, status: async () => 's' } });
+    assert.equal(await ex({ type: 'task_add', title: 'x' }), 'a x'); assert.equal(await ex({ type: 'task_status' }), 's');
+  });
+}
+
 atest('brain: a per-minute limit that clears in seconds is waited out once; a daily one is not', async () => {
   const B = require('../src/brain'); const real = global.fetch; const calls = [];
   const reply = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => body, json: async () => JSON.parse(body) });
