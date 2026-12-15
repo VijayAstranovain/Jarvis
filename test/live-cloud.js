@@ -12,7 +12,16 @@ const groq = process.env.GROK_KEY || '', openrouter = process.env.OPEN_ROUTER_KE
 const memory = { facts: [], history: [] };
 let failed = 0;
 // A free service that has used up its daily quota is not a bug in Jarvis (the app moves to the other service): skip, don't fail.
-const check = async (name, fn) => { try { await fn(); console.log('PASS ' + name); } catch (e) { if (/\b429\b.*(per day|tokens per d|TPD|quota)/i.test(e.message)) { console.log('SKIP ' + name + ': free daily quota used up'); return; } failed++; console.log('FAIL ' + name + ': ' + e.message); } };
+// A per-minute limit (the checks run back to back, far faster than anyone talks) is waited out once, then tried again.
+const check = async (name, fn) => {
+  for (let attempt = 0; ; attempt++) {
+    try { await fn(); console.log('PASS ' + name + (attempt ? ' (after waiting out a per-minute limit)' : '')); return; } catch (e) {
+      if (/\b429\b.*(per day|tokens per d|TPD|quota)/i.test(e.message)) { console.log('SKIP ' + name + ': free daily quota used up'); return; }
+      if (!attempt && /\b429\b/.test(e.message) && !e.perDay) { const ms = Math.min(65000, Math.max(20000, Number(e.retryMs) || 0) + 2000); console.log(`NOTE ${name}: per-minute limit, waiting ${Math.round(ms / 1000)} s`); await new Promise(r => setTimeout(r, ms)); continue; }
+      failed++; console.log('FAIL ' + name + ': ' + e.message); return;
+    }
+  }
+};
 
 (async () => {
   if (groq && !groq.startsWith('gsk_')) console.log(`NOTE GROK_KEY does not look like a Groq key (Groq keys start with gsk_; this one starts with ${groq.slice(0, 4)}). If it is an xAI Grok key, it can't be used for hearing.`);
