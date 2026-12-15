@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'leads', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -324,6 +324,33 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       await js(`window.acc.call('followupDone', { id: '${(fu.data.followups.find(f => f.name === 'Smile Dental') || {}).id}' })`);
       await js(`window.acc.call('saveConfig', { leadsFeedUrl: '', leadsApiKey: '' })`);
       srv.close();
+    }
+    // #27 Projects: his code folder is found; a change (made here by a stand-in for Claude Code) waits as W1 with its tests run,
+    // his own folder untouched; "Throw away" removes it.
+    {
+      const J = global.jarvisSmoke;
+      const { execFileSync } = require('child_process');
+      const proj = path.join(filesHome, 'Projects', 'demo-site');
+      fs.mkdirSync(proj, { recursive: true });
+      fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'demo-site', scripts: { test: 'node -e "console.log(1)"' } }));
+      fs.writeFileSync(path.join(proj, 'index.html'), '<h1>Demo</h1>\n');
+      fs.mkdirSync(path.join(proj, 'node_modules'), { recursive: true });
+      const g = (...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd: proj, encoding: 'utf8' }).trim();
+      g('init', '-q', '-b', 'main'); g('add', 'package.json', 'index.html'); g('commit', '-q', '-m', 'first'); g('remote', 'add', 'origin', 'https://github.com/vijay/demo-site.git');
+      await js(`document.querySelector('[data-v="projects"]').click()`); await wait(500);
+      await js(`document.querySelector('[data-code-rescan]').click()`); await wait(1000);
+      ok(await js(`document.querySelector('#code-projects').dataset.count === '1' && /demo-site/.test(document.querySelector('#code-projects').textContent) && /vijay\\/demo-site/.test(document.querySelector('#code-projects').textContent) && !!document.querySelector('[data-code-ask]') && !!document.querySelector('[data-k="codeFolders"]')`), 'Projects page finds his project, with a box to ask for a change');
+      J.fakeClaude = async (_prompt, dir) => { fs.writeFileSync(path.join(dir, 'footer.html'), '<footer>Astranova</footer>\n'); return 'I added a footer.'; };
+      let said = '';
+      try { said = await J.coder.change({ project: 'demo site', task: 'add a footer' }); } catch (e) { said = 'error: ' + e.message; }
+      ok(/^W1 is ready in demo-site: changed footer\.html, and its tests pass\./.test(said), 'a change is made in a copy and his tests run (' + said.slice(0, 90) + ')');
+      ok(!fs.existsSync(path.join(proj, 'footer.html')) && g('rev-parse', '--abbrev-ref', 'HEAD') === 'main', 'his own folder is not touched');
+      await js(`document.querySelector('[data-code-rescan]').click()`); await wait(800);
+      ok(await js(`document.querySelector('#code-jobs').dataset.count === '1' && /Tests pass/.test(document.querySelector('#code-jobs').textContent) && !!document.querySelector('[data-code-pr="W1"]')`), 'the change waits with Show, Pull request and Throw away');
+      await shot(settings, 'settings-projects');
+      await js(`document.querySelector('[data-code-discard="W1"]').click()`); await wait(1500);
+      ok(await js(`document.querySelector('#code-jobs').dataset.count === '0'`) && g('branch', '--list', 'jarvis/*') === '' && fs.existsSync(path.join(proj, 'node_modules')), 'Throw away removes the copy and its branch, and leaves his packages');
+      J.fakeClaude = null;
     }
     // #25 Bills & GST: a month's bills (here put in directly; no mailbox on the test machine) show with totals and an Open sheet button;
     // the sheet is written for Excel; "how much GST" answers from it; Collect asks for a mailbox when none is connected.

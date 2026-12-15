@@ -63,6 +63,11 @@ const CATALOG = {
   lead_list:    { risky: false, fields: '{} how his leads stand: new, contacted, replied, won, and who replied' },
   lead_contact: { risky: false, fields: '{"ref": "L2, or the company or person", "when": "today | tomorrow | friday", "about": "what to talk about, if he said"} puts the lead on his WhatsApp follow-ups; the message still waits for his OK' },
   lead_mark:    { risky: false, fields: '{"ref": "L2, or the company or person", "status": "won | lost | replied | contacted"} updates a lead ("Acme signed", "L4 is not interested")' },
+  code_list:    { risky: false, fields: '{} his own code projects (folders with git on this PC) and the changes waiting (refs W1, W2 …)' },
+  code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; always asks first' },
+  code_show:    { risky: false, fields: '{"ref": "W1, or the project, or that"} opens the changed copy in VS Code and says which files changed' },
+  code_pr:      { risky: true,  fields: '{"ref": "W1, or the project, or that"} pushes the change with his GitHub account and opens a pull request; always asks first' },
+  code_discard: { risky: true,  fields: '{"ref": "W1, or the project, or that"} throws the change away (removes the copy and its branch); always asks first' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
@@ -139,6 +144,11 @@ function describe(a) {
     case 'lead_list': return 'Check your leads';
     case 'lead_contact': return `Follow up with ${a.ref || 'the lead'}${a.when ? ' ' + a.when : ''}`;
     case 'lead_mark': return `Mark ${a.ref || 'the lead'} ${a.status || 'won'}`;
+    case 'code_list': return 'Check your projects';
+    case 'code_change': return `Change ${a.project || 'your project'} with Claude Code: ${String(a.task || '').slice(0, 300)}\n(on a new branch in a separate copy; your own folder isn't touched)`;
+    case 'code_show': return `Show the changes${a.ref ? ' in ' + a.ref : ''}`;
+    case 'code_pr': return `Open a pull request on GitHub for ${a.ref && !/^(that|it|this)$/i.test(a.ref) ? a.ref : 'the last change'}${a.detail ? '\n\n' + a.detail : ''}`;
+    case 'code_discard': return `Throw away ${a.ref && !/^(that|it|this)$/i.test(a.ref) ? a.ref : 'the last change'}${a.detail ? '\n\n' + a.detail : ''}`;
     case 'briefing': return 'Give your briefing';
     case 'site_audit': return `Check the security of ${a.url || 'the website'}`;
     case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
@@ -233,7 +243,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -307,6 +317,10 @@ function createExecutor({ leads, accountant, cameraView, scene, homeScan, guard,
       case 'lead_find': case 'lead_import': case 'lead_list': case 'lead_contact': case 'lead_mark': {
         if (!leads) throw new Error('The lead finder is not available here.');
         return leads[{ lead_find: 'find', lead_import: 'importFile', lead_list: 'list', lead_contact: 'contact', lead_mark: 'mark' }[a.type]](a);
+      }
+      case 'code_list': case 'code_change': case 'code_show': case 'code_pr': case 'code_discard': {
+        if (!coder) throw new Error('The coder is not available here.');
+        return coder[{ code_list: 'list', code_change: 'change', code_show: 'show', code_pr: 'pr', code_discard: 'discard' }[a.type]](a);
       }
       case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();
       case 'web_search': await openExternal('https://www.google.com/search?q=' + encodeURIComponent(a.query || '')); return null;

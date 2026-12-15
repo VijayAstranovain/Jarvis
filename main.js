@@ -104,6 +104,32 @@ const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 
 const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 // Website security check (#18): only what any visitor sees; a polite report saved in Documents\Jarvis\audits.
+// Coder in his own projects (#27): Claude Code changes a separate copy of the project on a new branch, his tests run,
+// and a pull request goes out with his own GitHub account only after his OK.
+const coderLib = require('./src/coder');
+const codeHome = () => process.env.JARVIS_FILES_HOME || os.homedir();
+const coder = coderLib.createCoder({
+  roots: () => String(cfg.codeFolders || '').split(/[;,\n]/).map(s => s.trim()).filter(Boolean).map(s => s.replace(/^~(?=$|[\\/])/, codeHome()))
+    .concat(coderLib.DEFAULT_ROOTS.map(r => path.join(codeHome(), r))),
+  stateFile: path.join(store.dir, 'code-changes.json'),
+  workRoot: path.join(codeHome(), 'Documents', 'Jarvis', 'code'),
+  claude: (prompt, dir) => {
+    if (process.env.JARVIS_SMOKE && global.jarvisSmoke && global.jarvisSmoke.fakeClaude) return global.jarvisSmoke.fakeClaude(prompt, dir);   // the test machine has no Claude sign-in
+    if (!fs.existsSync(path.join(os.homedir(), '.local', 'bin', 'claude.exe')) && spawnSync('where', ['claude'], { windowsHide: true }).status !== 0) throw new Error("Claude Code isn't installed. Connect the brain in Settings › Brain.");
+    send('working', 'Claude Code is working on it');
+    return brain.codeTask(prompt, cfg, dir);
+  },
+  githubToken: owner => { const l = accounts.list('github'); const a = l.find(x => String((x.meta || {}).login || '').toLowerCase() === String(owner).toLowerCase()) || l[0]; return a ? accounts.secret(a.id) : ''; },
+  api: (token, method, p, body) => githubApi(token, method, p, body),
+  openEditor: async dir => { const r = spawnSync('where', ['code'], { windowsHide: true }); if (r.status === 0) { spawn('cmd.exe', ['/c', 'code', dir], { windowsHide: true, detached: true }).unref(); return true; } await shell.openPath(dir); return false; },
+  openExternal: u => shell.openExternal(u)
+});
+async function githubApi(token, method, p, body) {
+  const res = await fetch('https://api.github.com' + p, { method, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'Jarvis', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${res.status} ${data.message || ''} ${(data.errors || []).map(e => e.message || '').join(' ')}`.trim());
+  return data;
+}
 // Sales lead finder (#26): leads from Astra Intelligence's Lead Finder (its leads link, or a file he exported), kept on this PC.
 const leadsLib = require('./src/leads');
 const leadStore = leadsLib.createLeads({ file: path.join(store.dir, 'leads.json') });
@@ -291,7 +317,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -616,7 +642,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -715,7 +741,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -727,7 +753,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
 
     const speaking = early ? early.done : say(plan.say);
     const sceneStates = (plan.actions || []).some(a => a && a.type === 'scene') && homeSvc.ready(cfg) ? await homeSvc.haFetch(cfg, '/api/states').catch(() => []) : [];
-    const list = actions.normalize(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' }));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
+    const list = actions.normalize(coder.expand(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' })));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
     const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
@@ -1258,7 +1284,7 @@ const SETTING_TYPES = {
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
-  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', codeFolders: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1300,6 +1326,8 @@ async function testMany(list) {
   await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
 }
 
+// Settings › Projects: what he has and what is waiting. Folders only; nothing secret.
+function codeState() { return { projects: coder.projects().slice(0, 60).map(p => ({ name: p.name, dir: p.dir, repo: p.repo })), jobs: coder.jobs().filter(j => j.status !== 'discarded').slice(-12).reverse().map(j => ({ id: j.id, project: j.project, task: j.task, files: j.files.length, tests: j.tests, status: j.status, prUrl: j.prUrl || '', prNumber: j.prNumber || 0 })) }; }
 function setupAccountsIpc() {
   const h = (ch, fn) => ipcMain.handle('acc:' + ch, async (_e, arg) => {
     try { return { ok: true, data: await fn(arg || {}) }; } catch (e) { return { ok: false, error: e.message }; }
@@ -1361,6 +1389,7 @@ function setupAccountsIpc() {
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
       leads: leadStore.list().slice(-60).reverse(),
+      code: codeState(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1436,6 +1465,12 @@ function setupAccountsIpc() {
   h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
   h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
+  h('codeProjects', () => codeState());
+  h('codeShow', async ({ id } = {}) => ({ said: await coder.show({ ref: id }), ...codeState() }));
+  // "Change it" goes through Jarvis like a spoken request, so the OK card shows on the face first. Pull request and Throw away are taps on the change itself: that tap is his OK.
+  h('codeAsk', ({ project = '', task = '' } = {}) => { if (!String(task).trim()) throw new Error('Say what to change.'); handle(`In the ${String(project).trim()} project, ${String(task).trim()}`, { force: true }).catch(e => log('code: ' + e.message)); return { said: 'Jarvis is asking for your OK on his face.', ...codeState() }; });
+  h('codePr', async ({ id } = {}) => ({ said: await coder.pr({ ref: id }), ...codeState() }));
+  h('codeDiscard', async ({ id } = {}) => ({ said: await coder.discard({ ref: id }), ...codeState() }));
   h('leadsImport', () => ({ said: leads.importFile({}), list: leadStore.list().slice(-60).reverse() }));
   h('leadsFind', async ({ query = '', count = 10 } = {}) => ({ said: await leads.find({ query, count }), list: leadStore.list().slice(-60).reverse() }));
   h('leadMark', ({ id, status } = {}) => { leads.mark({ ref: id, status }); return leadStore.list().slice(-60).reverse(); });

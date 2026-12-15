@@ -101,6 +101,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Your own code: "Jarvis, in the astraconnect project, add a dark mode switch"
+
+- **He knows your projects**: every folder with Git in it under your usual code places (source\repos, Projects, code, Documents\GitHub, Desktop) and any folder you add in **Settings › Projects**. *"What projects do I have?"*
+- **Ask for a change** by voice or in Settings › Projects. After your OK, Claude Code makes it in **a separate copy on a new branch** (Documents › Jarvis › code), so your own folder, the branch you're on and anything you haven't saved are never touched. Then he runs the project's own tests and tells you: *"W1 is ready in astraconnect: changed 3 files, and its tests pass."*
+- *"Show me the changes"* opens the copy in VS Code. *"Open the pull request"* sends it to GitHub with your own GitHub account (Settings › GitHub) and opens it in your browser; it always asks first and says whether the tests passed. *"Throw that change away"* removes the copy (also asks first).
+- Claude Code may edit files and run the project's own tools (npm, Python …) in the copy, but never git, and never your secrets. Your GitHub key is only used for that one push and is never saved in the project.
+
 ## Sales leads: "Jarvis, find 10 leads for dentists in Hyderabad"
 
 - **From Astra Intelligence.** He asks its Lead Finder through the leads link you add in **Settings › Leads** (with its key, kept on your PC) and puts only the new ones on your list as L1, L2 … No link yet? Export the leads from the Lead Finder into Downloads and say *"import the leads I downloaded"* (CSV or JSON).

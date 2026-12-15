@@ -9,6 +9,12 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Coder (#27): "in the astraconnect project, add a dark mode switch", "open the pull request", "show me the changes".
+  if ((m = t.match(/^(?:please )?(?:in|on|for) (?:my |the |our )?([\w.-]+(?: [\w.-]+)?) (?:project|repo|repository|code)[,:]?\s+(.{6,})$/i))) return plan('', [{ type: 'code_change', project: m[1], task: m[2].replace(/^(?:please |can you |could you )/i, '') }]);
+  if (/^(?:please )?(?:open|make|create|raise|send) (?:a |the |my )?(?:pull request|pr)(?: for (?:it|that|this|the change))?(?: on github)?$|^send (?:it|that|the change) to github$/i.test(t)) return plan('', [{ type: 'code_pr', ref: 'that' }]);
+  if (/^(?:please )?(?:show|open) (?:me )?(?:the|those|your) (?:code )?changes$/i.test(t)) return plan('', [{ type: 'code_show', ref: 'that' }]);
+  if (/^(?:please )?(?:throw|throw away|discard|scrap|drop) (?:that|the|this) change(?: away)?$|^throw (?:that|the|this) change away$/i.test(t)) return plan('', [{ type: 'code_discard', ref: 'that' }]);
+  if (/^(?:what|which|list|show)(?: me)? (?:are )?(?:my |the )?(?:code )?projects(?: do i have)?$|^what projects do i have$/i.test(t)) return plan('', [{ type: 'code_list' }]);
   if (/\bgit ?hub\b/i.test(t) && /\b(how|check|status|repos?|pr|pull|issues?|notifications?)\b/i.test(t)) return plan('Checking GitHub.', [{ type: 'github_overview', account: 'all' }]);
   if (/\b(notifications?|any (new )?messages?|what came in|anything new)\b/i.test(t) && !/\b(send|reply)\b/i.test(t)) return plan('Checking.', [{ type: 'notify_check' }]);
   // Home devices (#20): "what devices are on my wifi", "scan my home network", "find devices at home".

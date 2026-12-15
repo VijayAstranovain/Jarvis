@@ -24,6 +24,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
     ctx.leads ? `His sales leads (use the ref with lead_contact or lead_mark):\n${ctx.leads}` : '',
+    ctx.code ? `Code changes waiting (use the W ref with code_show, code_pr, code_discard):\n${ctx.code}` : '',
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
@@ -62,6 +63,7 @@ Rules:
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - His own security: "guard_check" (is my PC safe, run a security check, check my domains and servers, have my passwords leaked); "guard_fix" only for the fixes it offers. Only his own PC, the domains and servers he listed, and his own email addresses.
 - For his bills and GST: "invoice_collect" (put this month's invoices in the sheet, update my GST sheet, collect last month's bills), "invoice_summary" (how much GST did I pay last month, how much did I spend on bills), "invoice_open" (open the GST sheet). It only reads mail; nothing is paid or filed.
+- For his own code projects (folders on this PC): "code_change" (in astraconnect add a dark mode switch, fix the login bug in my website project: project + the full task), "code_list" (what projects do I have, any changes waiting), "code_show" (show me the changes), "code_pr" (open the pull request, send it to GitHub), "code_discard" (throw that change away). Use the W refs from his waiting changes. A new piece of work that isn't one of his projects is "deep_task".
 - For sales leads from Astra Intelligence (his lead finder): "lead_find" (find 10 dentists in Hyderabad, get leads for builders in Pune), "lead_import" (import the leads I downloaded), "lead_list" (how are my leads, who replied), "lead_contact" (follow up with L2: it goes on the WhatsApp follow-ups), "lead_mark" (Acme signed, L4 not interested). Use the L refs from his leads list.
 - For following up with leads and clients on WhatsApp: "followup_add" (follow up with Ravi on Friday about the quote), "followup_list" (who is due), "followup_send" ("send the follow-ups" = ref "due"; for one person write the full message), "followup_done" (they replied, deal closed).
 - For his YouTube channel and Facebook Page: "social_check" (how are they doing), "social_comments" (comments to answer), "social_reply" (write the full reply), "social_post" (write the full post; work out "when" from the current time to schedule it), "content_plan" and "content_calendar" (his content calendar).
@@ -291,6 +293,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.social ? `Comments on his YouTube and Facebook you last read out (reply with social_reply and the ref, only when asked):\n${ctx.social}` : '',
     ctx.followups ? `His WhatsApp follow-up list (use the ref with followup_send or followup_done):\n${ctx.followups}` : '',
     ctx.leads ? `His sales leads (use the ref with lead_contact or lead_mark):\n${ctx.leads}` : '',
+    ctx.code ? `Code changes waiting (use the W ref with code_show, code_pr, code_discard):\n${ctx.code}` : '',
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
@@ -427,4 +430,13 @@ async function deepTask(task, cfg, workDir) {
   return String(raw).trim().slice(0, 600);
 }
 
-module.exports = { complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+// A change in one of his own projects (#27), in Jarvis's separate copy of it. Edits files and runs the project's own
+// tools (npm, node, python, go, cargo …); git itself is left to Jarvis, so nothing is committed or pushed here.
+async function codeTask(prompt, cfg, workDir) {
+  const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash(npm:*)', 'Bash(npx:*)', 'Bash(node:*)', 'Bash(python:*)', 'Bash(py:*)', 'Bash(pytest:*)', 'Bash(pip:*)', 'Bash(dotnet:*)', 'Bash(go:*)', 'Bash(cargo:*)', 'Bash(ls:*)', 'Bash(dir:*)'];
+  const q = t => process.platform === 'win32' ? `"${t}"` : t;
+  const raw = await askClaudeCode(prompt, cfg, ['--allowedTools', ...tools.map(q), '--disallowedTools', q('Bash(git:*)'), '--max-turns', '60'], { timeoutMs: 1500000, cwd: workDir });
+  return String(raw).trim();
+}
+
+module.exports = { codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
