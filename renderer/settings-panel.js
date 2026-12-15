@@ -18,6 +18,7 @@
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
     leads: { nav: 'Leads', icon: ic('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M11 8v6M8 11h6"/>'), title: 'Leads', intro: 'Sales leads from Astra Intelligence’s Lead Finder, kept on this PC. Jarvis chases them on WhatsApp through your follow-ups and tells you when one replies. Every message waits for your OK.' },
+    projects: { nav: 'Projects', icon: ic('<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>'), title: 'Projects', intro: 'Your own code. Say “in astraconnect, add a dark mode switch”: Claude Code makes the change in a separate copy on a new branch, your tests run, and a pull request goes to GitHub only after your OK. Your own folder is never touched.' },
     invoices: { nav: 'Bills & GST', icon: ic('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h6M9 16h3"/>'), title: 'Bills & GST', intro: 'Your bill, invoice and GST mails from every mailbox, in one sheet per month that opens in Excel. Jarvis only reads; nothing is paid or filed.' },
     homedevices: { nav: 'Home devices', icon: ic('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M9.5 15a3.5 3.5 0 0 1 5 0M8 12.5a6 6 0 0 1 8 0"/>'), title: 'Home devices', intro: 'Everything on your home Wi-Fi: TV, fridge, AC, plugs, cameras and phones, with the brand and how to connect each one. Only your own network; nothing is changed.' },
     guard: { nav: 'Cyber guard', icon: ic('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'), title: 'Cyber guard', intro: 'Jarvis keeps an eye on your own PC, domains, servers and email addresses, and tells you only when something needs you. He fixes things only after your OK.' },
@@ -297,6 +298,29 @@
       ].join('');
     }
 
+    if (v === 'projects') {
+      const P = C.code || { projects: [], jobs: [] };
+      const tests = { passed: '<span class="pill ok"><i></i>Tests pass</span>', failed: '<span class="pill"><i></i>Tests fail</span>', none: '<span class="pill"><i></i>No tests run</span>' };
+      return [
+        group('Where your code is', [
+          row('Code folders', 'Jarvis also looks in the usual places (source\\repos, Projects, code, Documents\\GitHub, Desktop). Separate several with a comma.', text('codeFolders', 'D:\\Work, C:\\Clients'))
+        ]),
+        `<div id="code-projects" data-count="${P.projects.length}">` + group(P.projects.length ? `${P.projects.length} project${P.projects.length === 1 ? '' : 's'}` : 'Projects', [
+          ...(P.projects.length ? P.projects.map(x => row(esc(x.name), esc(x.repo ? 'GitHub: ' + x.repo : 'Not on GitHub') + ' · ' + esc(x.dir), '')) : [row('No projects found', 'Add the folder where you keep your code above. A project is a folder with Git in it.', '')]),
+          `<div class="srow"><div class="stext"><div class="stitle"></div></div><div class="sctl"><button class="ghost" data-code-rescan>Look again</button></div></div>`
+        ]) + '</div>',
+        group('Ask for a change', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Change</div><div class="sdesc">Or just say it. Jarvis asks for your OK on his face before Claude Code starts.</div></div>
+            <div class="btns fu-form"><select class="f sel" data-code-project>${P.projects.map(x => `<option>${esc(x.name)}</option>`).join('')}</select><input class="f txt" data-code-task placeholder="add a dark mode switch"><button data-code-ask ${P.projects.length ? '' : 'disabled'}>Change it</button></div></div>`
+        ]),
+        `<div id="code-jobs" data-count="${P.jobs.length}">` + group(P.jobs.length ? 'Changes' : '', P.jobs.length
+          ? P.jobs.map(j => row(`${esc(j.id)} · ${esc(j.project)} ${tests[j.tests] || ''}${j.status === 'pr' ? ' <span class="pill ok"><i></i>Pull request #' + j.prNumber + '</span>' : ''}`,
+              `${esc(j.task)} · ${j.files} file${j.files === 1 ? '' : 's'}`,
+              `<div class="btns"><button class="ghost" data-code-show="${esc(j.id)}">Show</button>${j.status === 'ready' ? `<button data-code-pr="${esc(j.id)}">Pull request</button>` : ''}<button class="ghost" data-code-discard="${esc(j.id)}">Throw away</button></div>`))
+          : [row('No changes yet', 'Changes Claude Code makes for you wait here until you send them to GitHub or throw them away.', '')]) + '</div>'
+      ].join('');
+    }
+
     if (v === 'leads') {
       const list = C.leads || [];
       const tag = { new: 'New', contacted: 'Contacted', replied: 'Replied', won: 'Won', lost: 'Lost' };
@@ -512,6 +536,12 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    const codeCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.code = { projects: r.projects, jobs: r.jobs }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-code-rescan]').forEach(b => b.onclick = () => codeCall(b, 'codeProjects'));
+    q('[data-code-ask]').forEach(b => b.onclick = () => { const p = document.querySelector('[data-code-project]'), t = document.querySelector('[data-code-task]'); codeCall(b, 'codeAsk', { project: p ? p.value : '', task: t ? t.value.trim() : '' }); });
+    q('[data-code-show]').forEach(b => b.onclick = () => codeCall(b, 'codeShow', { id: b.dataset.codeShow }));
+    q('[data-code-pr]').forEach(b => b.onclick = () => { window.toast && window.toast('Sending it to GitHub…'); codeCall(b, 'codePr', { id: b.dataset.codePr }); });
+    q('[data-code-discard]').forEach(b => b.onclick = () => codeCall(b, 'codeDiscard', { id: b.dataset.codeDiscard }));
     q('[data-lead-find]').forEach(b => b.onclick = async () => { const i = document.querySelector('[data-lead-q]'); b.disabled = true; window.toast && window.toast('Asking Astra Intelligence…'); try { const r = await call('leadsFind', { query: i ? i.value.trim() : '' }); C.leads = r.list; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-lead-import]').forEach(b => b.onclick = async () => { try { const r = await call('leadsImport'); C.leads = r.list; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-lead-mark]').forEach(b => b.onclick = async () => { try { C.leads = await call('leadMark', { id: b.dataset.leadMark, status: b.dataset.status }); rerender(); } catch (e) { window.toast && window.toast(e.message); } });

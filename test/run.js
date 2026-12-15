@@ -2062,6 +2062,139 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// #27 Coder in his own projects: a separate copy on a new branch, Claude Code changes it, his tests run, a pull request after his OK.
+{
+  const K = require('../src/coder');
+  const os = require('os');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  // His machine: a home folder with Projects\shop (on GitHub, with tests) and code\notes (no tests, not on GitHub).
+  function machine() {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-code-'));
+    const shop = path.join(home, 'Projects', 'shop');
+    fs.mkdirSync(path.join(shop, 'node_modules', 'left-pad'), { recursive: true });
+    fs.writeFileSync(path.join(shop, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
+    fs.writeFileSync(path.join(shop, 'package.json'), JSON.stringify({ name: 'shop', scripts: { test: 'node test.js' } }));
+    fs.writeFileSync(path.join(shop, 'test.js'), "const fs = require('fs'); if (fs.existsSync('broken.txt')) { console.log('1 test failed'); process.exit(1); } console.log('all good');");
+    fs.writeFileSync(path.join(shop, '.gitignore'), 'node_modules\n');
+    fs.writeFileSync(path.join(shop, 'app.js'), 'console.log("shop");\n');
+    g(shop, 'init', '-q', '-b', 'main'); g(shop, 'add', '-A'); g(shop, 'commit', '-q', '-m', 'first');
+    g(shop, 'remote', 'add', 'origin', 'https://github.com/vijay/shop.git');
+    fs.writeFileSync(path.join(shop, 'app.js'), 'console.log("his unsaved work");\n');   // he is in the middle of something
+    const notes = path.join(home, 'code', 'notes');
+    fs.mkdirSync(notes, { recursive: true }); fs.writeFileSync(path.join(notes, 'a.md'), '# notes\n');
+    g(notes, 'init', '-q', '-b', 'main'); g(notes, 'add', '-A'); g(notes, 'commit', '-q', '-m', 'first');
+    fs.mkdirSync(path.join(home, 'Projects', 'shop-copy-not-git'), { recursive: true });
+    return { home, shop, notes };
+  }
+  test('coder: projects are the folders with Git in his code folders; names match the way he says them', () => {
+    const { home, shop } = machine();
+    const list = K.findProjects(K.DEFAULT_ROOTS.map(r => path.join(home, r)));
+    assert.deepEqual(list.map(p => [p.name, p.repo]), [['notes', ''], ['shop', 'vijay/shop']]);
+    assert.equal(K.matchProject(list, 'the Shop project').dir, path.resolve(shop));
+    assert.equal(K.matchProject(list, 'Notes repo').name, 'notes');
+    assert.equal(K.matchProject(list, 'astraconnect'), null);
+    assert.equal(K.githubRepo('git@github.com:VijayAstranovain/jarvis.git'), 'VijayAstranovain/jarvis');
+    assert.equal(K.githubRepo('https://gitlab.com/a/b.git'), '');
+    assert.equal(K.testCommand(shop).label, 'npm test');
+    assert.equal(K.testCommand(path.join(home, 'code', 'notes')), null);
+    assert.equal(K.slugOf('Add a dark-mode switch to the header, please!'), 'add-a-dark-mode-switch-to');
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  atest('coder: a change is made in a copy on a new branch, tested, and sent as a pull request; his folder is never touched', async () => {
+    const { home, shop } = machine();
+    const bare = path.join(home, 'remote.git'); execFileSync('git', ['init', '-q', '--bare', bare]);
+    const prompts = [], calls = [];
+    let write = { 'header.js': 'module.exports = "dark";\n' };
+    const C = K.createCoder({
+      roots: () => K.DEFAULT_ROOTS.map(r => path.join(home, r)),
+      stateFile: path.join(home, 'state', 'code.json'), workRoot: path.join(home, 'Documents', 'Jarvis', 'code'),
+      claude: async (prompt, dir) => { prompts.push([prompt, dir]); for (const [f, t] of Object.entries(write)) fs.writeFileSync(path.join(dir, f), t); return 'I added a dark mode switch to the header.'; },
+      githubToken: owner => owner === 'vijay' ? 'ghp_secret123' : '',
+      api: async (token, method, p, body) => { calls.push([token, method, p, body]); return { number: 7, html_url: 'https://github.com/vijay/shop/pull/7' }; },
+      pushUrl: () => bare, openExternal: async u => calls.push(['open', u])
+    });
+    assert.equal(await C.change({ project: 'shop', task: 'add a dark mode switch to the header' }),
+      'W1 is ready in shop: changed header.js, and its tests pass. I added a dark mode switch to the header. Say "show me the changes", or "open the pull request" to send it to GitHub.');
+    const [prompt, dir] = prompts[0];
+    assert.match(prompt, /Task: add a dark mode switch to the header/); assert.match(prompt, /Don't commit, push/); assert.match(prompt, /secrets/);
+    assert.ok(dir.startsWith(path.join(home, 'Documents', 'Jarvis', 'code')));
+    // His folder: same branch, his unsaved work still there, no new file.
+    assert.equal(g(shop, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+    assert.equal(fs.readFileSync(path.join(shop, 'app.js'), 'utf8'), 'console.log("his unsaved work");\n');
+    assert.ok(!fs.existsSync(path.join(shop, 'header.js')));
+    // The branch has exactly the change (not his packages).
+    assert.deepEqual(g(shop, 'show', '--name-only', '--format=', 'jarvis/add-a-dark-mode-switch-to').split('\n'), ['header.js']);
+    assert.match(g(shop, 'log', '-1', '--format=%B', 'jarvis/add-a-dark-mode-switch-to'), /Made by Jarvis with Claude Code/);
+    assert.match(C.context(), /^W1 · shop · “add a dark mode switch to the header” · tests pass · ready$/);
+    // The OK card says what will be sent.
+    const [card] = C.expand([{ type: 'code_pr', ref: 'that' }]);
+    assert.equal(card.ref, 'W1'); assert.equal(card.detail, 'shop: add a dark mode switch to the header\n1 file changed · tests pass · to vijay/shop (main)');
+    assert.equal(require('../src/actions').describe(card), 'Open a pull request on GitHub for W1\n\nshop: add a dark mode switch to the header\n1 file changed · tests pass · to vijay/shop (main)');
+    // Pull request: pushed with his token as a header (never stored), opened, and shown.
+    assert.equal(await C.pr({ ref: 'W1' }), "Pull request #7 is open on vijay/shop. I've opened it for you.");
+    assert.equal(execFileSync('git', ['--git-dir', bare, 'rev-parse', '--verify', 'jarvis/add-a-dark-mode-switch-to'], { encoding: 'utf8' }).trim(), g(shop, 'rev-parse', 'jarvis/add-a-dark-mode-switch-to'));
+    const [token, method, p, body] = calls[0];
+    assert.deepEqual([token, method, p, body.head, body.base, body.title], ['ghp_secret123', 'POST', '/repos/vijay/shop/pulls', 'jarvis/add-a-dark-mode-switch-to', 'main', 'Add a dark mode switch to the header']);
+    assert.match(body.body, /\*\*Tests:\*\* pass/); assert.match(body.body, /`header\.js`/);
+    assert.deepEqual(calls[1], ['open', 'https://github.com/vijay/shop/pull/7']);
+    assert.ok(!fs.readFileSync(path.join(shop, '.git', 'config'), 'utf8').includes('ghp_secret123') && !fs.readFileSync(path.join(home, 'state', 'code.json'), 'utf8').includes('ghp_secret123'));
+    assert.equal(await C.pr({ ref: 'W1' }), "W1 already has pull request #7; I've opened it.");
+    // A change that breaks his tests is kept, and said plainly.
+    write = { 'broken.txt': 'x' };
+    assert.match(await C.change({ project: 'shop', task: 'try something risky' }), /^W2 is ready in shop: changed broken\.txt, but its tests fail, so have a look first\. /);
+    assert.match(C.jobs()[1].testTail, /1 test failed/);
+    assert.match(C.expand([{ type: 'code_discard', ref: 'W2' }])[0].detail, /tests FAIL/);
+    // Throwing it away removes the copy and its branch; his packages are still there.
+    assert.equal(await C.discard({ ref: 'W2' }), 'W2 is gone; shop is as it was.');
+    assert.ok(!fs.existsSync(C.jobs()[1].dir)); assert.equal(g(shop, 'branch', '--list', 'jarvis/try-something-risky'), '');
+    assert.ok(fs.existsSync(path.join(shop, 'node_modules', 'left-pad', 'index.js')));
+    // Nothing changed: nothing kept. Claude Code failing: nothing kept either.
+    write = {};
+    assert.equal(await C.change({ project: 'shop', task: 'make it nicer' }), 'Claude Code looked at shop but changed nothing: I added a dark mode switch to the header.');
+    assert.equal(g(shop, 'branch', '--list', 'jarvis/make-it-nicer'), '');
+    const F = K.createCoder({ roots: () => [path.join(home, 'Projects')], stateFile: path.join(home, 'state', 'x.json'), workRoot: path.join(home, 'w'), claude: async () => { throw new Error('signed out'); } });
+    await assert.rejects(F.change({ project: 'shop', task: 'fix the cart' }), /Claude Code couldn't finish that: signed out/);
+    assert.equal(g(shop, 'worktree', 'list').split('\n').length, 2);   // his folder and W1's copy only
+    await assert.rejects(F.change({ project: 'astraconnect', task: 'fix it' }), /I couldn't find a project called astraconnect\. Your projects: shop\./);
+    await assert.rejects(F.change({ project: 'shop', task: '' }), /Tell me what to change/);
+    // A project that isn't on GitHub keeps its branch; no account means he is told where to add it.
+    const N = K.createCoder({ roots: () => [path.join(home, 'code')], stateFile: path.join(home, 'state', 'n.json'), workRoot: path.join(home, 'w'), claude: async (_p, d) => { fs.writeFileSync(path.join(d, 'b.md'), 'b'); return ''; }, api: async () => ({}) });
+    assert.equal(await N.change({ project: 'notes', task: 'add b' }), 'W1 is ready in notes: changed b.md, and there are no tests I could run. Say "show me the changes", or "open the pull request" to send it to GitHub.');
+    await assert.rejects(N.pr({}), /notes isn't on GitHub/);
+    assert.match(C.list(), /^2 projects: notes and shop\. Waiting: W1 in shop \(pull request open\)\.$/);
+    for (const j of C.jobs().concat(N.jobs())) if (j.status !== 'discarded') { try { fs.unlinkSync(path.join(j.dir, 'node_modules')); } catch {} }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  test('coder: Jarvis knows the actions; changing, sending and throwing away always ask first', () => {
+    const A = require('../src/actions'); const I = require('../src/intents');
+    assert.deepEqual(A.normalize(['code_list', 'code_change', 'code_show', 'code_pr', 'code_discard'].map(type => ({ type, risky: false }))).map(a => a.risky), [false, true, false, true, true]);
+    assert.match(A.describe({ type: 'code_change', project: 'shop', task: 'add a dark mode switch' }), /^Change shop with Claude Code: add a dark mode switch\n\(on a new branch in a separate copy; your own folder isn't touched\)$/);
+    { const p = require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { code: 'W1 · shop · ready' }); assert.match(p, /"code_change"/); assert.match(p, /Code changes waiting[^\n]*\nW1 · shop/); }
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"code_change"/);
+    const q = s => { const p = I.match(s); return p && p.actions[0] ? p.actions[0] : null; };
+    assert.deepEqual(q('Jarvis, in the astraconnect project, add a dark mode switch'), { type: 'code_change', project: 'astraconnect', task: 'add a dark mode switch' });
+    assert.deepEqual(q('in my website repo fix the broken contact form'), { type: 'code_change', project: 'website', task: 'fix the broken contact form' });
+    assert.deepEqual(q('open the pull request'), { type: 'code_pr', ref: 'that' });
+    assert.deepEqual(q('send it to GitHub'), { type: 'code_pr', ref: 'that' });
+    assert.equal(q('show me the changes').type, 'code_show');
+    assert.equal(q('throw that change away').type, 'code_discard');
+    assert.equal(q('what projects do I have').type, 'code_list');
+    assert.equal(q('check my github').type, 'github_overview');   // unchanged
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /code: coder\.context\(\)/); assert.match(main, /normalize\(coder\.expand\(homeplus\.expand/); assert.match(main, /codeFolders: 'str'/);
+    for (const c of ['codeProjects', 'codeShow', 'codeAsk', 'codePr', 'codeDiscard']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+    // Claude Code may edit and run the project's own tools, but never git.
+    const b = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
+    assert.match(b, /async function codeTask[\s\S]*'--disallowedTools', q\('Bash\(git:\*\)'\)/);
+  });
+  atest('coder: the executor runs the coder', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ coder: { change: async a => { seen.push(a.task); return 'c'; }, list: () => 'l', pr: async a => 'p ' + a.ref } });
+    assert.equal(await ex({ type: 'code_change', project: 'shop', task: 't' }), 'c'); assert.equal(await ex({ type: 'code_list' }), 'l'); assert.equal(await ex({ type: 'code_pr', ref: 'W1' }), 'p W1'); assert.deepEqual(seen, ['t']);
+  });
+}
+
 atest('brain: a per-minute limit that clears in seconds is waited out once; a daily one is not', async () => {
   const B = require('../src/brain'); const real = global.fetch; const calls = [];
   const reply = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => body, json: async () => JSON.parse(body) });
