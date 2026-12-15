@@ -72,8 +72,8 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [x] #24 Skill 47: Scenes. 'Good night', 'I'm home', 'Leaving' run a set of actions. **Via Hermes (#51):** Through Hermes's Home Assistant link.
 - [x] #25 Skill 20: Accountant's helper. Invoices and GST mails into a monthly sheet.
 - [x] #26 Skill 21: Sales lead finder. Connects to Astra Intelligence for leads and tracks replies.
-- [ ] #27 Skill 27: Coder in your own projects. Opens repos, makes changes with Claude Code, runs them, opens a pull request.
-- [ ] #28 Skill 28: Project manager. Tasks across clients, deadlines, weekly status.
+- [x] #27 Skill 27: Coder in your own projects. Opens repos, makes changes with Claude Code, runs them, opens a pull request.
+- [x] #28 Skill 28: Project manager. Tasks across clients, deadlines, weekly status.
 - [ ] #29 Skill 29: Customer support agent. Answers client email and WhatsApp from notes; hands hard ones to Vijay.
 - [ ] #30 Skill 30: Copywriter. Posts, ad copy, brochures, website text in Vijay's style.
 - [ ] #31 Skill 31: Designer's helper. Social images, thumbnails, banners.
@@ -126,3 +126,5 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - 13 Dec: fix (PR #90, v0.6.31): a dropped or slow mail connection no longer closes Jarvis (seen on the Windows test machine).
 - 14 Dec: #25 Accountant's helper (PR #91, v0.6.32). 'Put this month's invoices in the sheet' reads bill, invoice, receipt and GST portal mails from every mailbox into Documents › Jarvis › accounts › GST 2026-12.csv (GSTIN, taxable value, CGST/SGST/IGST, total; dollar bills apart), PDFs saved beside it, only new bills added; 'how much GST did I pay last month?'; Settings › Bills & GST. Reads only.
 - 14 Dec: #26 Sales lead finder (PR #92, v0.6.33). 'Find 10 leads for dentists in Hyderabad' asks Astra Intelligence through its leads link (Settings › Leads, key on the PC) or reads an exported file; new ones only (L1, L2 …); 'follow up with L2' puts it on the WhatsApp follow-ups (asks before sending); a WhatsApp or mail from a contacted lead marks it replied. Also: the brain waits out a short Groq per-minute limit once.
+- 15 Dec: #27 Coder in your own projects (PR #93, v0.6.34). 'In the astraconnect project, add a dark mode switch': after his OK, Claude Code changes a separate copy on a new branch (Documents › Jarvis › code; his own folder untouched), his tests run, kept as W1; 'show me the changes' opens VS Code; 'open the pull request' pushes with his GitHub account and opens the PR (asks first); 'throw that change away' (asks first). Settings › Projects. Also: the live checks wait out Groq's per-minute limit once.
+- 15 Dec: #28 Project manager (PR #94, v0.6.35). 'Add a task for Acme: send the quote by Friday' (T1, T2 …); 'what's due this week', 'anything late', 'T3 is done', 'move T3 to Monday'; late and due-today said once a day or in the briefing; 'weekly status' writes a page per week in Documents › Jarvis › status (per client: done, open, late, next week), by itself every Friday from 4 PM. Settings › Tasks.
