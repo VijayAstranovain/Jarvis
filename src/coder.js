@@ -111,6 +111,15 @@ function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runP
     if (r.code !== 0) throw new Error(`Git said: ${clip(r.out.split('\n').filter(Boolean).pop() || 'it failed', 160)}`);
     return r.out;
   }
+  // Removes a copy and (unless it went to GitHub) its branch. On Windows a file can be held for a moment
+  // (a virus scan of the new files): then the folder is removed with retries and git is told it is gone.
+  async function removeCopy(projectDir, dir, branch) {
+    unlinkModules(dir);
+    const r = await run('git', ['worktree', 'remove', '--force', dir], { cwd: projectDir });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch {}
+    if (r.code !== 0) await run('git', ['worktree', 'prune'], { cwd: projectDir });
+    if (branch) await run('git', ['branch', '-D', branch], { cwd: projectDir });
+  }
   const find = (list, ref) => {
     const r = String(ref || '').trim().toLowerCase();
     const open = list.filter(j => j.status === 'ready' || j.status === 'pr');
@@ -156,7 +165,7 @@ function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runP
       fs.mkdirSync(workRoot, { recursive: true });
       unlinkModules(dir); fs.rmSync(dir, { recursive: true, force: true });   // a copy left over from an interrupted run
       await git(['worktree', 'add', '-b', branch, dir, 'HEAD'], p.dir);
-      const drop = async () => { unlinkModules(dir); await run('git', ['worktree', 'remove', '--force', dir], { cwd: p.dir }); await run('git', ['branch', '-D', branch], { cwd: p.dir }); fs.rmSync(dir, { recursive: true, force: true }); };
+      const drop = () => removeCopy(p.dir, dir, branch);
       // His installed packages are shared with the copy (a link), so its tests can run without installing anything.
       try { if (fs.existsSync(path.join(p.dir, 'node_modules')) && !fs.existsSync(path.join(dir, 'node_modules'))) fs.symlinkSync(path.join(p.dir, 'node_modules'), path.join(dir, 'node_modules'), 'junction'); } catch {}
       let summary;
@@ -234,10 +243,7 @@ function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runP
     async discard({ ref = '' } = {}) {
       const jobs = load(), j = find(jobs, ref);
       if (!j) throw new Error('There is no change to throw away.');
-      unlinkModules(j.dir);
-      await run('git', ['worktree', 'remove', '--force', j.dir], { cwd: j.projectDir });
-      if (j.status !== 'pr') await run('git', ['branch', '-D', j.branch], { cwd: j.projectDir });
-      try { fs.rmSync(j.dir, { recursive: true, force: true }); } catch {}
+      await removeCopy(j.projectDir, j.dir, j.status === 'pr' ? '' : j.branch);
       j.status = 'discarded'; save(jobs);
       return `${j.id} is gone; ${j.project} is as it was.`;
     }

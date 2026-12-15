@@ -348,8 +348,10 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       await js(`document.querySelector('[data-code-rescan]').click()`); await wait(800);
       ok(await js(`document.querySelector('#code-jobs').dataset.count === '1' && /Tests pass/.test(document.querySelector('#code-jobs').textContent) && !!document.querySelector('[data-code-pr="W1"]')`), 'the change waits with Show, Pull request and Throw away');
       await shot(settings, 'settings-projects');
-      await js(`document.querySelector('[data-code-discard="W1"]').click()`); await wait(1500);
-      ok(await js(`document.querySelector('#code-jobs').dataset.count === '0'`) && g('branch', '--list', 'jarvis/*') === '' && fs.existsSync(path.join(proj, 'node_modules')), 'Throw away removes the copy and its branch, and leaves his packages');
+      await js(`document.querySelector('[data-code-discard="W1"]').click()`);
+      for (let i = 0; i < 20 && await js(`document.querySelector('#code-jobs').dataset.count`) !== '0'; i++) await wait(500);   // removing the copy takes a few seconds on Windows
+      const left = g('branch', '--list', 'jarvis/*'), jobs = J.coder.jobs();
+      ok(await js(`document.querySelector('#code-jobs').dataset.count === '0'`) && left === '' && fs.existsSync(path.join(proj, 'node_modules')), `Throw away removes the copy and its branch, and leaves his packages (${jobs.map(j => j.id + ' ' + j.status).join(', ')}; branches: ${left || 'none'}; toast: ${await js(`(document.querySelector('.toast') || {}).textContent || ''`).catch(() => '')})`);
       J.fakeClaude = null;
     }
     // #25 Bills & GST: a month's bills (here put in directly; no mailbox on the test machine) show with totals and an Open sheet button;
