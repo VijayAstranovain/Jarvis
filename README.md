@@ -101,6 +101,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Tasks across clients: "Jarvis, add a task for Acme: send the revised quote by Friday"
+
+- **Add by voice** (*"add a task for Sri Homes to send the site visit report on 22 December"*, *"add a task to renew the domain by end of month"*) or in **Settings › Tasks**. Each gets a number (T1, T2 …). Deadlines can be a day, a date (20 December, 20/12) or *end of week / end of month*.
+- *"What's due this week?"*, *"anything late?"*, *"what are my tasks for Acme?"*: short spoken answers, late ones first. *"T3 is done"*, *"move T3 to Monday"*.
+- **Once a day** (or in your morning briefing) he tells you what is late and what is due today.
+- **Weekly status**: *"weekly status"* (or the button in Settings › Tasks) writes a page in Documents › Jarvis › status with, for each client, what got done this week, what is open, what is late and what is due next week, and says it in two sentences. Every Friday afternoon it is written by itself. Nothing is sent to anyone; the list stays on your PC.
+
 ## Your own code: "Jarvis, in the astraconnect project, add a dark mode switch"
 
 - **He knows your projects**: every folder with Git in it under your usual code places (source\repos, Projects, code, Documents\GitHub, Desktop) and any folder you add in **Settings › Projects**. *"What projects do I have?"*

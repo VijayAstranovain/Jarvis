@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -353,6 +353,24 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       const left = g('branch', '--list', 'jarvis/*'), jobs = J.coder.jobs();
       ok(await js(`document.querySelector('#code-jobs').dataset.count === '0'`) && left === '' && fs.existsSync(path.join(proj, 'node_modules')), `Throw away removes the copy and its branch, and leaves his packages (${jobs.map(j => j.id + ' ' + j.status).join(', ')}; branches: ${left || 'none'}; toast: ${await js(`(document.querySelector('.toast') || {}).textContent || ''`).catch(() => '')})`);
       J.fakeClaude = null;
+    }
+    // #28 Tasks: added from the page (grouped by client, deadline shown), late ones said in one line, Done, and the weekly status page.
+    {
+      const J = global.jarvisSmoke;
+      await js(`document.querySelector('[data-v="tasks"]').click()`); await wait(500);
+      ok(await js(`document.querySelector('#task-list').dataset.count === '0' && !!document.querySelector('[data-task-add]') && !!document.querySelector('[data-task-status]')`), 'Tasks page has the form, an empty list and Weekly status');
+      await js(`document.querySelector('[data-task-title]').value = 'Send the revised quote'; document.querySelector('[data-task-client]').value = 'Acme'; document.querySelector('[data-task-due]').value = 'today'; document.querySelector('[data-task-add]').click()`); await wait(800);
+      J.taskStore.add({ title: 'Logo drafts', client: 'Acme', due: '2026-01-05' });
+      await js(`document.querySelector('[data-task-title]').value = 'Site visit report'; document.querySelector('[data-task-client]').value = 'Sri Homes'; document.querySelector('[data-task-due]').value = 'friday'; document.querySelector('[data-task-add]').click()`); await wait(800);
+      ok(await js(`document.querySelector('#task-list').dataset.count === '3' && /Acme/.test(document.querySelector('#task-list').textContent) && /Sri Homes/.test(document.querySelector('#task-list').textContent) && /Today/.test(document.querySelector('#task-list').textContent) && /Late/.test(document.querySelector('#task-list').textContent)`), 'tasks show grouped by client with Today and Late');
+      ok(/^One task is late: T2 Logo drafts for Acme \(was due .*\); due today: T1 Send the revised quote for Acme\.$/.test(require('../src/tasks').dueLine(J.taskStore)), 'the late and due line he hears once a day');
+      await shot(settings, 'settings-tasks');
+      await js(`document.querySelector('[data-task-done="T1"]').click()`); await wait(800);
+      ok(await js(`document.querySelector('#task-list').dataset.count === '2'`), 'Done takes a task off the list');
+      await js(`document.querySelector('[data-task-status]').click()`); await wait(1000);
+      const statusDir = path.join(filesHome, 'Documents', 'Jarvis', 'status');
+      const page = fs.existsSync(statusDir) ? fs.readdirSync(statusDir).filter(f => /^Week of .*\.md$/.test(f)) : [];
+      ok(page.length === 1 && /## Acme[\s\S]*Done this week[\s\S]*Send the revised quote[\s\S]*Logo drafts[\s\S]*late/.test(fs.readFileSync(path.join(statusDir, page[0]), 'utf8')), 'Weekly status writes the page with done, open and late per client (' + (page[0] || 'none') + ')');
     }
     // #25 Bills & GST: a month's bills (here put in directly; no mailbox on the test machine) show with totals and an Open sheet button;
     // the sheet is written for Excel; "how much GST" answers from it; Collect asks for a mailbox when none is connected.

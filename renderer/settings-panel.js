@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    tasks: { nav: 'Tasks', icon: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), title: 'Tasks', intro: 'Your tasks across clients, with deadlines, kept on this PC. Jarvis tells you once a day what is late or due, and writes a weekly status page every Friday afternoon. Nothing is sent to anyone.' },
     leads: { nav: 'Leads', icon: ic('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M11 8v6M8 11h6"/>'), title: 'Leads', intro: 'Sales leads from Astra Intelligence’s Lead Finder, kept on this PC. Jarvis chases them on WhatsApp through your follow-ups and tells you when one replies. Every message waits for your OK.' },
     projects: { nav: 'Projects', icon: ic('<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>'), title: 'Projects', intro: 'Your own code. Say “in astraconnect, add a dark mode switch”: Claude Code makes the change in a separate copy on a new branch, your tests run, and a pull request goes to GitHub only after your OK. Your own folder is never touched.' },
     invoices: { nav: 'Bills & GST', icon: ic('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h6M9 16h3"/>'), title: 'Bills & GST', intro: 'Your bill, invoice and GST mails from every mailbox, in one sheet per month that opens in Excel. Jarvis only reads; nothing is paid or filed.' },
@@ -298,6 +299,26 @@
       ].join('');
     }
 
+    if (v === 'tasks') {
+      const T = C.tasks || { open: [], done: [], clients: [], today: '' };
+      const day = k => k ? new Date(k + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
+      const due = t => !t.due ? '' : t.due < T.today ? `<span class="pill"><i></i>Late · ${day(t.due)}</span>` : t.due === T.today ? '<span class="pill ok"><i></i>Today</span>' : `<span class="pill"><i></i>${day(t.due)}</span>`;
+      const groups = [...new Set(T.open.map(t => t.client || ''))];
+      return [
+        group('Add a task', [
+          `<div class="srow col"><div class="stext"><div class="stitle">New task</div><div class="sdesc">Or say “add a task for Acme: send the quote by Friday”. Deadline: a day, a date like 20 December, or end of month.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-task-title placeholder="Send the revised quote"><input class="f txt" data-task-client placeholder="Client" list="task-clients"><datalist id="task-clients">${T.clients.map(c => `<option value="${esc(c)}">`).join('')}</datalist><input class="f txt" data-task-due placeholder="Friday"><button data-task-add>Add</button></div></div>`
+        ]),
+        `<div id="task-list" data-count="${T.open.length}">` + (T.open.length
+          ? groups.map(c => group(esc(c || 'Own work'), T.open.filter(t => (t.client || '') === c).map(t => row(`${esc(t.id)} · ${esc(t.title)} ${due(t)}`, '', `<div class="btns"><button class="ghost" data-task-done="${esc(t.id)}">Done</button><button class="ghost" data-task-remove="${esc(t.id)}">Remove</button></div>`)))).join('')
+          : group('', [row('Nothing open', 'Tasks you add, by voice or above, show here grouped by client.', '')])) + '</div>',
+        group('Weekly status', [
+          row('This week', 'Per client: what got done, what is open and what is late. Saved in Documents › Jarvis › status; written by itself on Friday afternoon.', '<button data-task-status>Write it now</button>'),
+          ...(T.done.length ? [row('Done lately', T.done.slice(0, 5).map(t => esc(t.title) + (t.client ? ' · ' + esc(t.client) : '')).join('<br>'), '')] : [])
+        ])
+      ].join('');
+    }
+
     if (v === 'projects') {
       const P = C.code || { projects: [], jobs: [] };
       const tests = { passed: '<span class="pill ok"><i></i>Tests pass</span>', failed: '<span class="pill"><i></i>Tests fail</span>', none: '<span class="pill"><i></i>No tests run</span>' };
@@ -536,6 +557,11 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    const taskCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.tasks = { open: r.open, done: r.done, clients: r.clients, today: r.today }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-task-add]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; taskCall(b, 'taskAdd', { title: v('[data-task-title]').trim(), client: v('[data-task-client]').trim(), due: v('[data-task-due]').trim() }); });
+    q('[data-task-done]').forEach(b => b.onclick = () => taskCall(b, 'taskDone', { id: b.dataset.taskDone }));
+    q('[data-task-remove]').forEach(b => b.onclick = () => taskCall(b, 'taskRemove', { id: b.dataset.taskRemove }));
+    q('[data-task-status]').forEach(b => b.onclick = () => taskCall(b, 'taskStatus'));
     const codeCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.code = { projects: r.projects, jobs: r.jobs }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('[data-code-rescan]').forEach(b => b.onclick = () => codeCall(b, 'codeProjects'));
     q('[data-code-ask]').forEach(b => b.onclick = () => { const p = document.querySelector('[data-code-project]'), t = document.querySelector('[data-code-task]'); codeCall(b, 'codeAsk', { project: p ? p.value : '', task: t ? t.value.trim() : '' }); });

@@ -104,6 +104,12 @@ const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 
 const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 // Website security check (#18): only what any visitor sees; a polite report saved in Documents\Jarvis\audits.
+// Project manager (#28): tasks across clients with deadlines, on this PC; a weekly status page in Documents\Jarvis\status.
+const tasksLib = require('./src/tasks');
+const taskStore = tasksLib.createTasks({ file: path.join(store.dir, 'tasks.json') });
+const taskDir = () => path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'status');
+const tasks = tasksLib.createTaskActions({ store: taskStore, reportDir: taskDir(), openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f), owner: () => cfg.reportFrom || '', company: () => cfg.reportCompany || '' });
+const taskContext = () => taskStore.open().slice(0, 15).map(t => `${t.id} · ${t.title}${t.client ? ' · ' + t.client : ''}${t.due ? ' · due ' + t.due : ''}`).join('\n');
 // Coder in his own projects (#27): Claude Code changes a separate copy of the project on a new branch, his tests run,
 // and a pull request goes out with his own GitHub account only after his OK.
 const coderLib = require('./src/coder');
@@ -317,7 +323,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -469,6 +475,7 @@ async function briefingText() {
     try { parts.push((await calendar.day('today')).text); } catch (e) { parts.push(`I couldn't read your calendar: ${reply.reason(e)}.`); }
   } else parts.push('Your calendar is not connected yet; add it in Settings, Calendar.');
   if (followupStore.due().length) { parts.push(followups.list()); nudgedFollowups(true); }
+  { const t = tasksLib.dueLine(taskStore); if (t) { parts.push(t); nudgedTasks(true); } }
   if (contentPlan.between(today(), today() + '~').length) parts.push(await social.calendar({ range: 'today' }).catch(() => ''));
   if (cfg.hermes !== false && await hermes.health().catch(() => false)) {
     try {
@@ -552,6 +559,35 @@ function followupTick() {
   const line = followups.list();
   send('alert', { title: 'Follow-ups due', detail: line, level: 'amber' });
   log(`followups: ${due.length} due`);
+  say(line);
+}
+
+// Tasks (#28): late and due today, once a day like the follow-ups; Friday from 4 PM the week's status page is written
+// by itself and a card says so.
+const taskNudgeFile = () => path.join(store.dir, 'tasks-nudge.json');
+const taskNudge = () => { try { return JSON.parse(fs.readFileSync(taskNudgeFile(), 'utf8')); } catch { return {}; } };
+function nudgedTasks(set = false) {
+  if (set) { try { fs.writeFileSync(taskNudgeFile(), JSON.stringify({ ...taskNudge(), day: today() })); } catch {} return true; }
+  return taskNudge().day === today();
+}
+function taskTick() {
+  const d = new Date();
+  if (d.getDay() === 5 && d.getHours() >= 16 && taskNudge().week !== today() && taskStore.list().length) {
+    try { fs.writeFileSync(taskNudgeFile(), JSON.stringify({ ...taskNudge(), week: today() })); } catch {}
+    const r = tasksLib.weeklyReport(taskStore, { dir: taskDir(), owner: cfg.reportFrom || '', company: cfg.reportCompany || '' });
+    send('alert', { title: 'Weekly status is ready', detail: r.said, level: 'green' });
+    log('tasks: weekly status written');
+  }
+  const line = tasksLib.dueLine(taskStore);
+  if (!line || nudgedTasks()) return;
+  const [hh, mm] = String(cfg.briefingTime || '08:30').split(':').map(Number);
+  if (d.getHours() * 60 + d.getMinutes() < (hh || 0) * 60 + (mm || 0) || d.getHours() >= 20) return;
+  const here = !(cfg.presence && cfg.camera !== false) || lastSeen.present;
+  if (!here || sleeping || busy || quiet() || briefingNow) return;
+  if (cfg.morningBriefing !== false && calendar.ready() && d.getHours() < 12 && lastBriefed() !== today()) return;   // the morning briefing says it
+  nudgedTasks(true);
+  send('alert', { title: 'Tasks', detail: line, level: 'amber' });
+  log('tasks: nudged');
   say(line);
 }
 
@@ -642,7 +678,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -741,7 +777,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1327,6 +1363,7 @@ async function testMany(list) {
 }
 
 // Settings › Projects: what he has and what is waiting. Folders only; nothing secret.
+function taskState() { const all = taskStore.list(); return { today: taskStore.today(), open: taskStore.open(), done: all.filter(t => t.status === 'done').slice(-10).reverse(), clients: taskStore.clients() }; }
 function codeState() { return { projects: coder.projects().slice(0, 60).map(p => ({ name: p.name, dir: p.dir, repo: p.repo })), jobs: coder.jobs().filter(j => j.status !== 'discarded').slice(-12).reverse().map(j => ({ id: j.id, project: j.project, task: j.task, files: j.files.length, tests: j.tests, status: j.status, prUrl: j.prUrl || '', prNumber: j.prNumber || 0 })) }; }
 function setupAccountsIpc() {
   const h = (ch, fn) => ipcMain.handle('acc:' + ch, async (_e, arg) => {
@@ -1390,6 +1427,7 @@ function setupAccountsIpc() {
       followups: followupStore.open(),
       leads: leadStore.list().slice(-60).reverse(),
       code: codeState(),
+      tasks: taskState(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1465,6 +1503,10 @@ function setupAccountsIpc() {
   h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
   h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
+  h('taskAdd', ({ title = '', client = '', due = '' } = {}) => ({ said: tasks.add({ title, client, due }), ...taskState() }));
+  h('taskDone', ({ id } = {}) => ({ said: tasks.done({ ref: id }), ...taskState() }));
+  h('taskRemove', ({ id } = {}) => { taskStore.remove(id); return taskState(); });
+  h('taskStatus', async () => { const r = tasksLib.weeklyReport(taskStore, { dir: taskDir(), owner: cfg.reportFrom || '', company: cfg.reportCompany || '' }); if (!process.env.JARVIS_SMOKE) await shell.openPath(r.file); return { said: r.said, file: path.basename(r.file), ...taskState() }; });
   h('codeProjects', () => codeState());
   h('codeShow', async ({ id } = {}) => ({ said: await coder.show({ ref: id }), ...codeState() }));
   // "Change it" goes through Jarvis like a spoken request, so the OK card shows on the face first. Pull request and Throw away are taps on the change itself: that tap is his OK.
@@ -1516,7 +1558,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
-  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); }
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak

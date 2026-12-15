@@ -9,6 +9,17 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Project manager (#28): "add a task for Acme: send the quote by Friday", "what's due this week", "T3 is done", "weekly status".
+  if ((m = t.match(/^(?:please )?(?:add|create|put|new)(?: a| an| the)? (?:task|to-?do)(?: to my list)?(?: for ([\w&'. -]{2,30}?)(?:\s*[:,-]\s*|\s+to\s+)|\s*[:,-]\s*|\s+(?:to\s+)?)(.{3,})$/i)) && !/^for\b/i.test(m[2])) {
+    let title = m[2].replace(/^(?:that i need to |i need to )/i, ''), due = '';
+    const d = title.match(/^(.+?)\s+(?:by|before|due|on)\s+(.{3,30})$/i) || title.match(/^(.+?)\s+(today|tomorrow|this week|next week|end of (?:the )?(?:week|month))$/i);
+    if (d && require('./tasks').dueKey(d[2])) { title = d[1]; due = d[2]; }
+    return plan('', [{ type: 'task_add', title, client: (m[1] || '').trim(), due }]);
+  }
+  if (/^(?:please )?(?:give me |write |make |prepare |do )?(?:the |my )?weekly (?:status|report|update)(?: report)?$|^how is (?:the|my) week going$/i.test(t)) return plan('', [{ type: 'task_status' }]);
+  if ((m = t.match(/^(?:mark |tick )?(t\d{1,4})(?: as)?(?: is)? (?:done|finished|complete|completed)$|^(?:mark|tick) (t\d{1,4})(?: as)? (?:done|finished|complete|completed)$/i))) return plan('', [{ type: 'task_done', ref: (m[1] || m[2]).toUpperCase() }]);
+  if ((m = t.match(/^(?:what(?:'s| is)|anything|is anything|what do i have) (due|late|overdue|open|pending)(?: (today|tomorrow|this week|next week))?(?: for ([\w&'. -]{2,30}))?$/i))) return plan('', [{ type: 'task_list', client: (m[3] || '').trim(), range: /late|overdue/i.test(m[1]) ? 'late' : (m[2] || (/due/i.test(m[1]) ? 'week' : 'open')).toLowerCase() }]);
+  if ((m = t.match(/^(?:what are |show |list |read )?(?:my |the )?(?:open )?tasks(?: for ([\w&'. -]{2,30}))?$/i))) return plan('', [{ type: 'task_list', client: (m[1] || '').trim(), range: 'open' }]);
   // Coder (#27): "in the astraconnect project, add a dark mode switch", "open the pull request", "show me the changes".
   if ((m = t.match(/^(?:please )?(?:in|on|for) (?:my |the |our )?([\w.-]+(?: [\w.-]+)?) (?:project|repo|repository|code)[,:]?\s+(.{6,})$/i))) return plan('', [{ type: 'code_change', project: m[1], task: m[2].replace(/^(?:please |can you |could you )/i, '') }]);
   if (/^(?:please )?(?:open|make|create|raise|send) (?:a |the |my )?(?:pull request|pr)(?: for (?:it|that|this|the change))?(?: on github)?$|^send (?:it|that|the change) to github$/i.test(t)) return plan('', [{ type: 'code_pr', ref: 'that' }]);
