@@ -101,6 +101,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Copywriter: "Jarvis, write an Instagram post about our Diwali offer: 20% off website design"
+
+- **Posts** (Instagram, Facebook, LinkedIn, X), **ad copy** (headlines and descriptions that fit Google and Facebook), **brochure text**, **website text** (with SEO title and meta description), **captions**, **taglines**, **marketing emails** and **reel scripts**. By voice or in **Settings › Copywriter**.
+- Written **the way you write** (Settings › Like me) and **only from your facts**: what you say, plus your Support notes (prices, services, hours). Anything missing comes back as *[price]* or *[phone]* for you to fill in; nothing is invented.
+- Each piece gets a number (P1, P2 …), is saved in Documents › Jarvis › copy and put on your clipboard. *"Make P1 shorter"*, *"P1 in Telugu"*, *"more formal"* writes a new version.
+- *"Post P1 on Facebook"* goes through your Facebook Page connection and asks first. Nothing is posted by itself.
+
 ## Client questions: "Jarvis, answer my client messages"
 
 - **Your notes** in **Settings › Support**: services, prices, hours, address, how to pay, delivery times. Or say *"for clients: we're closed on Sundays"*. Answers come only from these notes; nothing is made up.

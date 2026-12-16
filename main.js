@@ -185,6 +185,15 @@ async function siteAudit(url) {
 // what he chose last time. It never answers for him: risky actions still wait for his own yes.
 const twinLib = require('./src/twin');
 const twin = twinLib.createTwin({ file: path.join(store.dir, 'like-me.json') });
+// Copywriter (#30): posts, ads, brochures and website text in his style, from his own facts; saved in Documents\Jarvis\copy.
+const copyLib = require('./src/copywriter');
+const copyStore = copyLib.createCopy({ file: path.join(store.dir, 'copy.json') });
+const copyDir = () => path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'copy');
+let copyThink = prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 1500, timeoutMs: 120000 });
+const copywriter = copyLib.createCopyActions({
+  store: copyStore, think: p => copyThink(p), dir: copyDir(), copy: t => clipboard.writeText(t), openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f),
+  twin: () => twin.context(cfg.name), facts: () => supportStore.notes(), name: () => cfg.name || 'sir', company: () => cfg.reportCompany || '', today: () => today()
+});
 // Customer support (#29): client questions on WhatsApp and mail answered from his notes; hard ones handed to him.
 const supportLib = require('./src/support');
 const supportStore = supportLib.createSupport({ file: path.join(store.dir, 'support.json') });
@@ -338,7 +347,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -693,7 +702,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -792,7 +801,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -804,7 +813,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
 
     const speaking = early ? early.done : say(plan.say);
     const sceneStates = (plan.actions || []).some(a => a && a.type === 'scene') && homeSvc.ready(cfg) ? await homeSvc.haFetch(cfg, '/api/states').catch(() => []) : [];
-    const list = actions.normalize(supportLib.expand(coder.expand(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' })), support));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
+    const list = actions.normalize(copyLib.expand(supportLib.expand(coder.expand(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' })), support), copyStore));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
     const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
@@ -1398,6 +1407,7 @@ async function testMany(list) {
 }
 
 // Settings › Projects: what he has and what is waiting. Folders only; nothing secret.
+function copyState() { return { pieces: copyStore.list().slice(-12).reverse().map(p => ({ id: p.id, kind: p.kind, platform: p.platform, topic: p.topic, text: p.text.slice(0, 600), file: path.basename(p.file || '') })) }; }
 function supportState() { return { notes: supportStore.notes(), open: supportStore.open().slice().reverse(), sent: supportStore.list().filter(t => t.status === 'sent').slice(-8).reverse() }; }
 function taskState() { const all = taskStore.list(); return { today: taskStore.today(), open: taskStore.open(), done: all.filter(t => t.status === 'done').slice(-10).reverse(), clients: taskStore.clients() }; }
 function codeState() { return { projects: coder.projects().slice(0, 60).map(p => ({ name: p.name, dir: p.dir, repo: p.repo })), jobs: coder.jobs().filter(j => j.status !== 'discarded').slice(-12).reverse().map(j => ({ id: j.id, project: j.project, task: j.task, files: j.files.length, tests: j.tests, status: j.status, prUrl: j.prUrl || '', prNumber: j.prNumber || 0 })) }; }
@@ -1465,6 +1475,7 @@ function setupAccountsIpc() {
       code: codeState(),
       tasks: taskState(),
       support: supportState(),
+      copy: copyState(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1540,6 +1551,10 @@ function setupAccountsIpc() {
   h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
   h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
+  h('copyWrite', async ({ kind = '', topic = '', platform = '' } = {}) => ({ said: await copywriter.write({ kind, topic, platform }), ...copyState() }));
+  h('copyClip', ({ id } = {}) => { const p = copyStore.find(id); if (!p) throw new Error('That piece is gone.'); clipboard.writeText(p.text); return { said: `${p.id} is on your clipboard.`, ...copyState() }; });
+  h('copyOpen', async ({ id } = {}) => ({ said: await copywriter.open({ ref: id }), ...copyState() }));
+  h('copyRemove', ({ id } = {}) => { copyStore.remove(id); return copyState(); });
   h('supportNotes', ({ text = '' } = {}) => { supportStore.setNotes(text); return supportState(); });
   h('supportCheck', async () => ({ said: await support.check(), ...supportState() }));
   // Send is a tap on the answer itself, after reading it: that tap is his OK.

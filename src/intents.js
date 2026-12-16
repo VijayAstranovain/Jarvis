@@ -9,6 +9,14 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Copywriter (#30): "write an Instagram post about our Diwali offer", "make P1 shorter", "post P1 on Facebook".
+  if ((m = t.match(/^(?:please )?(?:write|draft|create|make|give me)(?: me)? (?:an? |some |the |\d+ |five |ten |three )?((?:(?:instagram|insta|facebook|fb|linkedin|twitter|whatsapp|youtube|google|meta) )?(?:post|ad copy|ads?|brochure(?: text)?|flyer|website (?:text|copy)|landing page(?: text)?|home ?page(?: text)?|captions?|taglines?|slogans?|newsletter|marketing email|(?:reel|video) script))(?: for (?:instagram|insta|facebook|fb|linkedin|twitter|google))?\s+(?:about|on|for)\s+(.{3,})$/i))) {
+    const k = require('./copywriter').kindOf(m[1] + ' ' + (t.match(/ for (instagram|insta|facebook|fb|linkedin|twitter|google)\b/i) || ['', ''])[1]);
+    return plan('', [{ type: 'copy_write', kind: k.kind, platform: k.platform, topic: m[2] }]);
+  }
+  if ((m = t.match(/^(?:please )?(?:make|rewrite|redo|write) (p\d{1,4})(?: again)? (.{3,})$/i))) return plan('', [{ type: 'copy_revise', ref: m[1].toUpperCase(), how: m[2] }]);
+  if ((m = t.match(/^(?:please )?post (p\d{1,4})(?: on (?:my )?(?:facebook|fb)(?: page)?)?(?: now)?$/i))) return plan('', [{ type: 'copy_post', ref: m[1].toUpperCase(), when: 'now' }]);
+  if ((m = t.match(/^(?:please )?(?:open|show(?: me)?) (p\d{1,4})$/i))) return plan('', [{ type: 'copy_open', ref: m[1].toUpperCase() }]);
   // Customer support (#29): "answer my client messages", "send S1", "send the answers", "I'll handle S2", "for clients: …".
   if (/^(?:please )?(?:answer|check|reply to|handle|go through)(?: my| the| all)? (?:new )?(?:client|customer|support)(?: messages| questions| queries| enquiries| inquiries| mails| emails)?$|^(?:any|are there any) (?:new )?(?:client|customer|support) (?:messages|questions|queries|enquiries|inquiries)(?: today)?$/i.test(t)) return plan('', [{ type: 'support_check' }]);
   if ((m = t.match(/^(?:please )?send (?:the )?(?:answer(?: to)? |reply(?: to)? )?(s\d{1,4})$/i))) return plan('', [{ type: 'support_send', ref: m[1].toUpperCase() }]);
