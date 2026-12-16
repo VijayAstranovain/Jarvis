@@ -2182,7 +2182,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.equal(q('what projects do I have').type, 'code_list');
     assert.equal(q('check my github').type, 'github_overview');   // unchanged
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(main, /code: coder\.context\(\)/); assert.match(main, /normalize\(coder\.expand\(homeplus\.expand/); assert.match(main, /codeFolders: 'str'/);
+    assert.match(main, /code: coder\.context\(\)/); assert.match(main, /normalize\((?:supportLib\.expand\()?coder\.expand\(homeplus\.expand/); assert.match(main, /codeFolders: 'str'/);
     for (const c of ['codeProjects', 'codeShow', 'codeAsk', 'codePr', 'codeDiscard']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
     // Claude Code may edit and run the project's own tools, but never git.
     const b = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
@@ -2270,6 +2270,104 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   atest('tasks: the executor runs the task list', async () => {
     const ex = require('../src/actions').createExecutor({ tasks: { add: a => 'a ' + a.title, status: async () => 's' } });
     assert.equal(await ex({ type: 'task_add', title: 'x' }), 'a x'); assert.equal(await ex({ type: 'task_status' }), 's');
+  });
+}
+
+// #29 Customer support agent: client questions answered from his notes; money, complaints and the unknown go to him.
+{
+  const S = require('../src/support');
+  const mk = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-support-')); return S.createSupport({ file: path.join(dir, 'support.json') }); };
+  const NOTES = 'Website design from 25,000 rupees, ready in 3 weeks. Hours 10 to 7, Monday to Saturday. Pay by UPI.';
+  test('support: money, anger, cancelling and the law always go to him; his own words too', () => {
+    assert.equal(S.hardReason('Can I get my money back please'), 'asks for a refund');
+    assert.equal(S.hardReason('Any discount if I pay today?'), 'wants a discount');
+    assert.equal(S.hardReason('Worst service, very disappointed'), 'has a complaint');
+    assert.equal(S.hardReason('I want to cancel my order'), 'wants to cancel');
+    assert.equal(S.hardReason('I will send a legal notice'), 'raises something legal');
+    assert.equal(S.hardReason('What time do you open?'), '');
+    assert.equal(S.hardReason('Can we do a site visit Sunday?', 'site visit, partnership'), 'mentions site visit');
+  });
+  test('support: only chats and mail are looked at; codes, bank and delivery notices never', () => {
+    const g = S.gather({ inbox: [
+      { ref: 'N1', app: 'WhatsApp', title: 'Ravi', body: 'What are your hours?' },
+      { ref: 'N2', app: 'WhatsApp', title: 'HDFC', body: '123456 is your OTP. Do not share' },
+      { ref: 'N3', app: 'Teams', title: 'Kiran', body: 'standup?' },
+      { ref: 'N4', app: 'Outlook', title: 'Meena', body: 'Need a website quote' }
+    ], mail: [{ from: 'Priya', fromAddress: 'priya@acme.in', subject: 'Website', snippet: 'How long does it take?', accountId: 'a1', messageId: '<m1>', unread: true },
+      { from: 'Amazon', fromAddress: 'no-reply@amazon.in', subject: 'Delivered', snippet: 'Your parcel', unread: true }] });
+    assert.deepEqual(g.map(m => `${m.channel}:${m.from}`), ['WhatsApp:Ravi', 'email:Meena', 'email:Priya']);
+    assert.deepEqual(g[0].route, { via: 'notify', ref: 'N1', name: 'Ravi' });
+    assert.equal(g[2].route.via, 'mail'); assert.equal(g[2].route.fromAddress, 'priya@acme.in'); assert.equal(g[2].route.messageId, '<m1>');
+  });
+  test('support: a muddled brain answer is handed to him, never sent', () => {
+    assert.deepEqual(S.parseDrafts('garbage', 2).map(d => d.hand), [true, true]);
+    const d = S.parseDrafts('Here: [{"i":1,"client":true,"hand":false,"answer":"We are open 10 to 7.","why":"hours"},{"i":2,"client":false}]', 3);
+    assert.equal(d[0].hand, false); assert.equal(d[0].answer, 'We are open 10 to 7.'); assert.equal(d[1].client, false); assert.equal(d[2].hand, true);
+    assert.equal(S.parseDrafts('[{"i":1,"client":true,"hand":false,"answer":""}]', 1)[0].hand, true);   // no answer = his
+  });
+  test('support: the brain is told to use only his notes, never invent, and write like him', () => {
+    const p = S.prompt({ name: 'Vijay', company: 'Astranova', notes: NOTES, twin: 'How Vijay writes: short, signs "Thanks, Vijay"', messages: [{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }] });
+    assert.match(p, /ONLY his notes/); assert.match(p, /Never invent prices/); assert.match(p, /25,000/); assert.match(p, /Thanks, Vijay/); assert.match(p, /1\. WhatsApp from Ravi: hours\?/);
+  });
+  atest('support: drafts what the notes cover, hands over the rest, skips friends, asks before sending', async () => {
+    const store = mk(); store.setNotes(NOTES);
+    const sent = []; let prompts = 0;
+    const msgs = [
+      { channel: 'WhatsApp', from: 'Ravi', body: 'What are your hours?', route: { via: 'notify', ref: 'N1' } },
+      { channel: 'WhatsApp', from: 'Janu', body: 'Bring milk', route: { via: 'notify', ref: 'N2' } },
+      { channel: 'email', from: 'Priya', subject: 'Refund', body: 'I want a refund for the logo', route: { via: 'mail', fromAddress: 'p@x.in' } },
+      { channel: 'WhatsApp', from: 'Meena', body: 'Do you build mobile apps?', route: { via: 'notify', ref: 'N4' } }
+    ];
+    const A = S.createSupportActions({ store, messages: async () => msgs, sendReply: async (t, text) => { sent.push([t.from, text, t.route.via]); },
+      think: async () => { prompts++; return '[{"i":1,"client":true,"hand":false,"answer":"Hi Ravi, we are open 10 to 7, Monday to Saturday.","why":"hours"},{"i":2,"client":false},{"i":3,"client":true,"hand":false,"answer":"Sure, refund done","why":"refund"},{"i":4,"client":true,"hand":true,"answer":"","why":"asks about mobile apps, not in your notes"}]'; } });
+    const said = await A.check();
+    assert.equal(prompts, 1);
+    assert.match(said, /drafted an answer for Ravi \(S1\)/); assert.match(said, /These need you: Priya \(mail\) asks for a refund \(S2\) and Meena asks about mobile apps, not in your notes \(S3\)/);
+    assert.deepEqual(store.open().map(t => `${t.id} ${t.from} ${t.status}`), ['S1 Ravi draft', 'S2 Priya handed', 'S3 Meena handed']);
+    assert.equal(store.find('S2').answer, '');   // the brain's refund promise is thrown away
+    assert.match(await A.check(), /No new client questions\. Still waiting: S1 Ravi \(answer ready\)/);   // seen once, never twice
+    assert.match(A.preview({ ref: 'all' }), /^S1 to Ravi:\nHi Ravi, we are open 10 to 7/);
+    assert.equal(S.expand([{ type: 'support_send', ref: 'S1' }], A)[0].preview.split('\n')[0], 'S1 to Ravi:');
+    await assert.rejects(A.send({ ref: 'S2' }), /S2 needs you to say what to answer/);
+    assert.equal(await A.send({ ref: 'S2', text: 'Hi Priya, I will call you today.' }), 'Answered Priya.');
+    assert.match(await A.send({ ref: 'all' }), /Answered Ravi/);
+    assert.deepEqual(sent, [['Priya', 'Hi Priya, I will call you today.', 'mail'], ['Ravi', 'Hi Ravi, we are open 10 to 7, Monday to Saturday.', 'notify']]);
+    assert.match(A.done({ ref: 'Meena' }), /S3 from Meena is off my list/);
+    assert.equal(store.open().length, 0);
+    await assert.rejects(A.send({ ref: 'all' }), /No answers are waiting/);
+    A.note({ text: 'Site visits are free' }); assert.match(store.notes(), /- Site visits are free$/);
+  });
+  atest('support: without notes nothing is drafted; a brain failure never answers anyone', async () => {
+    const store = mk();
+    const A = S.createSupportActions({ store, messages: async () => [{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }], think: async () => { throw new Error('down'); }, sendReply: async () => {} });
+    assert.match(await A.check(), /Add your prices, hours and services in Settings, Support/);
+    store.setNotes(NOTES);
+    const made = await A.triage([{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }, { channel: 'WhatsApp', from: 'Sam', body: 'I want my money back' }]);
+    assert.deepEqual(made.map(t => `${t.from} ${t.status}`), ['Sam handed']);   // the plain chat stays a notification
+  });
+  test('support: voice commands, the OK card, the brain and the app are wired', () => {
+    const q = t => (require('../src/intents').match(t) || { actions: [{}] }).actions[0];
+    assert.deepEqual(q('answer my client messages'), { type: 'support_check' });
+    assert.deepEqual(q('any customer questions'), { type: 'support_check' });
+    assert.deepEqual(q('send S1'), { type: 'support_send', ref: 'S1' });
+    assert.deepEqual(q('send the answers'), { type: 'support_send', ref: 'all' });
+    assert.deepEqual(q("I'll handle S2"), { type: 'support_done', ref: 'S2' });
+    assert.deepEqual(q('for clients: we are closed on Sundays'), { type: 'support_note', text: 'we are closed on Sundays' });
+    assert.equal(q('send the follow-ups').type, 'followup_send');
+    const { normalize, describe } = require('../src/actions');
+    assert.equal(normalize([{ type: 'support_send', ref: 'S1', risky: false }])[0].risky, true);
+    assert.equal(normalize([{ type: 'support_check' }])[0].risky, false);
+    assert.match(describe({ type: 'support_send', ref: 'S1', preview: 'S1 to Ravi:\nWe are open' }), /^Send this answer\n\nS1 to Ravi:\nWe are open/);
+    assert.match(buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { support: 'S1 · WhatsApp · Ravi · answer ready' }), /Client messages waiting[\s\S]*S1 · WhatsApp/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /support_check/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /support: support\.context\(\)/); assert.match(main, /supportLib\.expand\(/); assert.match(main, /supportSoon\(item\)/); assert.match(main, /cfg\.supportAuto === false/);
+    for (const c of ['supportNotes', 'supportCheck', 'supportSend', 'supportDone']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+    assert.equal(require('../config.example.json').supportAuto, true);
+  });
+  atest('support: the executor runs the support agent', async () => {
+    const ex = require('../src/actions').createExecutor({ support: { check: async () => 'c', send: async a => 's ' + a.ref } });
+    assert.equal(await ex({ type: 'support_check' }), 'c'); assert.equal(await ex({ type: 'support_send', ref: 'S1' }), 's S1');
   });
 }
 

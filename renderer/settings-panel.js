@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    support: { nav: 'Support', icon: ic('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>'), title: 'Customer support', intro: 'Client questions on WhatsApp and mail, answered from your notes in your style. Money, refunds, complaints and anything not in your notes come to you. Every answer waits for your OK.' },
     tasks: { nav: 'Tasks', icon: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), title: 'Tasks', intro: 'Your tasks across clients, with deadlines, kept on this PC. Jarvis tells you once a day what is late or due, and writes a weekly status page every Friday afternoon. Nothing is sent to anyone.' },
     leads: { nav: 'Leads', icon: ic('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M11 8v6M8 11h6"/>'), title: 'Leads', intro: 'Sales leads from Astra Intelligence’s Lead Finder, kept on this PC. Jarvis chases them on WhatsApp through your follow-ups and tells you when one replies. Every message waits for your OK.' },
     projects: { nav: 'Projects', icon: ic('<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>'), title: 'Projects', intro: 'Your own code. Say “in astraconnect, add a dark mode switch”: Claude Code makes the change in a separate copy on a new branch, your tests run, and a pull request goes to GitHub only after your OK. Your own folder is never touched.' },
@@ -299,6 +300,27 @@
       ].join('');
     }
 
+    if (v === 'support') {
+      const S = C.support || { notes: '', open: [], sent: [] };
+      const chan = t => t.channel === 'email' ? 'mail' : t.channel;
+      return [
+        group('Your notes', [
+          `<div class="srow col"><div class="stext"><div class="stitle">What clients should be told</div><div class="sdesc">Services, prices, hours, address, how to pay, delivery times, policies. Answers come only from this. Or say “for clients: we’re closed on Sundays”.</div></div><textarea class="f" rows="7" style="min-height:150px" data-support-notes placeholder="Astranova, Hyderabad. Website design from ₹25,000, ready in 3 weeks. Hours 10 to 7, Monday to Saturday. Site visits are free. Pay by UPI or bank transfer.">${esc(S.notes)}</textarea></div>`
+        ]),
+        group('How it works', [
+          row('Draft answers as messages come in', 'A card shows the answer; say “send S1” or tap Send. Off: only when you say “answer my client messages”.', `<button class="sw ${C.cfg.supportAuto !== false ? 'on' : ''}" role="switch" aria-checked="${C.cfg.supportAuto !== false}" data-k="supportAuto"><i></i></button>`),
+          row('Always hand these to me', 'Words that always come to you, separated by commas. Refunds, discounts, complaints, cancellations, payments, quotes and anything legal always do.', text('supportHandoff', 'site visit, partnership')),
+          row('Look now', 'Reads new WhatsApp and mail messages and drafts answers.', '<button data-support-check>Check messages</button>')
+        ]),
+        `<div id="support-list" data-count="${S.open.length}">` + group('Waiting', S.open.length
+          ? S.open.map(t => row(`${esc(t.id)} · ${esc(t.from || 'Unknown')} · ${esc(chan(t))} ${t.status === 'handed' ? '<span class="pill"><i></i>Needs you</span>' : '<span class="pill ok"><i></i>Answer ready</span>'}`,
+              `“${esc(String(t.body).slice(0, 220))}”<br>${t.status === 'handed' ? esc(t.why || 'Not in your notes') : '<b>Answer:</b> ' + esc(t.answer)}`,
+              `<div class="btns">${t.status === 'draft' ? `<button data-support-send="${esc(t.id)}">Send</button>` : ''}<button class="ghost" data-support-done="${esc(t.id)}">${t.status === 'draft' ? 'I’ll handle it' : 'Done'}</button></div>`))
+          : [row('Nothing waiting', 'Client questions show here with a drafted answer or a note on why they need you.', '')]) + '</div>',
+        ...(S.sent.length ? [group('Answered lately', S.sent.slice(0, 5).map(t => row(`${esc(t.from || t.id)} · ${esc(chan(t))}`, esc(String(t.answer).slice(0, 200)), '')))] : [])
+      ].join('');
+    }
+
     if (v === 'tasks') {
       const T = C.tasks || { open: [], done: [], clients: [], today: '' };
       const day = k => k ? new Date(k + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
@@ -557,6 +579,11 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    const supportCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.support = { notes: r.notes, open: r.open, sent: r.sent }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('textarea[data-support-notes]').forEach(t => t.onchange = async () => { try { const r = await call('supportNotes', { text: t.value }); C.support = { notes: r.notes, open: r.open, sent: r.sent }; window.toast && window.toast('Saved'); } catch (e) { window.toast && window.toast(e.message); } });
+    q('[data-support-check]').forEach(b => b.onclick = () => supportCall(b, 'supportCheck'));
+    q('[data-support-send]').forEach(b => b.onclick = () => supportCall(b, 'supportSend', { id: b.dataset.supportSend }));
+    q('[data-support-done]').forEach(b => b.onclick = () => supportCall(b, 'supportDone', { id: b.dataset.supportDone }));
     const taskCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.tasks = { open: r.open, done: r.done, clients: r.clients, today: r.today }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('[data-task-add]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; taskCall(b, 'taskAdd', { title: v('[data-task-title]').trim(), client: v('[data-task-client]').trim(), due: v('[data-task-due]').trim() }); });
     q('[data-task-done]').forEach(b => b.onclick = () => taskCall(b, 'taskDone', { id: b.dataset.taskDone }));
