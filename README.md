@@ -101,6 +101,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 
 - He looks at the website only the way any visitor's browser does: its security certificate (and when it expires), whether http:// moves to https://, the security settings the site sends, software versions it shows (WordPress and plugins), unencrypted images and forms, and the domain's public email records (SPF, DMARC). He never logs in, guesses pages or passwords, or scans anything.
 - You hear a grade and the main fixes. A polite one-page report, with a simple fix for each point, is saved in Documents › Jarvis › audits, ready to send to the owner as an offer. Put your name and company on it in Settings › General.
+## Client questions: "Jarvis, answer my client messages"
+
+- **Your notes** in **Settings › Support**: services, prices, hours, address, how to pay, delivery times. Or say *"for clients: we're closed on Sundays"*. Answers come only from these notes; nothing is made up.
+- **As a WhatsApp or mail message comes in** (or when you say *"answer my client messages"*), each client question gets a number (S1, S2 …). If your notes cover it, an answer is drafted in your style and a card shows it. Family, friends and codes are left alone.
+- **Hard ones come to you**: refunds, discounts, complaints, cancelling, payments, quotes, anything legal or urgent, and anything not in your notes. Add your own words under *Always hand these to me*.
+- *"Send S1"*, *"send the answers"*, or tap **Send** on the page: it asks first, then goes back the way the message came (WhatsApp through Hermes or a ready draft, mail as a reply). *"I'll handle S2"* takes one off the list.
+
 ## Tasks across clients: "Jarvis, add a task for Acme: send the revised quote by Friday"
 
 - **Add by voice** (*"add a task for Sri Homes to send the site visit report on 22 December"*, *"add a task to renew the domain by end of month"*) or in **Settings › Tasks**. Each gets a number (T1, T2 …). Deadlines can be a day, a date (20 December, 20/12) or *end of week / end of month*.

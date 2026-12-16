@@ -68,6 +68,10 @@ const CATALOG = {
   task_done:    { risky: false, fields: '{"ref": "T3, or words from the task"} marks a task done' },
   task_move:    { risky: false, fields: '{"ref": "T3, or words from the task", "due": "the new deadline, or none"} changes a deadline' },
   task_status:  { risky: false, fields: '{} the weekly status: per client what got done, what is open and what is late; a page in Documents\\Jarvis\\status and two spoken sentences ("weekly status", "how is the week going")' },
+  support_check: { risky: false, fields: '{} reads his new WhatsApp and mail messages; client questions his support notes cover get an answer drafted in his style (refs S1, S2 …), the rest (money, refunds, complaints, promises, anything not in the notes) are handed to him ("answer my client messages", "any customer questions?")' },
+  support_send:  { risky: true,  fields: '{"ref": "S2, or the person, or all for every drafted answer", "text": "his own answer instead of the draft, if he said one"} sends the answer back the way the message came (WhatsApp or mail reply); always asks first' },
+  support_done:  { risky: false, fields: '{"ref": "S2 or the person"} takes a client message off the list ("I\'ll handle S2", "I answered Priya myself")' },
+  support_note:  { risky: false, fields: '{"text": "the fact for clients, e.g. we are closed on Sundays, site visits are free"} adds a line to his support notes that answers come from ("for clients: …", "tell customers that …")' },
   code_list:    { risky: false, fields: '{} his own code projects (folders with git on this PC) and the changes waiting (refs W1, W2 …)' },
   code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; always asks first' },
   code_show:    { risky: false, fields: '{"ref": "W1, or the project, or that"} opens the changed copy in VS Code and says which files changed' },
@@ -154,6 +158,10 @@ function describe(a) {
     case 'task_done': return `Mark ${a.ref || 'the task'} done`;
     case 'task_move': return `Move ${a.ref || 'the task'} to ${a.due || 'no deadline'}`;
     case 'task_status': return 'Write the weekly status';
+    case 'support_check': return 'Check client messages';
+    case 'support_send': return a.preview ? `Send ${a.preview.split('\n\n').length === 1 ? 'this answer' : 'these answers'}\n\n${String(a.preview).slice(0, 900)}` : `Send the answer to ${a.ref || 'the client'}${a.text ? `\n\n${String(a.text).slice(0, 400)}` : ''}`;
+    case 'support_done': return `Take ${a.ref || 'that message'} off the client list`;
+    case 'support_note': return `Add to your support notes: ${String(a.text || '').slice(0, 160)}`;
     case 'code_list': return 'Check your projects';
     case 'code_change': return `Change ${a.project || 'your project'} with Claude Code: ${String(a.task || '').slice(0, 300)}\n(on a new branch in a separate copy; your own folder isn't touched)`;
     case 'code_show': return `Show the changes${a.ref ? ' in ' + a.ref : ''}`;
@@ -253,7 +261,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -331,6 +339,10 @@ function createExecutor({ tasks, coder, leads, accountant, cameraView, scene, ho
       case 'task_add': case 'task_list': case 'task_done': case 'task_move': case 'task_status': {
         if (!tasks) throw new Error('The task list is not available here.');
         return tasks[{ task_add: 'add', task_list: 'list', task_done: 'done', task_move: 'move', task_status: 'status' }[a.type]](a);
+      }
+      case 'support_check': case 'support_send': case 'support_done': case 'support_note': {
+        if (!support) throw new Error('The support agent is not available here.');
+        return support[{ support_check: 'check', support_send: 'send', support_done: 'done', support_note: 'note' }[a.type]](a);
       }
       case 'code_list': case 'code_change': case 'code_show': case 'code_pr': case 'code_discard': {
         if (!coder) throw new Error('The coder is not available here.');

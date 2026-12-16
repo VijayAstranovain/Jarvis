@@ -42,6 +42,15 @@ function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
       return spoken + note(failed);
     },
 
+    // Unread mail from every mailbox, kept for "reply to E3", without a spoken summary (#29 support answers).
+    async unreadMail({ hours = 48 } = {}) {
+      if (!store.list('email').length) return [];
+      const { results, failed } = await mail.acrossAccounts(pick('email', 'all'), id => store.secret(id), (a, pw) => mail.unread(a, pw, { hours: Math.min(168, Number(hours) || 48) }));
+      failed.forEach(f => log(`mail ${f.account}: ${f.error}`));
+      results.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      return remember(results);
+    },
+
     async search({ account = 'all', query = '' } = {}) {
       if (!query.trim()) throw new Error('What should I search for?');
       const accs = pick('email', account);
@@ -88,9 +97,15 @@ function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
         if (!m) { await this.search({ query: who }).catch(() => ''); m = hit(lastMail); }
       }
       if (!m) throw new Error(`I don't have an email ${ref || ''} in front of me. Ask me to check mail first.`);
+      return this.replyTo(m, body);
+    },
+
+    // A reply to a mail Jarvis kept the details of: { accountId, fromAddress, subject, messageId }.
+    async replyTo(m, body = '') {
       const acc = store.get(m.accountId);
       if (!acc) throw new Error('That mailbox was removed.');
-      const subject = /^re:/i.test(m.subject) ? m.subject : 'Re: ' + m.subject;
+      if (!m.fromAddress) throw new Error("I don't have the sender's address.");
+      const subject = /^re:/i.test(m.subject || '') ? m.subject : 'Re: ' + (m.subject || '');
       await mail.send(acc, store.secret(acc.id), { to: m.fromAddress, subject, body, inReplyTo: m.messageId, references: m.messageId });
       return `Replied to ${m.fromAddress} from ${acc.meta.email}.`;
     },

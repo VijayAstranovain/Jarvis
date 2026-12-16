@@ -65,6 +65,8 @@
   "homeWatch": true,
   "tankLow": 20,
   "scenes": "",
+  "supportAuto": true,
+  "supportHandoff": "",
   "radar": {
     "enabled": false,
     "everyMinutes": 120,

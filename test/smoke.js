@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -353,6 +353,31 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       const left = g('branch', '--list', 'jarvis/*'), jobs = J.coder.jobs();
       ok(await js(`document.querySelector('#code-jobs').dataset.count === '0'`) && left === '' && fs.existsSync(path.join(proj, 'node_modules')), `Throw away removes the copy and its branch, and leaves his packages (${jobs.map(j => j.id + ' ' + j.status).join(', ')}; branches: ${left || 'none'}; toast: ${await js(`(document.querySelector('.toast') || {}).textContent || ''`).catch(() => '')})`);
       J.fakeClaude = null;
+    }
+    // #29 Support: notes saved from the page; a client question gets a drafted answer, a refund goes to him, a friend is
+    // left alone; Send (his tap) answers the client the way the message came, and the list empties.
+    {
+      const J = global.jarvisSmoke;
+      await js(`document.querySelector('[data-v="support"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('textarea[data-support-notes]') && !!document.querySelector('[data-support-check]') && document.querySelector('#support-list').dataset.count === '0'`), 'Support page has the notes, Check messages and an empty list');
+      await js(`const t = document.querySelector('textarea[data-support-notes]'); t.value = 'Website design from 25,000 rupees. Hours 10 to 7, Monday to Saturday.'; t.dispatchEvent(new Event('change'))`); await wait(800);
+      ok(/25,000/.test(J.supportStore.notes()), 'support notes are saved from the page');
+      J.inbox.add({ app: 'WhatsApp', title: 'Ravi Kumar', body: 'Hi, what are your timings?' });
+      J.inbox.add({ app: 'WhatsApp', title: 'Janu', body: 'Bring milk on the way home' });
+      J.inbox.add({ app: 'WhatsApp', title: 'Priya', body: 'I paid for the logo, I want a refund' });
+      let asked = '';
+      J.setSupportThink(async p => { asked = p; return '[{"i":1,"client":true,"hand":false,"answer":"Hi Ravi, we are open 10 to 7, Monday to Saturday.","why":"timings"},{"i":2,"client":false},{"i":3,"client":true,"hand":false,"answer":"Refund done!","why":"refund"}]'; });
+      const sent = [];
+      J.setSupportSend(async (t, text) => { sent.push(`${t.from}|${t.route.via}|${text}`); return `Sent to ${t.from} on WhatsApp.`; });
+      await js(`document.querySelector('[data-support-check]').click()`); await wait(1500);
+      const listText = await js(`document.querySelector('#support-list').textContent`);
+      ok(await js(`document.querySelector('#support-list').dataset.count === '2'`) && /Ravi Kumar[\s\S]*Answer ready[\s\S]*open 10 to 7/.test(listText) && /Priya[\s\S]*Needs you[\s\S]*asks for a refund/.test(listText) && !/Janu/.test(listText) && !/Refund done/.test(listText) && /ONLY his notes/.test(asked),
+        'Check messages drafts Ravi\'s answer, hands Priya\'s refund over, leaves Janu alone (' + listText.replace(/\s+/g, ' ').slice(0, 200) + ')');
+      await shot(settings, 'settings-support');
+      await js(`document.querySelector('[data-support-send="S1"]').click()`); await wait(1000);
+      ok(sent.length === 1 && sent[0] === 'Ravi Kumar|notify|Hi Ravi, we are open 10 to 7, Monday to Saturday.' && await js(`document.querySelector('#support-list').dataset.count === '1' && /Answered lately/.test(document.querySelector('main').textContent)`), 'Send answers Ravi the way he wrote, and it moves to Answered lately (' + sent.join(', ') + ')');
+      await js(`document.querySelector('[data-support-done="S2"]').click()`); await wait(800);
+      ok(await js(`document.querySelector('#support-list').dataset.count === '0'`) && sent.length === 1, 'Done takes Priya off the list without sending anything');
     }
     // #28 Tasks: added from the page (grouped by client, deadline shown), late ones said in one line, Done, and the weekly status page.
     {

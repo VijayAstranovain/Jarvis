@@ -185,6 +185,21 @@ async function siteAudit(url) {
 // what he chose last time. It never answers for him: risky actions still wait for his own yes.
 const twinLib = require('./src/twin');
 const twin = twinLib.createTwin({ file: path.join(store.dir, 'like-me.json') });
+// Customer support (#29): client questions on WhatsApp and mail answered from his notes; hard ones handed to him.
+const supportLib = require('./src/support');
+const supportStore = supportLib.createSupport({ file: path.join(store.dir, 'support.json') });
+let supportThink = prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 1200, timeoutMs: 90000 });
+let supportSend = async (t, text) => {
+  if (t.route && t.route.via === 'mail') return hub.replyTo(t.route, text);
+  const live = t.route && t.route.ref ? inbox.list().find(i => i.ref === t.route.ref) : null;   // still in his inbox: answer that exact message
+  if (!live && !t.from) throw new Error("I don't know who sent it any more");
+  return notifications.reply({ ref: live ? live.ref : t.from, text });
+};
+const support = supportLib.createSupportActions({
+  store: supportStore, think: p => supportThink(p), sendReply: (t, text) => supportSend(t, text),
+  messages: async () => supportLib.gather({ inbox: inbox.list(), mail: await hub.unreadMail({ hours: 48 }).catch(e => { log('support mail: ' + e.message); return hub.lastMail; }) }),
+  twin: () => twin.context(cfg.name), name: () => cfg.name || 'sir', company: () => cfg.reportCompany || '', handoff: () => cfg.supportHandoff || ''
+});
 async function learnMe(text = '') {
   if (text.trim()) twin.addSamples([text]);
   let fromMail = 0;
@@ -323,7 +338,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -678,7 +693,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -777,7 +792,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -789,7 +804,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
 
     const speaking = early ? early.done : say(plan.say);
     const sceneStates = (plan.actions || []).some(a => a && a.type === 'scene') && homeSvc.ready(cfg) ? await homeSvc.haFetch(cfg, '/api/states').catch(() => []) : [];
-    const list = actions.normalize(coder.expand(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' })));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
+    const list = actions.normalize(supportLib.expand(coder.expand(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' })), support));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first
     const outcomes = [];   // what happened to each action, for the confirmation he hears afterwards (#4)
     phase = 'acting';
     if (list.length) setState('acting');
@@ -975,11 +990,31 @@ function onNotifyLine(line) {
   if (/whatsapp/i.test(item.app)) { const f = followupStore.replied(item.title); if (f) log(`followups: ${f.id} replied on WhatsApp`); }   // they answered: off the list
   if (/whatsapp|mail|outlook|gmail/i.test(item.app)) leadReplied(item.title, /whatsapp/i.test(item.app) ? 'WhatsApp' : 'mail');
   log(`notification ${item.ref} from ${item.app}`);
+  supportSoon(item);
   send('alert', { title: item.title ? `${item.app} · ${item.title}` : item.app, detail: item.body.slice(0, 240), level: 'amber' });
   if (cfg.speakNotifications === false || sleeping) return;
   notePending.push(item);
   scheduleNoticeBrief(4000);
 }
+// Customer support (#29): a client question on WhatsApp or mail gets an answer drafted from his notes as it comes in
+// (Settings › Support can turn this off). A card shows it; nothing goes out until he says "send S1" or taps Send.
+let supportQueue = [], supportTimer = null;
+function supportSoon(item) {
+  if (cfg.supportAuto === false || !supportStore.notes()) return;
+  supportQueue.push(item);
+  clearTimeout(supportTimer);
+  supportTimer = setTimeout(() => supportRun().catch(e => log('support: ' + e.message)), 5000);
+}
+async function supportRun() {
+  const items = supportQueue.splice(0);
+  const made = await support.triage(supportLib.gather({ inbox: items }));
+  for (const t of made) {
+    log(`support: ${t.id} ${t.status}`);
+    if (t.status === 'draft') send('alert', { title: `Answer ready for ${t.from || 'a client'} · ${t.id}`, detail: `${t.answer.slice(0, 220)}\nSay “send ${t.id}”, or tap Send in Settings › Support.`, level: 'green' });
+    else send('alert', { title: `${t.from || 'A client'} needs you · ${t.id}`, detail: `${t.why}: “${t.body.slice(0, 180)}”`, level: 'amber' });
+  }
+}
+
 // Messages never talk over him. They wait until he and Jarvis have been quiet a few seconds,
 // then come as one short summary: "Chaitanya messaged you on WhatsApp about tomorrow's meeting."
 let notePending = [], noteTimer = null;
@@ -1320,7 +1355,7 @@ const SETTING_TYPES = {
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
-  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', codeFolders: 'str',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1363,6 +1398,7 @@ async function testMany(list) {
 }
 
 // Settings › Projects: what he has and what is waiting. Folders only; nothing secret.
+function supportState() { return { notes: supportStore.notes(), open: supportStore.open().slice().reverse(), sent: supportStore.list().filter(t => t.status === 'sent').slice(-8).reverse() }; }
 function taskState() { const all = taskStore.list(); return { today: taskStore.today(), open: taskStore.open(), done: all.filter(t => t.status === 'done').slice(-10).reverse(), clients: taskStore.clients() }; }
 function codeState() { return { projects: coder.projects().slice(0, 60).map(p => ({ name: p.name, dir: p.dir, repo: p.repo })), jobs: coder.jobs().filter(j => j.status !== 'discarded').slice(-12).reverse().map(j => ({ id: j.id, project: j.project, task: j.task, files: j.files.length, tests: j.tests, status: j.status, prUrl: j.prUrl || '', prNumber: j.prNumber || 0 })) }; }
 function setupAccountsIpc() {
@@ -1428,6 +1464,7 @@ function setupAccountsIpc() {
       leads: leadStore.list().slice(-60).reverse(),
       code: codeState(),
       tasks: taskState(),
+      support: supportState(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1503,6 +1540,11 @@ function setupAccountsIpc() {
   h('twinLearn', async () => { const said = await learnMe(''); return { said, ...twin.data() }; });
   h('twinForget', () => { twin.forgetChoices(); return twin.data(); });
   h('filesUndo', ({ id } = {}) => ({ said: fileClerk.undo({ id }), history: fileClerk.history() }));
+  h('supportNotes', ({ text = '' } = {}) => { supportStore.setNotes(text); return supportState(); });
+  h('supportCheck', async () => ({ said: await support.check(), ...supportState() }));
+  // Send is a tap on the answer itself, after reading it: that tap is his OK.
+  h('supportSend', async ({ id, text } = {}) => ({ said: await support.send({ ref: id, text }), ...supportState() }));
+  h('supportDone', ({ id } = {}) => ({ said: support.done({ ref: id }), ...supportState() }));
   h('taskAdd', ({ title = '', client = '', due = '' } = {}) => ({ said: tasks.add({ title, client, due }), ...taskState() }));
   h('taskDone', ({ id } = {}) => ({ said: tasks.done({ ref: id }), ...taskState() }));
   h('taskRemove', ({ id } = {}) => { taskStore.remove(id); return taskState(); });

@@ -9,6 +9,12 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Customer support (#29): "answer my client messages", "send S1", "send the answers", "I'll handle S2", "for clients: …".
+  if (/^(?:please )?(?:answer|check|reply to|handle|go through)(?: my| the| all)? (?:new )?(?:client|customer|support)(?: messages| questions| queries| enquiries| inquiries| mails| emails)?$|^(?:any|are there any) (?:new )?(?:client|customer|support) (?:messages|questions|queries|enquiries|inquiries)(?: today)?$/i.test(t)) return plan('', [{ type: 'support_check' }]);
+  if ((m = t.match(/^(?:please )?send (?:the )?(?:answer(?: to)? |reply(?: to)? )?(s\d{1,4})$/i))) return plan('', [{ type: 'support_send', ref: m[1].toUpperCase() }]);
+  if (/^(?:please )?send (?:all )?(?:the |my )?(?:drafted |client |support )?(?:answers|replies)(?: to (?:the )?clients)?$/i.test(t)) return plan('', [{ type: 'support_send', ref: 'all' }]);
+  if ((m = t.match(/^(?:i'?ll (?:handle|take|answer) (s\d{1,4})(?: myself)?|(s\d{1,4}),? i'?ll (?:handle|take|answer) (?:it|that)(?: myself)?|close (s\d{1,4}))$/i))) return plan('', [{ type: 'support_done', ref: (m[1] || m[2] || m[3]).toUpperCase() }]);
+  if ((m = t.match(/^(?:for (?:clients|customers)|tell (?:clients|customers)(?: that)?|support note)\s*[:,-]?\s*(.{6,})$/i))) return plan('', [{ type: 'support_note', text: m[1] }]);
   // Project manager (#28): "add a task for Acme: send the quote by Friday", "what's due this week", "T3 is done", "weekly status".
   if ((m = t.match(/^(?:please )?(?:add|create|put|new)(?: a| an| the)? (?:task|to-?do)(?: to my list)?(?: for ([\w&'. -]{2,30}?)(?:\s*[:,-]\s*|\s+to\s+)|\s*[:,-]\s*|\s+(?:to\s+)?)(.{3,})$/i)) && !/^for\b/i.test(m[2])) {
     let title = m[2].replace(/^(?:that i need to |i need to )/i, ''), due = '';
