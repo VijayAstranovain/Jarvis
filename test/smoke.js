@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -378,6 +378,26 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       ok(sent.length === 1 && sent[0] === 'Ravi Kumar|notify|Hi Ravi, we are open 10 to 7, Monday to Saturday.' && await js(`document.querySelector('#support-list').dataset.count === '1' && /Answered lately/.test(document.querySelector('main').textContent)`), 'Send answers Ravi the way he wrote, and it moves to Answered lately (' + sent.join(', ') + ')');
       await js(`document.querySelector('[data-support-done="S2"]').click()`); await wait(800);
       ok(await js(`document.querySelector('#support-list').dataset.count === '0'`) && sent.length === 1, 'Done takes Priya off the list without sending anything');
+    }
+    // #30 Copywriter: written from the page in his style with his support notes as facts, saved, listed, removed.
+    {
+      const J = global.jarvisSmoke;
+      await js(`document.querySelector('[data-v="copy"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('[data-copy-write]') && !!document.querySelector('[data-copy-kind]') && document.querySelector('#copy-list').dataset.count === '0'`), 'Copywriter page has the form and an empty list');
+      let asked = '';
+      J.setCopyThink(async p => { asked = p; return 'Here is your post:\n\n**Diwali** is here! 20% off website design till 31 Oct.\nCall [phone] today.\n#Diwali'; });
+      await js(`document.querySelector('[data-copy-kind]').value = 'post'; document.querySelector('[data-copy-platform]').value = 'Instagram'; document.querySelector('[data-copy-topic]').value = 'Diwali offer: 20% off website design'; document.querySelector('[data-copy-write]').click()`); await wait(1500);
+      const dir = path.join(filesHome, 'Documents', 'Jarvis', 'copy');
+      const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+      ok(await js(`document.querySelector('#copy-list').dataset.count === '1' && /P1 · Instagram post · Diwali offer/.test(document.querySelector('#copy-list').textContent) && /Diwali is here!/.test(document.querySelector('#copy-list').textContent) && !document.querySelector('#copy-list').textContent.includes('**')`)
+        && files.length === 1 && /^\d{4}-\d{2}-\d{2} post - Diwali offer 20 off website design\.txt$/.test(files[0]) && /Website design from 25,000/.test(asked) && /never invent prices/.test(asked),
+        'Write makes P1 from his notes, saves it in Documents › Jarvis › copy and lists it (' + files.join(', ') + ')');
+      await shot(settings, 'settings-copy');
+      await js(`document.querySelector('[data-copy-clip="P1"]').click()`); await wait(600);
+      const toastText = await js(`(document.querySelector('#toast') || {}).textContent || ''`);
+      ok(/P1 is on your clipboard/.test(toastText), 'Copy puts P1 on the clipboard (' + toastText + ')');
+      await js(`document.querySelector('[data-copy-remove="P1"]').click()`); await wait(600);
+      ok(await js(`document.querySelector('#copy-list').dataset.count === '0'`), 'Remove takes P1 off the list');
     }
     // #28 Tasks: added from the page (grouped by client, deadline shown), late ones said in one line, Done, and the weekly status page.
     {

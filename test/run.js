@@ -2182,7 +2182,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.equal(q('what projects do I have').type, 'code_list');
     assert.equal(q('check my github').type, 'github_overview');   // unchanged
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(main, /code: coder\.context\(\)/); assert.match(main, /normalize\((?:supportLib\.expand\()?coder\.expand\(homeplus\.expand/); assert.match(main, /codeFolders: 'str'/);
+    assert.match(main, /code: coder\.context\(\)/); assert.match(main, /normalize\((?:copyLib\.expand\()?(?:supportLib\.expand\()?coder\.expand\(homeplus\.expand/); assert.match(main, /codeFolders: 'str'/);
     for (const c of ['codeProjects', 'codeShow', 'codeAsk', 'codePr', 'codeDiscard']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
     // Claude Code may edit and run the project's own tools, but never git.
     const b = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
@@ -2368,6 +2368,73 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   atest('support: the executor runs the support agent', async () => {
     const ex = require('../src/actions').createExecutor({ support: { check: async () => 'c', send: async a => 's ' + a.ref } });
     assert.equal(await ex({ type: 'support_check' }), 'c'); assert.equal(await ex({ type: 'support_send', ref: 'S1' }), 's S1');
+  });
+}
+
+// #30 Copywriter: posts, ads, brochures and website text in his style, from his own facts, saved and on the clipboard.
+{
+  const W = require('../src/copywriter');
+  test('copy: what he asks for becomes the right kind and platform', () => {
+    const k = s => { const r = W.kindOf(s); return `${r.kind}/${r.platform}`; };
+    assert.deepEqual(['instagram post', 'linkedin post', 'google ad', 'facebook ads', 'brochure text', 'flyer', 'home page text', 'landing page', 'five taglines', 'captions', 'newsletter', 'reel script', 'insta post'].map(k),
+      ['post/instagram', 'post/linkedin', 'ad/google', 'ad/facebook', 'brochure/', 'brochure/', 'website/', 'website/', 'tagline/', 'caption/', 'email/', 'script/', 'post/instagram']);
+  });
+  test('copy: the brain writes as him, from his facts only, and leaves [placeholders] for the rest', () => {
+    const p = W.prompt({ kind: 'ad', topic: 'RankPulse for clinics', platform: 'google', name: 'Vijay', company: 'Astranova', twin: 'How Vijay writes: short, warm', facts: 'RankPulse from 4,999 a month' });
+    assert.match(p, /Vijay's copywriter at Astranova/); assert.match(p, /ad copy for google about: RankPulse for clinics/); assert.match(p, /Headlines:" 5 options of at most 30 characters/);
+    assert.match(p, /never invent prices/); assert.match(p, /\[price\]/); assert.match(p, /short, warm/); assert.match(p, /4,999 a month/);
+    assert.match(W.prompt({ kind: 'post', topic: 'x', base: 'old text', how: 'in Telugu' }), /Rewrite this earlier version: in Telugu[\s\S]*old text/);
+  });
+  test('copy: chatter, fences and markdown are cleaned off', () => {
+    assert.equal(W.clean('Sure! Here is your post:\n\n**Diwali** offer\n# Big\n'), 'Diwali offer\nBig');
+    assert.equal(W.clean('```\nLine one\n```'), 'Line one');
+  });
+  atest('copy: written, saved, on the clipboard, revised, listed and posted only through the asking post', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-copy-'));
+    const store = W.createCopy({ file: path.join(dir, 'copy.json') });
+    const clip = [], prompts = [], opened = [];
+    const A = W.createCopyActions({ store, dir: path.join(dir, 'copy'), copy: t => clip.push(t), openPath: async f => opened.push(f), today: () => '2026-12-16', name: () => 'Vijay', twin: () => 'How Vijay writes: short', facts: () => 'Website design from 25,000',
+      think: async p => { prompts.push(p); return prompts.length === 1 ? 'Here is the post:\n\nDiwali is here! 20% off website design till 31 Oct.\nCall [phone] today.\n#Diwali #WebDesign' : 'దీపావళి ఆఫర్!'; } });
+    await assert.rejects(A.write({ kind: 'post', topic: '' }), /What should it be about/);
+    const said = await A.write({ kind: 'post', platform: 'instagram', topic: 'our Diwali offer: 20% off website design' });
+    assert.match(said, /^The Instagram post is on your clipboard and saved as P1\. It starts: “Diwali is here! 20% off website design till 31 Oct\.” Fill in the bits in square brackets\.$/);
+    assert.match(prompts[0], /post for instagram about: our Diwali offer/); assert.match(prompts[0], /25,000/);
+    const f = path.join(dir, 'copy', '2026-12-16 post - our Diwali offer 20 off website design.txt');
+    assert.ok(fs.existsSync(f), fs.readdirSync(path.join(dir, 'copy')).join());
+    assert.match(fs.readFileSync(f, 'utf8'), /^Diwali is here![\s\S]*#WebDesign\r\n$/); assert.equal(clip[0].split('\n')[0], 'Diwali is here! 20% off website design till 31 Oct.');
+    assert.match(await A.revise({ ref: 'P1', how: 'in Telugu' }), /^New version P2 is on your clipboard\. It starts: “దీపావళి ఆఫర్!”$/);
+    assert.match(prompts[1], /Rewrite this earlier version: in Telugu[\s\S]*Diwali is here/);
+    assert.ok(fs.existsSync(f.replace(/\.txt$/, ' v2.txt')));
+    assert.equal(store.find('P2').from, 'P1'); assert.equal(store.find('that').id, 'P2'); assert.equal(store.find('diwali').id, 'P2');
+    assert.match(A.list(), /^Lately: P2, Instagram post about our Diwali offer[\s\S]*P1/);
+    assert.match(await A.open({ ref: 'P1' }), /P1 is open/); assert.equal(opened[0], f);
+    await assert.rejects(A.revise({ ref: 'P9' }), /P9 isn't something I wrote/);
+    assert.deepEqual(W.expand([{ type: 'copy_post', ref: 'P1' }], store)[0], { type: 'social_post', platform: 'facebook', text: store.find('P1').text, when: 'now' });
+    assert.equal(W.expand([{ type: 'copy_post', ref: 'P9' }], store)[0].type, 'copy_post');
+    assert.match(A.context(), /^P1 · Instagram post · our Diwali offer/);
+  });
+  test('copy: voice commands, the asking post, the brain and the app are wired', () => {
+    const q = t => (require('../src/intents').match(t) || { actions: [{}] }).actions[0];
+    assert.deepEqual(q('write an Instagram post about our Diwali offer'), { type: 'copy_write', kind: 'post', platform: 'instagram', topic: 'our Diwali offer' });
+    assert.deepEqual(q('write ad copy for RankPulse for clinics'), { type: 'copy_write', kind: 'ad', platform: '', topic: 'RankPulse for clinics' });
+    assert.deepEqual(q('make five taglines for Astra Connect'), { type: 'copy_write', kind: 'tagline', platform: '', topic: 'Astra Connect' });
+    assert.deepEqual(q('make P1 shorter'), { type: 'copy_revise', ref: 'P1', how: 'shorter' });
+    assert.deepEqual(q('post P1 on Facebook'), { type: 'copy_post', ref: 'P1', when: 'now' });
+    assert.equal(q('write an email to Ravi about the quote').type, undefined);   // personal mail is not copy
+    const { normalize } = require('../src/actions');
+    assert.equal(normalize([{ type: 'copy_post', ref: 'P1', risky: false }])[0].risky, true);
+    assert.equal(normalize([{ type: 'social_post', text: 'x' }])[0].risky, true);
+    assert.equal(normalize([{ type: 'copy_write', topic: 'x' }])[0].risky, false);
+    assert.match(buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { copy: 'P1 · Instagram post · diwali' }), /Copy you wrote for him lately[\s\S]*P1 · Instagram/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /copy_write/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /copy: copywriter\.context\(\)/); assert.match(main, /copyLib\.expand\(/); assert.match(main, /facts: \(\) => supportStore\.notes\(\)/);
+    for (const c of ['copyWrite', 'copyClip', 'copyOpen', 'copyRemove']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+  });
+  atest('copy: the executor runs the copywriter; an unknown piece is never posted', async () => {
+    const ex = require('../src/actions').createExecutor({ copywriter: { write: async a => 'w ' + a.topic, list: () => 'l' } });
+    assert.equal(await ex({ type: 'copy_write', topic: 'x' }), 'w x'); assert.equal(await ex({ type: 'copy_list' }), 'l');
+    await assert.rejects(ex({ type: 'copy_post', ref: 'P9' }), /P9 isn't something I wrote/);
   });
 }
 

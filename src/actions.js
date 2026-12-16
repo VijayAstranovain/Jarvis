@@ -72,6 +72,11 @@ const CATALOG = {
   support_send:  { risky: true,  fields: '{"ref": "S2, or the person, or all for every drafted answer", "text": "his own answer instead of the draft, if he said one"} sends the answer back the way the message came (WhatsApp or mail reply); always asks first' },
   support_done:  { risky: false, fields: '{"ref": "S2 or the person"} takes a client message off the list ("I\'ll handle S2", "I answered Priya myself")' },
   support_note:  { risky: false, fields: '{"text": "the fact for clients, e.g. we are closed on Sundays, site visits are free"} adds a line to his support notes that answers come from ("for clients: …", "tell customers that …")' },
+  copy_write:   { risky: false, fields: '{"kind": "post | ad | brochure | website | caption | tagline | email | script", "topic": "what it is about, with any facts he gave (offer, price, product)", "platform": "instagram | facebook | linkedin | x | google | whatsapp, if he said", "audience": "who it is for, if he said", "language": "English | Telugu | Hindi …, if he said", "length": "if he said"} writes marketing copy in his style from his own facts (no invented prices or claims), saves it (refs P1, P2 …) and puts it on the clipboard' },
+  copy_revise:  { risky: false, fields: '{"ref": "P2, or that", "how": "shorter | more formal | in Telugu | add the price … in his words"} writes a new version of a piece' },
+  copy_open:    { risky: false, fields: '{"ref": "P2, or that"} opens a piece he had written and puts it on the clipboard' },
+  copy_list:    { risky: false, fields: '{} says the pieces written lately' },
+  copy_post:    { risky: true,  fields: '{"ref": "P2, or that", "when": "now, or 2026-12-14T18:00 to schedule"} posts a written piece on his Facebook Page through the social media manager; always asks first' },
   code_list:    { risky: false, fields: '{} his own code projects (folders with git on this PC) and the changes waiting (refs W1, W2 …)' },
   code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; always asks first' },
   code_show:    { risky: false, fields: '{"ref": "W1, or the project, or that"} opens the changed copy in VS Code and says which files changed' },
@@ -162,6 +167,11 @@ function describe(a) {
     case 'support_send': return a.preview ? `Send ${a.preview.split('\n\n').length === 1 ? 'this answer' : 'these answers'}\n\n${String(a.preview).slice(0, 900)}` : `Send the answer to ${a.ref || 'the client'}${a.text ? `\n\n${String(a.text).slice(0, 400)}` : ''}`;
     case 'support_done': return `Take ${a.ref || 'that message'} off the client list`;
     case 'support_note': return `Add to your support notes: ${String(a.text || '').slice(0, 160)}`;
+    case 'copy_write': return `Write ${a.platform ? a.platform + ' ' : ''}${a.kind || 'copy'}: ${String(a.topic || '').slice(0, 120)}`;
+    case 'copy_revise': return `Rewrite ${a.ref || 'it'}${a.how ? ': ' + String(a.how).slice(0, 80) : ''}`;
+    case 'copy_open': return `Open ${a.ref || 'the copy'}`;
+    case 'copy_list': return 'Check what I wrote lately';
+    case 'copy_post': return `Post ${a.ref || 'it'} on your Facebook Page`;
     case 'code_list': return 'Check your projects';
     case 'code_change': return `Change ${a.project || 'your project'} with Claude Code: ${String(a.task || '').slice(0, 300)}\n(on a new branch in a separate copy; your own folder isn't touched)`;
     case 'code_show': return `Show the changes${a.ref ? ' in ' + a.ref : ''}`;
@@ -261,7 +271,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -340,6 +350,11 @@ function createExecutor({ support, tasks, coder, leads, accountant, cameraView, 
         if (!tasks) throw new Error('The task list is not available here.');
         return tasks[{ task_add: 'add', task_list: 'list', task_done: 'done', task_move: 'move', task_status: 'status' }[a.type]](a);
       }
+      case 'copy_write': case 'copy_revise': case 'copy_open': case 'copy_list': {
+        if (!copywriter) throw new Error('The copywriter is not available here.');
+        return copywriter[{ copy_write: 'write', copy_revise: 'revise', copy_open: 'open', copy_list: 'list' }[a.type]](a);
+      }
+      case 'copy_post': throw new Error(`${a.ref || 'That'} isn't something I wrote for you.`);   // a real piece became social_post before this
       case 'support_check': case 'support_send': case 'support_done': case 'support_note': {
         if (!support) throw new Error('The support agent is not available here.');
         return support[{ support_check: 'check', support_send: 'send', support_done: 'done', support_note: 'note' }[a.type]](a);

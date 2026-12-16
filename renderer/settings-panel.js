@@ -17,6 +17,7 @@
     radar: { nav: 'Radar', icon: ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>'), title: 'Radar', intro: 'Jarvis checks the news on things you care about and only interrupts when something big happens.' },
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
+    copy: { nav: 'Copywriter', icon: ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'), title: 'Copywriter', intro: 'Posts, ads, brochures and website text, written the way you write, from your own facts. Saved in Documents › Jarvis › copy and put on your clipboard. Nothing is posted without your OK.' },
     support: { nav: 'Support', icon: ic('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>'), title: 'Customer support', intro: 'Client questions on WhatsApp and mail, answered from your notes in your style. Money, refunds, complaints and anything not in your notes come to you. Every answer waits for your OK.' },
     tasks: { nav: 'Tasks', icon: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), title: 'Tasks', intro: 'Your tasks across clients, with deadlines, kept on this PC. Jarvis tells you once a day what is late or due, and writes a weekly status page every Friday afternoon. Nothing is sent to anyone.' },
     leads: { nav: 'Leads', icon: ic('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M11 8v6M8 11h6"/>'), title: 'Leads', intro: 'Sales leads from Astra Intelligence’s Lead Finder, kept on this PC. Jarvis chases them on WhatsApp through your follow-ups and tells you when one replies. Every message waits for your OK.' },
@@ -300,6 +301,22 @@
       ].join('');
     }
 
+    if (v === 'copy') {
+      const P = C.copy || { pieces: [] };
+      const KIND = { post: 'Post', ad: 'Ad copy', brochure: 'Brochure', website: 'Website text', caption: 'Captions', tagline: 'Taglines', email: 'Marketing email', script: 'Video script' };
+      const name = p => `${p.platform ? esc(p.platform.charAt(0).toUpperCase() + p.platform.slice(1)) + ' ' : ''}${esc(KIND[p.kind] || p.kind).toLowerCase()}`;
+      return [
+        group('Write something', [
+          `<div class="srow col"><div class="stext"><div class="stitle">What and about what</div><div class="sdesc">Or say “write an Instagram post about our Diwali offer: 20% off website design”. Put in the facts (offer, price, dates); anything missing comes back as [price] to fill in.</div></div>
+            <div class="btns fu-form"><select class="f sel" data-copy-kind>${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><input class="f txt" data-copy-platform placeholder="Instagram"><input class="f txt" data-copy-topic placeholder="Diwali offer: 20% off website design till 31 Oct"><button data-copy-write>Write</button></div></div>`,
+          row('Your style and facts', 'Written in your style from Like me, with the facts in your Support notes.', '<div class="btns"><button class="ghost" data-go="likeme">Like me</button><button class="ghost" data-go="support">Support notes</button></div>')
+        ]),
+        `<div id="copy-list" data-count="${P.pieces.length}">` + group('Written lately', P.pieces.length
+          ? P.pieces.map(p => row(`${esc(p.id)} · ${name(p)} · ${esc(p.topic)}`, esc(p.text).replace(/\n/g, '<br>'), `<div class="btns"><button data-copy-clip="${esc(p.id)}">Copy</button><button class="ghost" data-copy-open="${esc(p.id)}">Open</button><button class="ghost" data-copy-remove="${esc(p.id)}">Remove</button></div>`))
+          : [row('Nothing yet', 'What you ask for shows here, newest first. Say “make P1 shorter” or “P1 in Telugu” for a new version, “post P1 on Facebook” to post it (asks first).', '')]) + '</div>'
+      ].join('');
+    }
+
     if (v === 'support') {
       const S = C.support || { notes: '', open: [], sent: [] };
       const chan = t => t.channel === 'email' ? 'mail' : t.channel;
@@ -579,6 +596,11 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    const copyCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.copy = { pieces: r.pieces }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-copy-write]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; if (!v('[data-copy-topic]').trim()) { window.toast && window.toast('Say what it is about first'); return; } window.toast && window.toast('Writing…'); copyCall(b, 'copyWrite', { kind: v('[data-copy-kind]'), platform: v('[data-copy-platform]').trim(), topic: v('[data-copy-topic]').trim() }); });
+    q('[data-copy-clip]').forEach(b => b.onclick = () => copyCall(b, 'copyClip', { id: b.dataset.copyClip }));
+    q('[data-copy-open]').forEach(b => b.onclick = () => copyCall(b, 'copyOpen', { id: b.dataset.copyOpen }));
+    q('[data-copy-remove]').forEach(b => b.onclick = () => copyCall(b, 'copyRemove', { id: b.dataset.copyRemove }));
     const supportCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.support = { notes: r.notes, open: r.open, sent: r.sent }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('textarea[data-support-notes]').forEach(t => t.onchange = async () => { try { const r = await call('supportNotes', { text: t.value }); C.support = { notes: r.notes, open: r.open, sent: r.sent }; window.toast && window.toast('Saved'); } catch (e) { window.toast && window.toast(e.message); } });
     q('[data-support-check]').forEach(b => b.onclick = () => supportCall(b, 'supportCheck'));
