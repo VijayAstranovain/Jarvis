@@ -9,6 +9,13 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Designer's helper (#31): "make an Instagram post image for our Diwali offer", "a YouTube thumbnail for my SEO video",
+  // "make G1 blue", "G1 as a story", "open G1".
+  if ((m = t.match(/^(?:please )?(?:make|create|design|draw|give me)(?: me)? (?:an? |the |one )?((?:[\w-]+ ){0,4}?(?:image|picture|pic|graphic|creative|thumbnail|banner|poster|cover(?: image| photo)?|header image))(?: for (instagram|insta|facebook|fb|linkedin|youtube|whatsapp|twitter|my website|the website))?\s+(?:about|on|for|saying)\s+(.{3,})$/i))) {
+    return plan('', [{ type: 'design_make', size: require('./designer').sizeOf(`${m[1]} ${m[2] || ''}`), topic: m[3] }]);
+  }
+  if ((m = t.match(/^(?:please )?(?:make|redo|change|turn|draw|do) (g\d{1,4}) (?:as |into |in )?(.{2,})$/i))) return plan('', [{ type: 'design_change', ref: m[1].toUpperCase(), how: m[2] }]);
+  if ((m = t.match(/^(?:please )?(?:open|show(?: me)?) (g\d{1,4})$/i))) return plan('', [{ type: 'design_open', ref: m[1].toUpperCase() }]);
   // Copywriter (#30): "write an Instagram post about our Diwali offer", "make P1 shorter", "post P1 on Facebook".
   if ((m = t.match(/^(?:please )?(?:write|draft|create|make|give me)(?: me)? (?:an? |some |the |\d+ |five |ten |three )?((?:(?:instagram|insta|facebook|fb|linkedin|twitter|whatsapp|youtube|google|meta) )?(?:post|ad copy|ads?|brochure(?: text)?|flyer|website (?:text|copy)|landing page(?: text)?|home ?page(?: text)?|captions?|taglines?|slogans?|newsletter|marketing email|(?:reel|video) script))(?: for (?:instagram|insta|facebook|fb|linkedin|twitter|google))?\s+(?:about|on|for)\s+(.{3,})$/i))) {
     const k = require('./copywriter').kindOf(m[1] + ' ' + (t.match(/ for (instagram|insta|facebook|fb|linkedin|twitter|google)\b/i) || ['', ''])[1]);

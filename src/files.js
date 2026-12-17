@@ -279,7 +279,7 @@ function createClerk({ home, extra = () => [], journalFile, trash = null, openPa
   }
 
   return {
-    roots, allowed, folder, find, recent, open, rename, move: moveTo, sortPlan, sort, remove, undo,
+    roots, allowed, resolve, folder, find, recent, open, rename, move: moveTo, sortPlan, sort, remove, undo,
     history: () => readJournal().slice().reverse().map(e => ({ id: e.id, at: e.at, what: e.what, count: e.moves.length })),
     found: () => found.slice(),
     context: () => found.map((f, i) => `D${i + 1} · ${f.name} · ${path.basename(f.dir)}`).join('\n')

@@ -1,6 +1,6 @@
 // Jarvis for Windows: an always-on orb at the edge of the screen.
 // Wake it by saying "Jarvis", clapping twice, pressing Ctrl+Space, or clicking the orb.
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -194,6 +194,35 @@ const copywriter = copyLib.createCopyActions({
   store: copyStore, think: p => copyThink(p), dir: copyDir(), copy: t => clipboard.writeText(t), openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f),
   twin: () => twin.context(cfg.name), facts: () => supportStore.notes(), name: () => cfg.name || 'sir', company: () => cfg.reportCompany || '', today: () => today()
 });
+// Designer's helper (#31): social images, thumbnails and banners drawn on this PC in his brand colours; saved in
+// Documents\Jarvis\designs (G1, G2 …) and put on the clipboard. Nothing is posted.
+const designLib = require('./src/designer');
+const designStore = designLib.createDesigns({ file: path.join(store.dir, 'designs.json') });
+const designDir = () => path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'designs');
+let designThink = prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 700, timeoutMs: 90000 });
+// Draws a page into a PNG of exactly w×h, in a hidden window that never shows on screen.
+async function renderPng(html, w, h, file) {
+  const tmp = path.join(os.tmpdir(), `jarvis-draw-${process.pid}-${Date.now()}.html`);
+  fs.writeFileSync(tmp, html);
+  const bw = new BrowserWindow({ show: false, width: w, height: h, useContentSize: true, enableLargerThanScreen: true, skipTaskbar: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    bw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    bw.webContents.on('will-navigate', e => e.preventDefault());
+    await bw.loadFile(tmp);
+    for (let i = 0; i < 160; i++) { if (await bw.webContents.executeJavaScript('document.title').catch(() => '') === 'ready') break; await new Promise(r => setTimeout(r, 50)); }
+    const img = await bw.webContents.capturePage({ x: 0, y: 0, width: w, height: h });
+    if (img.isEmpty()) throw new Error("I couldn't draw that just now.");
+    const sz = img.getSize();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, (sz.width !== w || sz.height !== h ? img.resize({ width: w, height: h, quality: 'best' }) : img).toPNG());
+  } finally { if (!bw.isDestroyed()) bw.destroy(); fs.rmSync(tmp, { force: true }); }
+}
+const designer = designLib.createDesignActions({
+  store: designStore, think: p => designThink(p), render: renderPng, dir: designDir(),
+  copyImage: f => clipboard.writeImage(nativeImage.createFromPath(f)), openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f),
+  photoOf: ref => fileClerk.resolve(ref), brand: () => ({ colors: cfg.designColors || '', logo: cfg.designLogo || '' }),
+  facts: () => supportStore.notes(), name: () => cfg.name || 'sir', company: () => cfg.reportCompany || '', today: () => today()
+});
 // Customer support (#29): client questions on WhatsApp and mail answered from his notes; hard ones handed to him.
 const supportLib = require('./src/support');
 const supportStore = supportLib.createSupport({ file: path.join(store.dir, 'support.json') });
@@ -347,7 +376,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -702,7 +731,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -801,7 +830,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1364,7 +1393,7 @@ const SETTING_TYPES = {
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
-  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1407,6 +1436,10 @@ async function testMany(list) {
 }
 
 // Settings › Projects: what he has and what is waiting. Folders only; nothing secret.
+function designState() {
+  const thumb = f => { try { const i = nativeImage.createFromPath(f); return i.isEmpty() ? '' : i.resize({ width: 220, quality: 'good' }).toDataURL(); } catch { return ''; } };
+  return { items: designStore.list().slice(-9).reverse().map(g => ({ id: g.id, size: g.size, say: (designLib.SIZES[g.size] || {}).say || g.size, topic: g.topic, headline: (g.spec || {}).headline || '', file: path.basename(g.file || ''), thumb: g.file && fs.existsSync(g.file) ? thumb(g.file) : '' })), logo: cfg.designLogo ? path.basename(cfg.designLogo) : '' };
+}
 function copyState() { return { pieces: copyStore.list().slice(-12).reverse().map(p => ({ id: p.id, kind: p.kind, platform: p.platform, topic: p.topic, text: p.text.slice(0, 600), file: path.basename(p.file || '') })) }; }
 function supportState() { return { notes: supportStore.notes(), open: supportStore.open().slice().reverse(), sent: supportStore.list().filter(t => t.status === 'sent').slice(-8).reverse() }; }
 function taskState() { const all = taskStore.list(); return { today: taskStore.today(), open: taskStore.open(), done: all.filter(t => t.status === 'done').slice(-10).reverse(), clients: taskStore.clients() }; }
@@ -1476,6 +1509,7 @@ function setupAccountsIpc() {
       tasks: taskState(),
       support: supportState(),
       copy: copyState(),
+      designs: designState(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1555,6 +1589,17 @@ function setupAccountsIpc() {
   h('copyClip', ({ id } = {}) => { const p = copyStore.find(id); if (!p) throw new Error('That piece is gone.'); clipboard.writeText(p.text); return { said: `${p.id} is on your clipboard.`, ...copyState() }; });
   h('copyOpen', async ({ id } = {}) => ({ said: await copywriter.open({ ref: id }), ...copyState() }));
   h('copyRemove', ({ id } = {}) => { copyStore.remove(id); return copyState(); });
+  h('designMake', async ({ size = '', topic = '', style = '' } = {}) => ({ said: await designer.make({ size, topic, style }), ...designState() }));
+  h('designClip', ({ id } = {}) => { const g = designStore.find(id); if (!g || !fs.existsSync(g.file)) throw new Error('That image is gone.'); clipboard.writeImage(nativeImage.createFromPath(g.file)); return { said: `${g.id} is on your clipboard.`, ...designState() }; });
+  h('designOpen', async ({ id } = {}) => ({ said: await designer.open({ ref: id }), ...designState() }));
+  h('designRemove', ({ id } = {}) => { designStore.remove(id); return designState(); });
+  // His logo: picked in a file dialog; only the path is kept, in his local settings.
+  h('designLogo', async ({ clear = false } = {}) => {
+    if (clear) { cfg = { ...cfg, designLogo: '' }; store.save(cfg); return designState(); }
+    const r = await dialog.showOpenDialog(accountsWin, { title: 'Your logo', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+    if (!r.canceled && r.filePaths[0]) { cfg = { ...cfg, designLogo: r.filePaths[0] }; store.save(cfg); }
+    return designState();
+  });
   h('supportNotes', ({ text = '' } = {}) => { supportStore.setNotes(text); return supportState(); });
   h('supportCheck', async () => ({ said: await support.check(), ...supportState() }));
   // Send is a tap on the answer itself, after reading it: that tap is his OK.

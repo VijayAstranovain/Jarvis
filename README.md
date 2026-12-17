@@ -108,6 +108,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Each piece gets a number (P1, P2 …), is saved in Documents › Jarvis › copy and put on your clipboard. *"Make P1 shorter"*, *"P1 in Telugu"*, *"more formal"* writes a new version.
 - *"Post P1 on Facebook"* goes through your Facebook Page connection and asks first. Nothing is posted by itself.
 
+## Designer: "Jarvis, make an Instagram post image for our Diwali offer: 20% off website design"
+
+- **Social images** (Instagram square and portrait, stories and WhatsApp status, Facebook and LinkedIn posts), **YouTube thumbnails**, **banners and covers** (Facebook, LinkedIn, YouTube channel, X, website) and **A4 posters**, each at the exact size that place wants. By voice or in **Settings › Designer**.
+- Drawn on this PC in **your brand colours** with **your logo** (Settings › Designer). Say *"with D2"* to put your own photo (one the file clerk found) behind the words.
+- The words come **only from your facts**: what you say, plus your Support notes. Anything missing shows as *[price]* or *[phone]*: say what goes there and he redraws it.
+- Each image gets a number (G1, G2 …), is saved in Documents › Jarvis › designs and put on your clipboard, ready to paste. *"Make G1 blue"*, *"bigger headline on G1"*, *"G1 as a story"* makes a new version. Nothing is posted by itself.
+
 ## Client questions: "Jarvis, answer my client messages"
 
 - **Your notes** in **Settings › Support**: services, prices, hours, address, how to pay, delivery times. Or say *"for clients: we're closed on Sundays"*. Answers come only from these notes; nothing is made up.

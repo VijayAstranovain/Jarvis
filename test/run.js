@@ -2438,6 +2438,87 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// #31 Designer's helper: social images, thumbnails and banners drawn on the PC, G1, G2 …, nothing posted.
+{
+  const G = require('../src/designer');
+  test('design: what he asks for becomes the right size', () => {
+    assert.deepEqual(['instagram post image', 'youtube thumbnail', 'whatsapp status image', 'story', 'linkedin banner', 'facebook cover image', 'poster', 'banner for my website', 'twitter header', 'youtube channel banner', 'linkedin post image', 'image'].map(G.sizeOf),
+      ['instagram', 'thumbnail', 'story', 'story', 'libanner', 'fbcover', 'poster', 'banner', 'xheader', 'ytbanner', 'linkedin', 'instagram']);
+    assert.deepEqual([G.SIZES.thumbnail.w, G.SIZES.thumbnail.h, G.SIZES.story.h, G.SIZES.libanner.w], [1280, 720, 1920, 1584]);
+  });
+  test('design: the brain plans words and colours from his facts only, in his brand colours', () => {
+    const p = G.prompt({ size: 'thumbnail', topic: 'SEO tips video', name: 'Vijay', company: 'Astranova', facts: 'RankPulse from 4,999 a month', brand: ['#0b1f3a', '#f5b700'] });
+    assert.match(p, /Vijay's graphic designer at Astranova/); assert.match(p, /YouTube thumbnail image \(1280×720\) about: SEO tips video/);
+    assert.match(p, /never invent prices/); assert.match(p, /\[price\]/); assert.match(p, /4,999 a month/); assert.match(p, /brand colours: #0b1f3a, #f5b700/); assert.match(p, /JSON only/);
+    assert.match(G.prompt({ size: 'instagram', topic: 'x', base: { headline: 'Old' }, how: 'make it blue' }), /Change it: make it blue[\s\S]*"headline":"Old"/);
+  });
+  test('design: the spec is cleaned: defaults, readable text, brand colours win, nothing unsafe', () => {
+    const d = G.cleanSpec('not json', { topic: 'Open house' });
+    assert.equal(d.headline, 'Open house'); assert.equal(d.layout, 'center'); assert.equal(d.palette.length, 4);
+    const light = G.cleanSpec({ headline: 'Hi', palette: ['#ffffff', '#eeeeee', '#fafafa', '#ff0000'] });
+    assert.equal(light.palette[2], '#111111');   // white on white is never drawn
+    assert.ok(G.contrast(light.palette[2], light.palette[0]) >= 4.5);
+    const b = G.cleanSpec({ headline: 'Hi', palette: ['#ff0000'] }, { brand: G.brandColors('#0B1F3A, #F5B700, nonsense') });
+    assert.deepEqual([b.palette[0], b.palette[3], b.palette[2]], ['#0b1f3a', '#f5b700', '#ffffff']);
+    const x = G.cleanSpec({ headline: '<script>alert(1)</script> *20% OFF*', points: ['a', 'b', 'c', 'd'], layout: 'weird' });
+    assert.equal(x.points.length, 3); assert.equal(x.layout, 'center');
+    const h = G.html(x, 'thumbnail', { logo: 'file:///C:/logo.png' });
+    assert.ok(!h.includes('<script>alert')); assert.match(h, /&lt;script&gt;/); assert.match(h, /<em>20% OFF<\/em>/);
+    assert.match(h, /width:1280px;height:720px/); assert.match(h, /class="logo" src="file:\/\/\/C:\/logo.png"/); assert.match(h, /document\.title = 'ready'/);
+    assert.match(G.html(x, 'story', { photo: 'file:///C:/p.jpg' }), /class="photo"/);
+  });
+  atest('design: drawn, saved, on the clipboard, changed, resized without asking the brain again, opened and listed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-design-'));
+    const store = G.createDesigns({ file: path.join(dir, 'designs.json') });
+    const drawn = [], clip = [], opened = [], asked = [];
+    fs.writeFileSync(path.join(dir, 'site.jpg'), 'x'); fs.writeFileSync(path.join(dir, 'notes.pdf'), 'x');
+    const A = G.createDesignActions({ store, dir: path.join(dir, 'designs'), today: () => '2026-12-17', name: () => 'Vijay', facts: () => 'Website design from 25,000', brand: () => ({ colors: '#0b1f3a, #f5b700' }),
+      think: async p => { asked.push(p); return asked.length === 1 ? '{"headline":"Diwali *20% OFF*","sub":"Website design","cta":"Call [phone]","palette":["#330066","#550099","#ffffff","#ffcc00"]}' : '{"headline":"Diwali *20% OFF*","sub":"Website design","cta":"Call now"}'; },
+      render: async (html, w, h, f) => { drawn.push({ html, w, h, f }); fs.writeFileSync(f, 'png'); },
+      copyImage: f => clip.push(f), openPath: async f => opened.push(f), photoOf: ref => ({ D1: { path: path.join(dir, 'site.jpg') }, D2: { path: path.join(dir, 'notes.pdf') } })[ref] });
+    await assert.rejects(A.make({ size: 'instagram', topic: '' }), /What should the image be about/);
+    const said = await A.make({ size: 'instagram', topic: 'our Diwali offer: 20% off website design' });
+    assert.match(said, /^The Instagram post is ready as G1, 1080 by 1080, and on your clipboard: “Diwali 20% OFF — Website design”\. Say what goes in the square brackets/);
+    assert.match(asked[0], /Instagram post image/); assert.match(asked[0], /25,000/); assert.match(asked[0], /#0b1f3a/);
+    assert.equal(drawn[0].w, 1080); assert.match(drawn[0].html, /#0b1f3a/);   // his brand colour, not the brain's purple
+    const f1 = path.join(dir, 'designs', '2026-12-17 Instagram post - our Diwali offer 20 off website design.png');
+    assert.equal(drawn[0].f, f1); assert.deepEqual(clip, [f1]);
+    assert.match(await A.change({ ref: 'G1', how: 'as a story' }), /^New version G2 is ready as a story/);
+    assert.equal(asked.length, 1); assert.equal(drawn[1].h, 1920); assert.equal(store.find('G2').from, 'G1');
+    assert.match(await A.change({ ref: 'that', how: 'say call now instead' }), /New version G3 is ready and on your clipboard/);
+    assert.match(asked[1], /Change it: say call now instead/); assert.equal(store.find('G3').size, 'story');
+    assert.match(await A.make({ topic: 'the new villas', size: 'thumbnail', photo: 'D1' }), /YouTube thumbnail is ready as G4/);
+    assert.match(drawn[3].html, /site\.jpg/); assert.match(asked[2], /His own photo will be the background/);
+    await assert.rejects(A.make({ topic: 'x', photo: 'D2' }), /notes\.pdf isn't a photo/);
+    await assert.rejects(A.change({ ref: 'G9', how: 'blue' }), /G9 isn't an image I made/);
+    assert.match(await A.open({ ref: 'G1' }), /G1 is open/); assert.equal(opened[0], f1);
+    assert.match(A.list(), /^Lately: G4, YouTube thumbnail about the new villas; G3, story/);
+    assert.match(A.context(), /^G1 · Instagram post · our Diwali offer/);
+    assert.ok(store.remove('G4')); assert.equal(store.list().length, 3);
+  });
+  test('design: voice commands, the brain, the executor and the app are wired', () => {
+    const q = t => (require('../src/intents').match(t) || { actions: [{}] }).actions[0];
+    assert.deepEqual(q('make an Instagram post image for our Diwali offer: 20% off'), { type: 'design_make', size: 'instagram', topic: 'our Diwali offer: 20% off' });
+    assert.deepEqual(q('make a YouTube thumbnail for my SEO tips video'), { type: 'design_make', size: 'thumbnail', topic: 'my SEO tips video' });
+    assert.deepEqual(q('create a LinkedIn banner for Astranova'), { type: 'design_make', size: 'libanner', topic: 'Astranova' });
+    assert.deepEqual(q('make G1 blue'), { type: 'design_change', ref: 'G1', how: 'blue' });
+    assert.deepEqual(q('open G2'), { type: 'design_open', ref: 'G2' });
+    assert.equal(q('write an Instagram post about our Diwali offer').type, 'copy_write');   // words only stay with the copywriter
+    const { normalize } = require('../src/actions');
+    assert.equal(normalize([{ type: 'design_make', topic: 'x' }])[0].risky, false);
+    assert.match(buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { designs: 'G1 · Instagram post · diwali' }), /Images you made for him lately[\s\S]*G1 · Instagram/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /design_make/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /designs: designer\.context\(\)/); assert.match(main, /offscreen: true/); assert.match(main, /photoOf: ref => fileClerk\.resolve\(ref\)/);
+    for (const c of ['designMake', 'designClip', 'designOpen', 'designRemove', 'designLogo']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+  });
+  atest('design: the executor runs the designer', async () => {
+    const ex = require('../src/actions').createExecutor({ designer: { make: async a => 'm ' + a.topic, list: () => 'l' } });
+    assert.equal(await ex({ type: 'design_make', topic: 'x' }), 'm x'); assert.equal(await ex({ type: 'design_list' }), 'l');
+    await assert.rejects(require('../src/actions').createExecutor({})({ type: 'design_list' }), /designer's helper is not available/);
+  });
+}
+
 atest('brain: a per-minute limit that clears in seconds is waited out once; a daily one is not', async () => {
   const B = require('../src/brain'); const real = global.fetch; const calls = [];
   const reply = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => body, json: async () => JSON.parse(body) });
