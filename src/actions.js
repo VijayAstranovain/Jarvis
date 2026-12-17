@@ -77,6 +77,11 @@ const CATALOG = {
   copy_open:    { risky: false, fields: '{"ref": "P2, or that"} opens a piece he had written and puts it on the clipboard' },
   copy_list:    { risky: false, fields: '{} says the pieces written lately' },
   copy_post:    { risky: true,  fields: '{"ref": "P2, or that", "when": "now, or 2026-12-14T18:00 to schedule"} posts a written piece on his Facebook Page through the social media manager; always asks first' },
+  data_open:    { risky: false, fields: '{"file": "D2, a file path, words to find it (my sales sheet, the stock excel), the GST sheet, or a Google Sheets link", "sheet": "a tab name, if he said"} opens one of his Excel or CSV sheets to answer questions about (reads only)' },
+  data_ask:     { risky: false, fields: '{"question": "his question about the open sheet, complete, in his words", "chart": "true if he asked for a chart or graph"} answers from every row of the open sheet; the numbers are worked out exactly, never guessed' },
+  data_chart:   { risky: false, fields: '{"question": "what to chart, like sales by month", "kind": "bar | line | pie, if he said"} draws a chart from the open sheet, saves it (refs C1, C2 …) and opens it' },
+  data_summary: { risky: false, fields: '{} a first look at the open sheet: rows, dates, totals, the biggest names' },
+  chart_open:   { risky: false, fields: '{"ref": "C2, or that"} opens a chart made earlier' },
   design_make:  { risky: false, fields: '{"size": "instagram | portrait | story | thumbnail | facebook | linkedin | fbcover | libanner | ytbanner | xheader | banner | poster", "topic": "what it is about, with every fact he gave (offer, price, dates)", "style": "look and feel, if he said (festive, minimal, dark …)", "photo": "D2 or a file path, if he wants his own photo as the background"} draws a social image, thumbnail, banner or poster in his brand colours, saves it (refs G1, G2 …) and puts it on the clipboard' },
   design_change: { risky: false, fields: '{"ref": "G2, or that", "how": "make it blue, bigger headline, add the price … in his words", "size": "another size, if he wants the same design as a story, thumbnail, banner …", "photo": "D2 to put his photo behind it"} draws a new version of an image' },
   design_open:  { risky: false, fields: '{"ref": "G2, or that"} opens an image he had made and puts it on the clipboard' },
@@ -176,6 +181,11 @@ function describe(a) {
     case 'copy_open': return `Open ${a.ref || 'the copy'}`;
     case 'copy_list': return 'Check what I wrote lately';
     case 'copy_post': return `Post ${a.ref || 'it'} on your Facebook Page`;
+    case 'data_open': return `Open ${a.file || 'the sheet'}${a.sheet ? ` (${a.sheet})` : ''} to look at`;
+    case 'data_ask': return `Work out from the sheet: ${String(a.question || '').slice(0, 140)}`;
+    case 'data_chart': return `Chart ${String(a.question || '').slice(0, 140)}`;
+    case 'data_summary': return 'Take a first look at the sheet';
+    case 'chart_open': return `Open ${a.ref || 'the chart'}`;
     case 'design_make': return `Make ${a.size ? a.size + ' ' : 'an '}image: ${String(a.topic || '').slice(0, 120)}`;
     case 'design_change': return `New version of ${a.ref || 'the image'}${a.how ? ': ' + String(a.how).slice(0, 80) : ''}`;
     case 'design_open': return `Open ${a.ref || 'the image'}`;
@@ -279,7 +289,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -357,6 +367,10 @@ function createExecutor({ designer, copywriter, support, tasks, coder, leads, ac
       case 'task_add': case 'task_list': case 'task_done': case 'task_move': case 'task_status': {
         if (!tasks) throw new Error('The task list is not available here.');
         return tasks[{ task_add: 'add', task_list: 'list', task_done: 'done', task_move: 'move', task_status: 'status' }[a.type]](a);
+      }
+      case 'data_open': case 'data_ask': case 'data_chart': case 'data_summary': case 'chart_open': {
+        if (!analyst) throw new Error('The data analyst is not available here.');
+        return analyst[{ data_open: 'open', data_ask: 'ask', data_chart: 'chart', data_summary: 'summary', chart_open: 'openChart' }[a.type]]({ ...a, chart: a.type === 'data_chart' || a.chart === true || a.chart === 'true' });
       }
       case 'design_make': case 'design_change': case 'design_open': case 'design_list': {
         if (!designer) throw new Error("The designer's helper is not available here.");

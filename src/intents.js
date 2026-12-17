@@ -9,6 +9,11 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Data analyst (#32): "open my sales sheet", "analyse D2", "analyse <google sheet link>", "chart sales by month".
+  if ((m = t.match(/^(?:please )?(?:analy[sz]e|look at|read|load|open)(?: the| my)? (.{2,80}?) (?:sheet|spreadsheet|excel(?: sheet| file)?|xlsx|csv(?: file)?|workbook)$/i)) && !/^(google|chrome)$/i.test(m[1]) && !(/^(?:please )?open\b/i.test(t) && /\b(gst|invoices?|bills?|accounts?)\b/i.test(m[1]))) return plan('', [{ type: 'data_open', file: m[1] }]);
+  if ((m = t.match(/^(?:please )?(?:analy[sz]e|look at)(?: the)? (d\d{1,3}|https?:\/\/docs\.google\.com\/spreadsheets\/\S+)$/i))) return plan('', [{ type: 'data_open', file: m[1] }]);
+  if ((m = t.match(/^(?:please )?(?:make |draw )?(?:an? )?(bar |line |pie )?(?:chart|graph) (?:of |for |showing )?(.{3,})$/i))) return plan('', [{ type: 'data_chart', question: m[2], ...(m[1] ? { kind: m[1].trim().toLowerCase() } : {}) }]);
+  if ((m = t.match(/^(?:please )?(?:open|show(?: me)?) (c\d{1,4})$/i))) return plan('', [{ type: 'chart_open', ref: m[1].toUpperCase() }]);
   // Designer's helper (#31): "make an Instagram post image for our Diwali offer", "a YouTube thumbnail for my SEO video",
   // "make G1 blue", "G1 as a story", "open G1".
   if ((m = t.match(/^(?:please )?(?:make|create|design|draw|give me)(?: me)? (?:an? |the |one )?((?:[\w-]+ ){0,4}?(?:image|picture|pic|graphic|creative|thumbnail|banner|poster|cover(?: image| photo)?|header image))(?: for (instagram|insta|facebook|fb|linkedin|youtube|whatsapp|twitter|my website|the website))?\s+(?:about|on|for|saying)\s+(.{3,})$/i))) {

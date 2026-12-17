@@ -2519,6 +2519,128 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   });
 }
 
+// #32 Data analyst: his sheets read exactly, questions planned by the brain, numbers worked out by Jarvis, charts.
+{
+  const D = require('../src/analyst');
+  const zlib = require('zlib');
+  // A small real .xlsx, built here: a title row, a header, dates as Excel numbers with a date style, a Total row.
+  const xlsx = () => {
+    const files = {
+      '[Content_Types].xml': '<?xml version="1.0"?><Types/>',
+      'xl/workbook.xml': '<workbook><sheets><sheet name="Notes" sheetId="2" r:id="rId2"/><sheet name="Orders" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+      'xl/sharedStrings.xml': '<sst><si><t>Sales 2026</t></si><si><t>Date</t></si><si><t>Client</t></si><si><t>Amount</t></si><si><t>Status</t></si><si><r><t>Ac</t></r><r><t>me</t></r></si><si><t>Ravi &amp; Sons</t></si><si><t>Paid</t></si><si><t>Unpaid</t></si><si><t>Total</t></si></sst>',
+      'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>',
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row>'
+        + '<row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" t="s"><v>2</v></c><c r="C3" t="s"><v>3</v></c><c r="D3" t="s"><v>4</v></c></row>'
+        + '<row r="4"><c r="A4" s="1"><v>46325</v></c><c r="B4" t="s"><v>5</v></c><c r="C4"><v>12000</v></c><c r="D4" t="s"><v>7</v></c></row>'
+        + '<row r="5"><c r="A5" s="1"><v>46338</v></c><c r="B5" t="s"><v>6</v></c><c r="C5"><v>8000.5</v></c><c r="D5" t="s"><v>8</v></c></row>'
+        + '<row r="6"><c r="A6" s="1"><v>46355</v></c><c r="B6" t="inlineStr"><is><t>Acme</t></is></c><c r="C6"><v>5000</v></c><c r="D6" t="s"><v>8</v></c></row>'
+        + '<row r="7"><c r="A7" t="s"><v>9</v></c><c r="C7"><f>SUM(C4:C6)</f><v>25000.5</v></c></row></sheetData></worksheet>',
+      'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c><c r="B1" t="inlineStr"><is><t>b</t></is></c></row></sheetData></worksheet>'
+    };
+    const parts = [], central = []; let off = 0;
+    for (const [name, text] of Object.entries(files)) {
+      const raw = Buffer.from(text), deflate = name.endsWith('sheet1.xml'), data = deflate ? zlib.deflateRawSync(raw) : raw, n = Buffer.from(name);
+      const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(deflate ? 8 : 0, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(n.length, 26);
+      const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(deflate ? 8 : 0, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42);
+      parts.push(local, n, data); central.push(c, n); off += 30 + n.length + data.length;
+    }
+    const cd = Buffer.concat(central), end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+    return Buffer.concat([...parts, cd, end]);
+  };
+  test('data: Excel files are read exactly: shared and inline text, dates, the right sheet, the Total row left out', () => {
+    const x = D.readXlsx(xlsx(), 'orders');
+    assert.deepEqual(x.sheets, ['Notes', 'Orders']); assert.equal(x.name, 'Orders');
+    const t = D.toTable(x.rows);
+    assert.deepEqual(t.headers, ['Date', 'Client', 'Amount', 'Status']);
+    assert.deepEqual(t.rows, [['2026-10-30', 'Acme', 12000, 'Paid'], ['2026-11-12', 'Ravi & Sons', 8000.5, 'Unpaid'], ['2026-11-29', 'Acme', 5000, 'Unpaid']]);
+    assert.deepEqual(D.readXlsx(xlsx(), 'notes').rows, [['a', 'b']]);
+    assert.deepEqual(D.readXlsx(xlsx()).name, 'Notes');   // no name: the first tab, as Excel opens it
+    assert.throws(() => D.readXlsx(Buffer.from('not a zip at all, just text in a file')), /isn't a real Excel file/);
+  });
+  test('data: CSV, Indian numbers and dates are understood', () => {
+    assert.deepEqual(D.parseCSV('\uFEFFName;Amount\r\n"Rao, K";"1,20,000"\n'), [['Name', 'Amount'], ['Rao, K', '1,20,000']]);
+    assert.deepEqual(D.parseCSV('a,b\n"say ""hi""",2'), [['a', 'b'], ['say "hi"', '2']]);
+    assert.deepEqual(['₹1,20,000', 'Rs. 450/-', '(1,000)', '12.5%', '-', 'abc', 7].map(D.num), [120000, 450, -1000, 12.5, null, null, 7]);
+    assert.deepEqual(['30/11/2026', '05-12-2026', '12/31/2026', '30 Nov 2026', 'Nov 30, 2026', '2026-11-30 10:00', 'Nov 2026', '31/31/2026'].map(D.date),
+      ['2026-11-30', '2026-12-05', '2026-12-31', '2026-11-30', '2026-11-30', '2026-11-30', '2026-11-01', null]);
+    assert.equal(D.fmt(120000), '1,20,000'); assert.equal(D.fmt(12.345), '12.35');
+  });
+  test('data: the numbers are worked out from every row, with filters and groups', () => {
+    const t = D.toTable(D.parseCSV('Date,Client,Amount,Status\n01/10/2026,Acme,"1,000",Paid\n15/10/2026,Ravi,2000,Unpaid\n03/11/2026,Acme,4000,Paid\n20/11/2026,Sri Homes,500,unpaid\n'));
+    assert.deepEqual(D.columns(t).map(c => c.type), ['date', 'text', 'number', 'text']);
+    assert.equal(D.answer(D.run(t, { op: 'sum', value: 'amount', by: 'client' })), 'Total Amount by Client: Acme 5,000, Ravi 2,000 and Sri Homes 500. All together 7,500.');
+    assert.equal(D.answer(D.run(t, { op: 'sum', value: 'Amount', by: 'Date', sort: 'desc', limit: 1 })), 'Total Amount by month: Nov 2026 4,500, and 1 more.');
+    assert.equal(D.answer(D.run(t, { op: 'count', filter: [{ col: 'status', is: 'Unpaid' }] })), '2 rows (Status Unpaid) out of 4.');
+    assert.equal(D.answer(D.run(t, { op: 'avg', value: 'Amount', filter: [{ col: 'Date', from: '2026-11-01', to: '2026-11-30' }] })), 'Average Amount (from 1 Nov 2026, to 30 Nov 2026): 2,250, over 2 rows.');
+    assert.equal(D.answer(D.run(t, { op: 'max', value: 'Amount' })), 'Highest Amount: 4,000 (Acme, 3 Nov 2026).');
+    assert.equal(D.answer(D.run(t, { op: 'share', value: 'Amount', by: 'Client' })), 'Amount split by Client: Acme 67%, Ravi 27% and Sri Homes 7%.');
+    assert.equal(D.answer(D.run(t, { op: 'sum', value: 'Amount', filter: [{ col: 'Client', is: 'Nobody' }] })), 'No rows match (Client Nobody).');
+    assert.throws(() => D.run(t, { op: 'sum', value: 'Client' }), /Client isn't a column of numbers/);
+    assert.throws(() => D.run(t, { op: 'sum', value: 'Amount', by: 'Region' }), /no column like "Region"\. The columns are Date, Client, Amount, Status/);
+  });
+  test('data: the brain only plans; it sees the columns, never does the sums', () => {
+    const t = D.toTable(D.parseCSV('Date,Client,Amount\n01/10/2026,Acme,1000\n'));
+    const p = D.prompt({ question: 'which month was best', about: D.describeTable(t, { file: 'sales.xlsx', sheet: 'Orders', sheets: ['Orders', 'Notes'] }), today: '2026-12-17' });
+    assert.match(p, /never do the arithmetic/); assert.match(p, /sales\.xlsx \(sheet Orders; others: Notes\): 1 rows/); assert.match(p, /- Amount \(number\): 1,000 to 1,000/); assert.match(p, /- Date \(date\): 2026-10-01 to 2026-10-01/); assert.match(p, /- Client \(text, 1 different\): "Acme"/);
+    const h = D.chartHtml(D.run(t, { op: 'sum', value: 'Amount', by: 'Client' }), { kind: 'bar', title: '<b>Sales</b>' });
+    assert.match(h, /&lt;b&gt;Sales/); assert.match(h, /<rect/); assert.match(h, /document\.title = 'ready'/);
+    assert.match(D.chartHtml(D.run(D.toTable(D.parseCSV('k,v\na,1\nb,3\n')), { op: 'share', value: 'v', by: 'k' }), { kind: 'pie' }), /<path d="M/);
+  });
+  atest('data: open by D ref, words or link; ask; chart saved as C1 and opened; summary; nothing written to his file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-data-'));
+    const sheet = path.join(dir, 'Sales 2026.xlsx'); fs.writeFileSync(sheet, xlsx());
+    const before = fs.readFileSync(sheet);
+    const asked = [], drawn = [], opened = [];
+    const A = D.createAnalyst({ file: path.join(dir, 'data.json'), dir: path.join(dir, 'charts'), today: () => '2026-12-17',
+      locate: r => r === 'D1' ? sheet : '', search: w => /sales/.test(w) ? sheet : '',
+      fetchText: async u => { asked.push(u); return /bad/.test(u) ? '<!DOCTYPE html><html>sign in' : 'Item,Qty\nPens,4\nBooks,6\n'; },
+      think: async p => { asked.push(p); return /which client/.test(p) ? '{"op":"sum","value":"Amount","by":"Client","chart":"bar","title":"Sales by client"}' : /moon/.test(p) ? '{"op":"none","why":"there is no moon column"}' : '{"op":"count","filter":[{"col":"Status","is":"Unpaid"}]}'; },
+      render: async (html, w, h, f) => { drawn.push({ html, w, h }); fs.writeFileSync(f, 'png'); }, openPath: async f => opened.push(f) });
+    await assert.rejects(A.ask({ question: 'how many' }), /Which sheet\?/);
+    await assert.rejects(A.open({ file: 'nothing like it' }), /couldn't find a sheet like "nothing like it"/);
+    assert.equal(await A.open({ file: 'D1', sheet: 'orders' }), 'Sales 2026.xlsx, sheet Orders (also Notes): 3 rows, columns Date, Client, Amount, Status. Ask me anything about it.');
+    assert.equal(await A.ask({ question: 'how many are unpaid' }), '2 rows (Status Unpaid) out of 3.');
+    assert.match(asked[0], /Question: how many are unpaid/); assert.match(asked[0], /Status \(text, 2 different\)/);
+    assert.equal(await A.ask({ question: 'which client paid most' }), 'Total Amount by Client: Acme 17,000 and Ravi & Sons 8,000.5. All together 25,000.5. The chart is open, saved as C1.');
+    assert.equal(drawn[0].w, 1600); assert.match(drawn[0].html, /Sales by client/); assert.equal(opened[0], path.join(dir, 'charts', '2026-12-17 Sales by client.png'));
+    assert.match(await A.ask({ question: 'how far is the moon' }), /^The sheet can't answer that: there is no moon column\.$/);
+    assert.match(await A.summary(), /^Sales 2026\.xlsx has 3 rows from 30 Oct 2026 to 29 Nov 2026\. Amount adds up to 25,000\.5\. Biggest Client: Acme 17,000, Ravi & Sons 8,000\.5\.$/);
+    assert.match(A.context(), /^Open sheet: Sales 2026\.xlsx \(Orders\); columns Date \(date\), Client \(text\), Amount \(number\), Status \(text\)$/);
+    assert.match(await A.openChart({ ref: 'C1' }), /C1 is open/);
+    assert.deepEqual(A.state().charts.map(c => c.id), ['C1']);
+    assert.match(await A.open({ file: 'my sales' }), /^Sales 2026\.xlsx, sheet Notes/);
+    assert.match(await A.open({ file: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWx/edit#gid=42' }), /^the Google Sheet: 2 rows, columns Item, Qty/);
+    assert.ok(asked.includes('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWx/export?format=csv&gid=42'));
+    await assert.rejects(A.open({ file: 'https://docs.google.com/spreadsheets/d/1badbadbadbadbadbadbadbad/edit' }), /isn't shared with "anyone with the link"/);
+    assert.ok(before.equals(fs.readFileSync(sheet)));   // read only
+  });
+  test('data: voice commands, the brain and the app are wired; reading never asks', () => {
+    const q = t => (require('../src/intents').match(t) || { actions: [{}] }).actions[0];
+    assert.deepEqual(q('open my sales sheet'), { type: 'data_open', file: 'sales' });
+    assert.deepEqual(q('analyse D2'), { type: 'data_open', file: 'D2' });
+    assert.deepEqual(q('make a pie chart of sales by client'), { type: 'data_chart', question: 'sales by client', kind: 'pie' });
+    assert.deepEqual(q('open C1'), { type: 'chart_open', ref: 'C1' });
+    assert.equal(q('open the GST sheet').type, 'invoice_open');   // still opens in Excel
+    const { normalize } = require('../src/actions');
+    assert.deepEqual(normalize([{ type: 'data_open', file: 'x' }, { type: 'data_ask', question: 'x' }, { type: 'data_chart', question: 'x' }]).map(a => a.risky), [false, false, false]);
+    const bp = buildPrompt('which month was best', { name: 'sir' }, { facts: [], history: [] }, { data: 'Open sheet: sales.xlsx' });
+    assert.match(bp, /Open sheet: sales\.xlsx \(questions about it go to data_ask/); assert.match(bp, /Never answer numbers from a sheet yourself: always data_ask/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /data_ask/);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /data: analyst\.context\(\)/); assert.match(main, /render: renderPng/);
+    for (const c of ['dataOpen', 'dataPick', 'dataAsk', 'dataSummary', 'chartOpen', 'chartRemove']) assert.match(fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8'), new RegExp(`'${c}'`));
+  });
+  atest('data: the executor runs the analyst; data_chart always draws', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ analyst: { ask: async a => (seen.push(a), 'a'), chart: async a => (seen.push(a), 'c'), open: async a => 'o ' + a.file } });
+    assert.equal(await ex({ type: 'data_open', file: 'D1' }), 'o D1'); assert.equal(await ex({ type: 'data_chart', question: 'x' }), 'c'); assert.equal(await ex({ type: 'data_ask', question: 'y' }), 'a');
+    assert.deepEqual(seen.map(a => a.chart), [true, false]);
+  });
+}
+
 atest('brain: a per-minute limit that clears in seconds is waited out once; a daily one is not', async () => {
   const B = require('../src/brain'); const real = global.fetch; const calls = [];
   const reply = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => body, json: async () => JSON.parse(body) });

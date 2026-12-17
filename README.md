@@ -108,6 +108,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Each piece gets a number (P1, P2 …), is saved in Documents › Jarvis › copy and put on your clipboard. *"Make P1 shorter"*, *"P1 in Telugu"*, *"more formal"* writes a new version.
 - *"Post P1 on Facebook"* goes through your Facebook Page connection and asks first. Nothing is posted by itself.
 
+## Data analyst: "Jarvis, open my sales sheet" … "which month was best?"
+
+- Opens **your Excel (.xlsx) and CSV sheets**: by name (*"open my sales sheet"*, the newest one with that name in your folders), a file the file clerk found (*"analyse D2"*), *"look at the GST sheet"*, a **Google Sheet** shared with "anyone with the link", or **Settings › Data › Choose a file**. Title rows and Total rows are skipped; dates and ₹1,20,000-style amounts are understood.
+- Ask in plain words: *"total sales by client"*, *"which month was best"*, *"how many orders are unpaid"*, *"average order value in November"*, *"give me an overview"*. The numbers are **worked out by Jarvis from every row** of the sheet; the brain only works out what you are asking. If the sheet can't answer it, he says so.
+- *"Chart sales by month"*, *"a pie chart of sales by client"*: the chart opens and is saved as a picture in Documents › Jarvis › charts (C1, C2 …).
+- **Reads only.** Your files are never changed.
+
 ## Designer: "Jarvis, make an Instagram post image for our Diwali offer: 20% off website design"
 
 - **Social images** (Instagram square and portrait, stories and WhatsApp status, Facebook and LinkedIn posts), **YouTube thumbnails**, **banners and covers** (Facebook, LinkedIn, YouTube channel, X, website) and **A4 posters**, each at the exact size that place wants. By voice or in **Settings › Designer**.
