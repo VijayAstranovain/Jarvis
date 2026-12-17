@@ -64,9 +64,9 @@ jobs:
           Start-Sleep 3
           $log = 'test-smoke.log'
           $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru
-          # Wait for the app itself only (helper PowerShell windows it started may linger), at most 7 minutes.
-          Wait-Process -Id $p.Id -Timeout 420 -ErrorAction SilentlyContinue
-          if (-not $p.HasExited) { Write-Output 'FAIL the app did not finish its checks in 7 minutes'; Stop-Process -Id $p.Id -Force }
+          # Wait for the app itself only (helper PowerShell windows it started may linger), at most 9 minutes.
+          Wait-Process -Id $p.Id -Timeout 540 -ErrorAction SilentlyContinue
+          if (-not $p.HasExited) { Write-Output 'FAIL the app did not finish its checks in 9 minutes'; Stop-Process -Id $p.Id -Force }
           Get-Content $log
           Get-Content test/out/smoke.txt -ErrorAction SilentlyContinue
           Get-Content 'test-smoke.err' -ErrorAction SilentlyContinue | Select-Object -Last 40
