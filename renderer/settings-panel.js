@@ -18,6 +18,7 @@
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
     copy: { nav: 'Copywriter', icon: ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'), title: 'Copywriter', intro: 'Posts, ads, brochures and website text, written the way you write, from your own facts. Saved in Documents › Jarvis › copy and put on your clipboard. Nothing is posted without your OK.' },
+    data: { nav: 'Data', icon: ic('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'), title: 'Data analyst', intro: 'Ask about your Excel and CSV sheets, or a Google Sheet shared by link. Jarvis works the numbers out from every row, never guesses, and draws charts saved in Documents › Jarvis › charts. Your files are only read, never changed.' },
     designs: { nav: 'Designer', icon: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'), title: 'Designer', intro: 'Social images, YouTube thumbnails, banners and posters, drawn on this PC in your colours with your logo. Saved in Documents › Jarvis › designs and put on your clipboard. Nothing is posted.' },
     support: { nav: 'Support', icon: ic('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>'), title: 'Customer support', intro: 'Client questions on WhatsApp and mail, answered from your notes in your style. Money, refunds, complaints and anything not in your notes come to you. Every answer waits for your OK.' },
     tasks: { nav: 'Tasks', icon: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), title: 'Tasks', intro: 'Your tasks across clients, with deadlines, kept on this PC. Jarvis tells you once a day what is late or due, and writes a weekly status page every Friday afternoon. Nothing is sent to anyone.' },
@@ -315,6 +316,26 @@
         `<div id="copy-list" data-count="${P.pieces.length}">` + group('Written lately', P.pieces.length
           ? P.pieces.map(p => row(`${esc(p.id)} · ${name(p)} · ${esc(p.topic)}`, esc(p.text).replace(/\n/g, '<br>'), `<div class="btns"><button data-copy-clip="${esc(p.id)}">Copy</button><button class="ghost" data-copy-open="${esc(p.id)}">Open</button><button class="ghost" data-copy-remove="${esc(p.id)}">Remove</button></div>`))
           : [row('Nothing yet', 'What you ask for shows here, newest first. Say “make P1 shorter” or “P1 in Telugu” for a new version, “post P1 on Facebook” to post it (asks first).', '')]) + '</div>'
+      ].join('');
+    }
+
+    if (v === 'data') {
+      const D = C.data || { current: null, charts: [] };
+      return [
+        group('Your sheet', [
+          row(D.current ? esc(D.current.name) + (D.current.sheet ? ` · ${esc(D.current.sheet)}` : '') : 'No sheet open', D.current ? 'Questions below and by voice are answered from this sheet.' : 'Choose an Excel (.xlsx) or CSV file, or say “open my sales sheet”, “analyse D2”, “look at the GST sheet”.',
+            `<div class="btns"><button data-data-pick>Choose a file</button>${D.current ? '<button class="ghost" data-data-summary>Overview</button>' : ''}</div>`),
+          `<div class="srow col"><div class="stext"><div class="stitle">Or a file name or Google Sheet link</div><div class="sdesc">Words like “sales” find the newest sheet with that name in your folders. A Google Sheet must be shared with “anyone with the link”.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-data-file placeholder="sales, or https://docs.google.com/spreadsheets/…"><button data-data-open>Open</button></div></div>`
+        ]),
+        `<div id="data-ask" data-open="${D.current ? 1 : 0}">` + group('Ask', [
+          `<div class="srow col"><div class="stext"><div class="stitle">Your question</div><div class="sdesc">“Total sales by client”, “which month was best”, “how many orders are unpaid”, “average order value in November”.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-data-q placeholder="Total amount by client" ${D.current ? '' : 'disabled'}><button data-data-ask ${D.current ? '' : 'disabled'}>Ask</button><button class="ghost" data-data-chart ${D.current ? '' : 'disabled'}>Chart</button></div></div>`,
+          C.dataSaid ? row('Answer', `<span id="data-answer">${esc(C.dataSaid)}</span>`, '') : ''
+        ].filter(Boolean)) + '</div>',
+        `<div id="chart-list" data-count="${D.charts.length}">` + group('Charts', D.charts.length
+          ? D.charts.map(c => row(`${esc(c.id)} · ${esc(c.title)}`, '', `<div class="btns"><button data-chart-open="${esc(c.id)}">Open</button><button class="ghost" data-chart-remove="${esc(c.id)}">Remove</button></div>`))
+          : [row('No charts yet', 'Say “chart sales by month” or press Chart.', '')]) + '</div>'
       ].join('');
     }
 
@@ -616,6 +637,15 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    const dataCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.data = { current: r.current, charts: r.charts }; if (r.said) C.dataSaid = r.said; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { C.dataSaid = e.message; rerender(); window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-data-pick]').forEach(b => b.onclick = () => dataCall(b, 'dataPick'));
+    q('[data-data-open]').forEach(b => b.onclick = () => { const v = ((document.querySelector('[data-data-file]') || {}).value || '').trim(); if (!v) { window.toast && window.toast('Type a file name or paste a link'); return; } dataCall(b, 'dataOpen', { file: v }); });
+    q('[data-data-summary]').forEach(b => b.onclick = () => dataCall(b, 'dataSummary'));
+    const dataQ = (b, chart) => { const v = ((document.querySelector('[data-data-q]') || {}).value || '').trim(); if (!v) { window.toast && window.toast('Type a question first'); return; } window.toast && window.toast('Working it out…'); dataCall(b, 'dataAsk', { question: v, chart }); };
+    q('[data-data-ask]').forEach(b => b.onclick = () => dataQ(b, false));
+    q('[data-data-chart]').forEach(b => b.onclick = () => dataQ(b, true));
+    q('[data-chart-open]').forEach(b => b.onclick = () => dataCall(b, 'chartOpen', { id: b.dataset.chartOpen }));
+    q('[data-chart-remove]').forEach(b => b.onclick = () => dataCall(b, 'chartRemove', { id: b.dataset.chartRemove }));
     const designCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.designs = { items: r.items, logo: r.logo }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('[data-design-make]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; if (!v('[data-design-topic]').trim()) { window.toast && window.toast('Say what it is about first'); return; } window.toast && window.toast('Drawing…'); designCall(b, 'designMake', { size: v('[data-design-size]'), topic: v('[data-design-topic]').trim(), style: v('[data-design-style]').trim() }); });
     q('[data-design-clip]').forEach(b => b.onclick = () => designCall(b, 'designClip', { id: b.dataset.designClip }));

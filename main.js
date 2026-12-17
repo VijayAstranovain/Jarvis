@@ -223,6 +223,23 @@ const designer = designLib.createDesignActions({
   photoOf: ref => fileClerk.resolve(ref), brand: () => ({ colors: cfg.designColors || '', logo: cfg.designLogo || '' }),
   facts: () => supportStore.notes(), name: () => cfg.name || 'sir', company: () => cfg.reportCompany || '', today: () => today()
 });
+// Data analyst (#32): his Excel and CSV sheets (or a Google Sheet shared by link) answered from every row; the brain
+// only plans the question, Jarvis does the sums. Charts in Documents\Jarvis\charts (C1, C2 …). Reads only.
+const analystLib = require('./src/analyst');
+let dataThink = prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 500, timeoutMs: 90000 });
+const analyst = analystLib.createAnalyst({
+  file: path.join(store.dir, 'data.json'), think: p => dataThink(p), render: renderPng,
+  dir: path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'charts'),
+  // D2, a path, or "the GST sheet" (the accountant's newest month).
+  locate: ref => {
+    if (/^d\d{1,3}$/i.test(ref) || path.isAbsolute(ref) || /^~[\\/]/.test(ref)) return fileClerk.resolve(ref).path;
+    if (/\b(gst|invoices?|bills?)\b/i.test(ref)) { const d = ledger.dir || ''; try { const f = fs.readdirSync(d).filter(n => /^GST .*\.csv$/i.test(n)).sort().pop(); return f ? path.join(d, f) : ''; } catch { return ''; } }
+    return '';
+  },
+  search: words => { fileClerk.find({ query: words, kind: 'sheet' }); const f = fileClerk.found().find(x => /\.(xlsx|xlsm|csv|xls|ods)$/i.test(x.name)); return f ? f.path : ''; },
+  fetchText: async url => { const r = await fetch(url, { redirect: 'follow' }); if (!r.ok) throw new Error(`Google answered ${r.status}. Is the sheet shared with "anyone with the link"?`); return r.text(); },
+  openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f), today: () => today()
+});
 // Customer support (#29): client questions on WhatsApp and mail answered from his notes; hard ones handed to him.
 const supportLib = require('./src/support');
 const supportStore = supportLib.createSupport({ file: path.join(store.dir, 'support.json') });
@@ -376,7 +393,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -731,7 +748,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -830,7 +847,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1510,6 +1527,7 @@ function setupAccountsIpc() {
       support: supportState(),
       copy: copyState(),
       designs: designState(),
+      data: analyst.state(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1589,6 +1607,16 @@ function setupAccountsIpc() {
   h('copyClip', ({ id } = {}) => { const p = copyStore.find(id); if (!p) throw new Error('That piece is gone.'); clipboard.writeText(p.text); return { said: `${p.id} is on your clipboard.`, ...copyState() }; });
   h('copyOpen', async ({ id } = {}) => ({ said: await copywriter.open({ ref: id }), ...copyState() }));
   h('copyRemove', ({ id } = {}) => { copyStore.remove(id); return copyState(); });
+  h('dataOpen', async ({ file = '' } = {}) => ({ said: await analyst.open({ file }), ...analyst.state() }));
+  h('dataPick', async () => {
+    const r = await dialog.showOpenDialog(accountsWin, { title: 'A sheet to look at', properties: ['openFile'], filters: [{ name: 'Sheets', extensions: ['xlsx', 'xlsm', 'csv'] }] });
+    if (r.canceled || !r.filePaths[0]) return { said: '', ...analyst.state() };
+    return { said: await analyst.open({ file: r.filePaths[0] }), ...analyst.state() };
+  });
+  h('dataAsk', async ({ question = '', chart = false } = {}) => ({ said: await analyst.ask({ question, chart }), ...analyst.state() }));
+  h('dataSummary', async () => ({ said: await analyst.summary(), ...analyst.state() }));
+  h('chartOpen', async ({ id } = {}) => ({ said: await analyst.openChart({ ref: id }), ...analyst.state() }));
+  h('chartRemove', ({ id } = {}) => { analyst.removeChart(id); return analyst.state(); });
   h('designMake', async ({ size = '', topic = '', style = '' } = {}) => ({ said: await designer.make({ size, topic, style }), ...designState() }));
   h('designClip', ({ id } = {}) => { const g = designStore.find(id); if (!g || !fs.existsSync(g.file)) throw new Error('That image is gone.'); clipboard.writeImage(nativeImage.createFromPath(g.file)); return { said: `${g.id} is on your clipboard.`, ...designState() }; });
   h('designOpen', async ({ id } = {}) => ({ said: await designer.open({ ref: id }), ...designState() }));

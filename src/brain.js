@@ -27,6 +27,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.tasks ? `His open tasks (use the T ref with task_done or task_move):\n${ctx.tasks}` : '',
     ctx.support ? `Client messages waiting (use the S ref with support_send or support_done):\n${ctx.support}` : '',
     ctx.copy ? `Copy you wrote for him lately (use the P ref with copy_revise, copy_open, copy_post):\n${ctx.copy}` : '',
+    ctx.data ? `${ctx.data} (questions about it go to data_ask; charts of it to data_chart)` : '',
     ctx.designs ? `Images you made for him lately (use the G ref with design_change, design_open):\n${ctx.designs}` : '',
     ctx.code ? `Code changes waiting (use the W ref with code_show, code_pr, code_discard):\n${ctx.code}` : '',
     ctx.twin || '',
@@ -67,6 +68,7 @@ Rules:
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - His own security: "guard_check" (is my PC safe, run a security check, check my domains and servers, have my passwords leaked); "guard_fix" only for the fixes it offers. Only his own PC, the domains and servers he listed, and his own email addresses.
 - For his bills and GST: "invoice_collect" (put this month's invoices in the sheet, update my GST sheet, collect last month's bills), "invoice_summary" (how much GST did I pay last month, how much did I spend on bills), "invoice_open" (open the GST sheet). It only reads mail; nothing is paid or filed.
+- For his sheets and reports (data analyst): "data_open" (open my sales sheet, analyse D2, look at the GST sheet, a Google Sheets link), "data_ask" (total sales by client, which month was best, how many orders are unpaid, average order value in November: the question in full), "data_chart" (chart sales by month, a pie of sales by client), "data_summary" (what's in this sheet, give me an overview), "chart_open" (open C1). Never answer numbers from a sheet yourself: always data_ask. Use the C refs.
 - For images (designer's helper): "design_make" (make an Instagram post image for our Diwali offer, a YouTube thumbnail for my SEO video, a LinkedIn banner for Astranova, a WhatsApp status for the open house, a poster; "photo": "D2" to use his photo), "design_change" (make G1 blue, bigger headline, G1 as a story = size "story"), "design_open", "design_list". Put every fact he gave in the topic. Text for a post (no picture) stays "copy_write". Use the G refs.
 - For marketing copy (copywriter): "copy_write" (write an Instagram post about our Diwali offer, ad copy for RankPulse for clinics, brochure text for Sri Homes villas, home page text for astranova.in, five taglines for Astra Connect, a reel script), "copy_revise" (make P1 shorter, P2 in Telugu, more formal), "copy_open", "copy_list", "copy_post" (post P1 on Facebook; asks first). Put every fact he gave (offer, price, dates) in the topic. A personal email or message to someone stays "email_draft" or a reply. Use the P refs.
 - For client questions (customer support): "support_check" (answer my client messages, any customer questions on WhatsApp or mail), "support_send" (send S1, send the answers = ref "all"; with "text" when he says what to answer instead), "support_done" (I'll handle S2), "support_note" (for clients: we're closed on Sundays). Answers come only from his support notes; money, refunds, complaints and anything not in the notes are handed to him, never answered. Use the S refs.
@@ -304,6 +306,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.tasks ? `His open tasks (use the T ref with task_done or task_move):\n${ctx.tasks}` : '',
     ctx.support ? `Client messages waiting (use the S ref with support_send or support_done):\n${ctx.support}` : '',
     ctx.copy ? `Copy you wrote for him lately (use the P ref with copy_revise, copy_open, copy_post):\n${ctx.copy}` : '',
+    ctx.data ? `${ctx.data} (questions about it go to data_ask; charts of it to data_chart)` : '',
     ctx.designs ? `Images you made for him lately (use the G ref with design_change, design_open):\n${ctx.designs}` : '',
     ctx.code ? `Code changes waiting (use the W ref with code_show, code_pr, code_discard):\n${ctx.code}` : '',
     ctx.twin || '',

@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -428,6 +428,34 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       ok(await js(`document.querySelector('#design-list').dataset.count === '1' && !!document.querySelector('[data-design-remove="G2"]')`), 'the list then shows G2, made by voice');
       await js(`document.querySelector('[data-design-remove="G2"]').click()`); await wait(600);
       ok(await js(`document.querySelector('#design-list').dataset.count === '0'`), 'Remove takes G1 and G2 off the list');
+    }
+    // #32 Data analyst: a sheet found by name, a question answered from every row, a chart drawn at 1600×900.
+    {
+      const J = global.jarvisSmoke;
+      const { nativeImage } = require('electron');
+      fs.writeFileSync(path.join(filesHome, 'Downloads', 'Sales report 2026.csv'), 'Date,Client,Amount,Status\n01/10/2026,Acme,"1,000",Paid\n15/10/2026,Ravi,2000,Unpaid\n03/11/2026,Acme,4000,Paid\n20/11/2026,Sri Homes,500,Unpaid\n');
+      await js(`document.querySelector('[data-v="data"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('[data-data-pick]') && document.querySelector('#data-ask').dataset.open === '0' && document.querySelector('#chart-list').dataset.count === '0'`), 'Data page asks for a sheet first');
+      await js(`document.querySelector('[data-data-file]').value = 'sales report'; document.querySelector('[data-data-open]').click()`);
+      for (let t = 0; t < 20 && await js(`document.querySelector('#data-ask').dataset.open`) !== '1'; t++) await wait(400);
+      ok(await js(`document.querySelector('#data-ask').dataset.open === '1' && /Sales report 2026\.csv/.test(document.body.textContent) && /4 rows, columns Date, Client, Amount, Status/.test((document.querySelector('#data-answer') || {}).textContent || '')`), 'Open finds "Sales report 2026.csv" by name and reads its columns');
+      let asked = '';
+      J.setDataThink(async p => { asked = p; return '{"op":"sum","value":"Amount","by":"Client","chart":"bar","title":"Sales by client"}'; });
+      await js(`document.querySelector('[data-data-q]').value = 'total sales by client'; document.querySelector('[data-data-chart]').click()`);
+      for (let t = 0; t < 30 && await js(`document.querySelector('#chart-list').dataset.count`) !== '1'; t++) await wait(500);
+      const answer = await js(`(document.querySelector('#data-answer') || {}).textContent || ''`);
+      const cdir = path.join(filesHome, 'Documents', 'Jarvis', 'charts');
+      const charts = fs.existsSync(cdir) ? fs.readdirSync(cdir) : [];
+      const size = charts[0] ? nativeImage.createFromPath(path.join(cdir, charts[0])).getSize() : {};
+      ok(/^Total Amount by Client: Acme 5,000, Ravi 2,000 and Sri Homes 500\. All together 7,500\. The chart is open, saved as C1\.$/.test(answer) && /Question: total sales by client/.test(asked),
+        'Ask + Chart answers from every row (' + answer + ')');
+      ok(charts.length === 1 && size.width === 1600 && size.height === 900 && await js(`/C1 · Sales by client/.test(document.querySelector('#chart-list').textContent)`), `the chart is drawn as C1, 1600×900, and listed (${charts.join(', ')} ${size.width}×${size.height})`);
+      if (charts[0]) { try { fs.copyFileSync(path.join(cdir, charts[0]), path.join(out, 'chart-c1.png')); } catch {} }
+      await shot(settings, 'settings-data');
+      const said = await J.execute({ type: 'data_summary' }).catch(e => 'error: ' + e.message);
+      ok(/^Sales report 2026\.csv has 4 rows from 1 Oct 2026 to 20 Nov 2026\. Amount adds up to 7,500\./.test(said), 'Saying "give me an overview" sums up the sheet (' + said + ')');
+      await js(`document.querySelector('[data-chart-remove="C1"]').click()`); await wait(600);
+      ok(await js(`document.querySelector('#chart-list').dataset.count === '0'`), 'Remove takes C1 off the list');
     }
     // #28 Tasks: added from the page (grouped by client, deadline shown), late ones said in one line, Done, and the weekly status page.
     {
