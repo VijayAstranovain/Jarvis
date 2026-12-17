@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -398,6 +398,36 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       ok(/P1 is on your clipboard/.test(toastText), 'Copy puts P1 on the clipboard (' + toastText + ')');
       await js(`document.querySelector('[data-copy-remove="P1"]').click()`); await wait(600);
       ok(await js(`document.querySelector('#copy-list').dataset.count === '0'`), 'Remove takes P1 off the list');
+    }
+    // #31 Designer's helper: an image drawn from the page at the exact size, saved, previewed, copied, removed.
+    {
+      const J = global.jarvisSmoke;
+      const { nativeImage } = require('electron');
+      await js(`document.querySelector('[data-v="designs"]').click()`); await wait(500);
+      ok(await js(`!!document.querySelector('[data-design-make]') && !!document.querySelector('[data-design-size]') && !!document.querySelector('[data-k="designColors"]') && document.querySelector('#design-list').dataset.count === '0'`), 'Designer page has the form, brand colours and an empty list');
+      let asked = '';
+      J.setDesignThink(async p => { asked = p; return '{"headline":"Diwali *20% OFF*","sub":"Website design for your business","points":["Mobile friendly","SEO ready"],"cta":"Call [phone]","badge":"20% OFF","palette":["#3b0764","#7e22ce","#ffffff","#fbbf24"]}'; });
+      await js(`document.querySelector('[data-design-size]').value = 'thumbnail'; document.querySelector('[data-design-topic]').value = 'Diwali offer: 20% off website design'; document.querySelector('[data-design-make]').click()`);
+      for (let t = 0; t < 30 && await js(`document.querySelector('#design-list').dataset.count`) !== '1'; t++) await wait(500);
+      const dir = path.join(filesHome, 'Documents', 'Jarvis', 'designs');
+      const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+      const size = files[0] ? nativeImage.createFromPath(path.join(dir, files[0])).getSize() : {};
+      ok(files.length === 1 && /^\d{4}-\d{2}-\d{2} YouTube thumbnail - Diwali offer 20 off website design\.png$/.test(files[0]) && size.width === 1280 && size.height === 720 && /Website design from 25,000/.test(asked),
+        `Make draws G1 as a 1280×720 PNG in Documents › Jarvis › designs from his notes (${files.join(', ')} ${size.width}×${size.height})`);
+      ok(await js(`/G1 · YouTube thumbnail · Diwali offer/.test(document.querySelector('#design-list').textContent) && /^data:image\\/png/.test((document.querySelector('#design-list img') || {}).src || '')`), 'G1 is listed with a preview');
+      if (files[0]) { try { fs.copyFileSync(path.join(dir, files[0]), path.join(out, 'design-g1.png')); } catch {} }
+      await shot(settings, 'settings-designs');
+      await js(`document.querySelector('[data-design-clip="G1"]').click()`); await wait(600);
+      const toastText = await js(`(document.querySelector('#toast') || {}).textContent || ''`);
+      ok(/G1 is on your clipboard/.test(toastText), 'Copy puts G1 on the clipboard (' + toastText + ')');
+      const said = await J.execute({ type: 'design_change', ref: 'G1', how: 'as a story' }).catch(e => 'error: ' + e.message);
+      const story = fs.readdirSync(dir).find(f => / v2\.png$/.test(f) || /story/.test(f));
+      ok(/New version G2 is ready as a story/.test(said) && story && nativeImage.createFromPath(path.join(dir, story)).getSize().height === 1920, 'Saying "G1 as a story" draws G2 at 1080×1920 (' + said + ')');
+      await js(`document.querySelector('[data-v="designs"]').click()`); await wait(500);
+      await js(`document.querySelector('[data-design-remove="G1"]').click()`); await wait(600);
+      ok(await js(`document.querySelector('#design-list').dataset.count === '1' && !!document.querySelector('[data-design-remove="G2"]')`), 'the list then shows G2, made by voice');
+      await js(`document.querySelector('[data-design-remove="G2"]').click()`); await wait(600);
+      ok(await js(`document.querySelector('#design-list').dataset.count === '0'`), 'Remove takes G1 and G2 off the list');
     }
     // #28 Tasks: added from the page (grouped by client, deadline shown), late ones said in one line, Done, and the weekly status page.
     {

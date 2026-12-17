@@ -18,6 +18,7 @@
     calendar: { nav: 'Calendar', icon: ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'), title: 'Calendar', intro: 'What’s on today, a warning before each meeting, and a spoken morning briefing. Jarvis books by opening a filled-in event that you save yourself.' },
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
     copy: { nav: 'Copywriter', icon: ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'), title: 'Copywriter', intro: 'Posts, ads, brochures and website text, written the way you write, from your own facts. Saved in Documents › Jarvis › copy and put on your clipboard. Nothing is posted without your OK.' },
+    designs: { nav: 'Designer', icon: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'), title: 'Designer', intro: 'Social images, YouTube thumbnails, banners and posters, drawn on this PC in your colours with your logo. Saved in Documents › Jarvis › designs and put on your clipboard. Nothing is posted.' },
     support: { nav: 'Support', icon: ic('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>'), title: 'Customer support', intro: 'Client questions on WhatsApp and mail, answered from your notes in your style. Money, refunds, complaints and anything not in your notes come to you. Every answer waits for your OK.' },
     tasks: { nav: 'Tasks', icon: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), title: 'Tasks', intro: 'Your tasks across clients, with deadlines, kept on this PC. Jarvis tells you once a day what is late or due, and writes a weekly status page every Friday afternoon. Nothing is sent to anyone.' },
     leads: { nav: 'Leads', icon: ic('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M11 8v6M8 11h6"/>'), title: 'Leads', intro: 'Sales leads from Astra Intelligence’s Lead Finder, kept on this PC. Jarvis chases them on WhatsApp through your follow-ups and tells you when one replies. Every message waits for your OK.' },
@@ -317,6 +318,25 @@
       ].join('');
     }
 
+    if (v === 'designs') {
+      const G = C.designs || { items: [], logo: '' };
+      const SIZE = [['instagram', 'Instagram post (square)'], ['portrait', 'Instagram portrait'], ['story', 'Story / WhatsApp status'], ['thumbnail', 'YouTube thumbnail'], ['facebook', 'Facebook post'], ['linkedin', 'LinkedIn post'], ['fbcover', 'Facebook cover'], ['libanner', 'LinkedIn banner'], ['ytbanner', 'YouTube channel banner'], ['xheader', 'X header'], ['banner', 'Website banner'], ['poster', 'A4 poster']];
+      return [
+        group('Make an image', [
+          `<div class="srow col"><div class="stext"><div class="stitle">What size and about what</div><div class="sdesc">Or say “make an Instagram post image for our Diwali offer: 20% off website design”. Put in the facts; anything missing shows as [price] to fill in. Then “make G1 blue”, “G1 as a story”.</div></div>
+            <div class="btns fu-form"><select class="f sel" data-design-size>${SIZE.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><input class="f txt" data-design-topic placeholder="Diwali offer: 20% off website design till 31 Oct"><input class="f txt" data-design-style placeholder="festive (optional)"><button data-design-make>Make</button></div></div>`
+        ]),
+        group('Your brand', [
+          row('Brand colours', 'Up to three colours as codes, main first, for example #0B1F3A, #F5B700. Empty: he picks colours that fit each topic.', text('designColors', '#0B1F3A, #F5B700')),
+          row('Logo', G.logo ? `Using ${esc(G.logo)} (kept on this PC).` : 'A PNG with a clear background works best. It goes in a corner of every image.', `<div class="btns"><button data-design-logo>${G.logo ? 'Change' : 'Choose logo'}</button>${G.logo ? '<button class="ghost" data-design-logo-clear>Remove</button>' : ''}</div>`),
+          row('Words and facts', 'Taken from what you say and your Support notes, never made up.', '<div class="btns"><button class="ghost" data-go="support">Support notes</button></div>')
+        ]),
+        `<div id="design-list" data-count="${G.items.length}">` + group('Made lately', G.items.length
+          ? G.items.map(g => row(`${esc(g.id)} · ${esc(g.say)} · ${esc(g.topic)}`, `${g.thumb ? `<img src="${g.thumb}" alt="${esc(g.headline)}" style="max-width:220px;max-height:160px;border-radius:6px;display:block;margin:6px 0">` : ''}${esc(g.headline)}`, `<div class="btns"><button data-design-clip="${esc(g.id)}">Copy</button><button class="ghost" data-design-open="${esc(g.id)}">Open</button><button class="ghost" data-design-remove="${esc(g.id)}">Remove</button></div>`))
+          : [row('Nothing yet', 'Images you ask for show here, newest first, with a preview.', '')]) + '</div>'
+      ].join('');
+    }
+
     if (v === 'support') {
       const S = C.support || { notes: '', open: [], sent: [] };
       const chan = t => t.channel === 'email' ? 'mail' : t.channel;
@@ -596,6 +616,13 @@
     q('[data-guard-check]').forEach(b => b.onclick = async () => { b.disabled = true; window.toast && window.toast('Checking…'); try { C.guardResult = await call('guardCheck'); rerender(); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-guard-fix]').forEach(b => b.onclick = async () => { b.disabled = true; try { window.toast && window.toast(await call('guardFix', { fix: b.dataset.guardFix })); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } });
     q('[data-files-undo]').forEach(b => b.onclick = async () => { try { const r = await call('filesUndo', { id: b.dataset.filesUndo }); C.files = { ...(C.files || {}), history: r.history }; rerender(); window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } });
+    const designCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.designs = { items: r.items, logo: r.logo }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-design-make]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; if (!v('[data-design-topic]').trim()) { window.toast && window.toast('Say what it is about first'); return; } window.toast && window.toast('Drawing…'); designCall(b, 'designMake', { size: v('[data-design-size]'), topic: v('[data-design-topic]').trim(), style: v('[data-design-style]').trim() }); });
+    q('[data-design-clip]').forEach(b => b.onclick = () => designCall(b, 'designClip', { id: b.dataset.designClip }));
+    q('[data-design-open]').forEach(b => b.onclick = () => designCall(b, 'designOpen', { id: b.dataset.designOpen }));
+    q('[data-design-remove]').forEach(b => b.onclick = () => designCall(b, 'designRemove', { id: b.dataset.designRemove }));
+    q('[data-design-logo]').forEach(b => b.onclick = () => designCall(b, 'designLogo', {}));
+    q('[data-design-logo-clear]').forEach(b => b.onclick = () => designCall(b, 'designLogo', { clear: true }));
     const copyCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.copy = { pieces: r.pieces }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('[data-copy-write]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; if (!v('[data-copy-topic]').trim()) { window.toast && window.toast('Say what it is about first'); return; } window.toast && window.toast('Writing…'); copyCall(b, 'copyWrite', { kind: v('[data-copy-kind]'), platform: v('[data-copy-platform]').trim(), topic: v('[data-copy-topic]').trim() }); });
     q('[data-copy-clip]').forEach(b => b.onclick = () => copyCall(b, 'copyClip', { id: b.dataset.copyClip }));
