@@ -1336,7 +1336,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     const clip = lastPcm && Date.now() - lastPcm.t < 8000 ? Float32Array.from(lastPcm.p) : null;
     // Too faint to be him talking to Jarvis (a video in another room, people far away): Whisper only invents words from that.
     const meta = lastMeta; lastMeta = null;
-    if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.035)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
+    if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.012)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
     const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
     log(`transcribed (heard by ${speech.lastEngine()}): ` + JSON.stringify(String(text || '').slice(0, 200)));
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.

@@ -847,6 +847,11 @@ atest('calendar: a check that finds nothing says so, and a missing calendar says
   assert.match(m, /calendarLib\.ensureCheck\(plan\.say, plan\.actions\)/); assert.match(m, /calendar\.check\(which, cfg\.name/);
 });
 
+test('"too faint to be you" starts at peak 0.012, so a normal voice a little away from the mic is heard', () => {
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /meta\.peak < \(cfg\.minSpeechPeak \|\| 0\.012\)/); assert.doesNotMatch(m, /0\.035/);
+});
+
 // ---- #56 microphone choice
 const Mic = require('../renderer/mic');
 const DEVS = [
