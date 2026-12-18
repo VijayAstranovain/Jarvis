@@ -71,7 +71,7 @@ function createVoiceprints({ dir, enc = s => s, dec = s => s, log = () => {}, fe
     const st = ex.createStream();
     st.acceptWaveform({ sampleRate: RATE, samples: samples instanceof Float32Array ? samples : Float32Array.from(samples) });
     st.inputFinished();
-    return Float32Array.from(ex.compute(st));
+    return Float32Array.from(ex.compute(st, false));
   }
 
   return {
