@@ -77,6 +77,13 @@ const CATALOG = {
   copy_open:    { risky: false, fields: '{"ref": "P2, or that"} opens a piece he had written and puts it on the clipboard' },
   copy_list:    { risky: false, fields: '{} says the pieces written lately' },
   copy_post:    { risky: true,  fields: '{"ref": "P2, or that", "when": "now, or 2026-12-14T18:00 to schedule"} posts a written piece on his Facebook Page through the social media manager; always asks first' },
+  hire_role:    { risky: false, fields: '{"title": "the role, like SEO executive", "must": "must-have skills, comma separated", "nice": "nice-to-have skills, comma separated", "years": "minimum years of experience, a number"} saves a role he is hiring for' },
+  hire_screen:  { risky: false, fields: '{"role": "which role, if he has more than one", "ref": "D2 or a file path for one CV; empty for every new CV in his CVs folder and Downloads", "again": "true to screen every CV again"} reads the CVs on this PC and ranks them by the role\'s must-haves (refs H1, H2 …)' },
+  hire_list:    { risky: false, fields: '{"role": "which role, if he said"} says the best candidates so far' },
+  hire_interview: { risky: false, fields: '{"ref": "H2, or the candidate\'s name", "when": "2026-12-21T11:00 in his own time", "minutes": 30, "mode": "online or in person, if he said"} opens a filled-in Google Calendar interview with the candidate as guest; he presses Save (Google asks before inviting)' },
+  hire_offer:   { risky: false, fields: '{"ref": "H2, or empty with a name", "name": "the person, if not a screened candidate", "role": "if different from the screened role", "salary": "yearly CTC as he said it, like 420000 or 4.2 lakh", "joining": "2027-01-05, or as he said", "extra": "any other term he gave"} writes an offer letter as a Word file and opens it; nothing is sent' },
+  hire_status:  { risky: false, fields: '{"ref": "H2, or the name", "status": "shortlisted | rejected | hired | new"} marks a candidate; nothing is sent to them' },
+  hire_open:    { risky: false, fields: '{"ref": "H2, or the name"} opens the candidate\'s CV' },
   data_open:    { risky: false, fields: '{"file": "D2, a file path, words to find it (my sales sheet, the stock excel), the GST sheet, or a Google Sheets link", "sheet": "a tab name, if he said"} opens one of his Excel or CSV sheets to answer questions about (reads only)' },
   data_ask:     { risky: false, fields: '{"question": "his question about the open sheet, complete, in his words", "chart": "true if he asked for a chart or graph"} answers from every row of the open sheet; the numbers are worked out exactly, never guessed' },
   data_chart:   { risky: false, fields: '{"question": "what to chart, like sales by month", "kind": "bar | line | pie, if he said"} draws a chart from the open sheet, saves it (refs C1, C2 …) and opens it' },
@@ -181,6 +188,13 @@ function describe(a) {
     case 'copy_open': return `Open ${a.ref || 'the copy'}`;
     case 'copy_list': return 'Check what I wrote lately';
     case 'copy_post': return `Post ${a.ref || 'it'} on your Facebook Page`;
+    case 'hire_role': return `Save the role ${a.title || ''}`.trim();
+    case 'hire_screen': return `Screen the CVs${a.role ? ' for ' + a.role : ''}`;
+    case 'hire_list': return 'Check the best candidates';
+    case 'hire_interview': return `Book an interview with ${a.ref || 'them'}${a.when ? ' at ' + String(a.when).replace('T', ' ') : ''}`;
+    case 'hire_offer': return `Write an offer letter for ${a.ref || a.name || 'them'}`;
+    case 'hire_status': return `Mark ${a.ref || 'them'} ${a.status || ''}`.trim();
+    case 'hire_open': return `Open ${a.ref || 'the'} CV`;
     case 'data_open': return `Open ${a.file || 'the sheet'}${a.sheet ? ` (${a.sheet})` : ''} to look at`;
     case 'data_ask': return `Work out from the sheet: ${String(a.question || '').slice(0, 140)}`;
     case 'data_chart': return `Chart ${String(a.question || '').slice(0, 140)}`;
@@ -289,7 +303,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -367,6 +381,10 @@ function createExecutor({ analyst, designer, copywriter, support, tasks, coder, 
       case 'task_add': case 'task_list': case 'task_done': case 'task_move': case 'task_status': {
         if (!tasks) throw new Error('The task list is not available here.');
         return tasks[{ task_add: 'add', task_list: 'list', task_done: 'done', task_move: 'move', task_status: 'status' }[a.type]](a);
+      }
+      case 'hire_role': case 'hire_screen': case 'hire_list': case 'hire_interview': case 'hire_offer': case 'hire_status': case 'hire_open': {
+        if (!hiring) throw new Error('The recruiter is not available here.');
+        return hiring[{ hire_role: 'setRole', hire_screen: 'screen', hire_list: 'list', hire_interview: 'interview', hire_offer: 'offer', hire_status: 'setStatus', hire_open: 'open' }[a.type]]({ ...a, again: a.again === true || a.again === 'true' });
       }
       case 'data_open': case 'data_ask': case 'data_chart': case 'data_summary': case 'chart_open': {
         if (!analyst) throw new Error('The data analyst is not available here.');

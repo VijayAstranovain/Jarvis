@@ -240,6 +240,29 @@ const analyst = analystLib.createAnalyst({
   fetchText: async url => { const r = await fetch(url, { redirect: 'follow' }); if (!r.ok) throw new Error(`Google answered ${r.status}. Is the sheet shared with "anyone with the link"?`); return r.text(); },
   openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f), today: () => today()
 });
+// HR and recruiter (#33): CVs screened on this PC against the role's must-haves (H1, H2 …), interviews as filled-in
+// calendar events he saves, offer letters as Word files he checks. Nothing is sent to candidates.
+const hiringLib = require('./src/hiring');
+let hireThink = prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 900, timeoutMs: 90000 });
+const hireHome = path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'hiring');
+let hireBook = async ({ title, when, minutes, guests, details }) => {
+  const w = /^\d{4}-\d{2}-\d{2}[T ]\d/.test(String(when)) ? String(when) : calendarLib.spokenWhen(when);
+  const start = calendarLib.parseWhen(w);
+  if (!Number.isFinite(start)) throw new Error('When should the interview be? Say a day and a time, like Monday at 11.');
+  await shell.openExternal(calendarLib.bookUrl({ title, start, minutes, guests, details }));
+  return start;
+};
+const hiring = hiringLib.createHiring({
+  file: path.join(store.dir, 'hiring.json'), think: p => hireThink(p),
+  cvDir: path.join(hireHome, 'CVs'), offersDir: path.join(hireHome, 'offers'),
+  downloads: path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Downloads'),
+  locate: ref => (/^d\d{1,3}$/i.test(ref) || path.isAbsolute(ref) || /^~[\\/]/.test(ref)) ? fileClerk.resolve(ref).path : '',
+  book: a => hireBook(a),
+  openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f),
+  company: () => cfg.reportCompany || '', signer: () => cfg.reportFrom || '',
+  defaults: () => ({ place: cfg.hirePlace || '', probation: cfg.hireProbation || '', notice: cfg.hireNotice || '', title: cfg.hireTitle || '' }),
+  today: () => today()
+});
 // Customer support (#29): client questions on WhatsApp and mail answered from his notes; hard ones handed to him.
 const supportLib = require('./src/support');
 const supportStore = supportLib.createSupport({ file: path.join(store.dir, 'support.json') });
@@ -393,7 +416,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -748,7 +771,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), hiring, setHireThink: f => { hireThink = f; }, setHireBook: f => { hireBook = f; }, analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -847,7 +870,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1412,7 +1435,7 @@ const SETTING_TYPES = {
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
-  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str',
+  guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
 };
 const accSend = (ch, data) => { if (accountsWin && !accountsWin.isDestroyed()) accountsWin.webContents.send(ch, data); };
@@ -1530,6 +1553,7 @@ function setupAccountsIpc() {
       copy: copyState(),
       designs: designState(),
       data: analyst.state(),
+      hiring: hiring.state(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1609,6 +1633,14 @@ function setupAccountsIpc() {
   h('copyClip', ({ id } = {}) => { const p = copyStore.find(id); if (!p) throw new Error('That piece is gone.'); clipboard.writeText(p.text); return { said: `${p.id} is on your clipboard.`, ...copyState() }; });
   h('copyOpen', async ({ id } = {}) => ({ said: await copywriter.open({ ref: id }), ...copyState() }));
   h('copyRemove', ({ id } = {}) => { copyStore.remove(id); return copyState(); });
+  h('hireRole', ({ title = '', must = '', nice = '', years = '' } = {}) => ({ said: hiring.setRole({ title, must, nice, years }), ...hiring.state() }));
+  h('hireRoleRemove', ({ title } = {}) => { hiring.removeRole(title); return hiring.state(); });
+  h('hireScreen', async ({ role = '', again = false } = {}) => ({ said: await hiring.screen({ role, again }), ...hiring.state() }));
+  h('hireStatus', ({ id, status } = {}) => ({ said: hiring.setStatus({ ref: id, status }), ...hiring.state() }));
+  h('hireOffer', async ({ id, salary = '', joining = '' } = {}) => ({ said: await hiring.offer({ ref: id, salary, joining }), ...hiring.state() }));
+  h('hireOpen', async ({ id } = {}) => ({ said: await hiring.open({ ref: id }), ...hiring.state() }));
+  h('hireFolder', () => { fs.mkdirSync(path.join(hireHome, 'CVs'), { recursive: true }); if (!process.env.JARVIS_SMOKE) shell.openPath(path.join(hireHome, 'CVs')); return hiring.state(); });
+  h('hireRemove', ({ id } = {}) => { hiring.remove(id); return hiring.state(); });
   h('dataOpen', async ({ file = '' } = {}) => ({ said: await analyst.open({ file }), ...analyst.state() }));
   h('dataPick', async () => {
     const r = await dialog.showOpenDialog(accountsWin, { title: 'A sheet to look at', properties: ['openFile'], filters: [{ name: 'Sheets', extensions: ['xlsx', 'xlsm', 'csv'] }] });

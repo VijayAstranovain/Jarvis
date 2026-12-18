@@ -9,6 +9,9 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // HR and recruiter (#33): "screen the CVs", "screen the resumes for the SEO role", "open H2's CV".
+  if ((m = t.match(/^(?:please )?(?:screen|check|go through|review|rank)(?: all)?(?: the| my)?(?: new)? (?:cvs?|resumes?|résumés?|applications?|candidates?)(?: for (?:the )?(.{2,60}?)(?: role| job| position| opening)?)?$/i))) return plan('', [{ type: 'hire_screen', role: m[1] || '' }]);
+  if ((m = t.match(/^(?:please )?open (h\d{1,3})(?:'s)? (?:cv|resume)$/i))) return plan('', [{ type: 'hire_open', ref: m[1].toUpperCase() }]);
   // Data analyst (#32): "open my sales sheet", "analyse D2", "analyse <google sheet link>", "chart sales by month".
   if ((m = t.match(/^(?:please )?(?:analy[sz]e|look at|read|load|open)(?: the| my)? (.{2,80}?) (?:sheet|spreadsheet|excel(?: sheet| file)?|xlsx|csv(?: file)?|workbook)$/i)) && !/^(google|chrome)$/i.test(m[1]) && !(/^(?:please )?open\b/i.test(t) && /\b(gst|invoices?|bills?|accounts?)\b/i.test(m[1]))) return plan('', [{ type: 'data_open', file: m[1] }]);
   if ((m = t.match(/^(?:please )?(?:analy[sz]e|look at)(?: the)? (d\d{1,3}|https?:\/\/docs\.google\.com\/spreadsheets\/\S+)$/i))) return plan('', [{ type: 'data_open', file: m[1] }]);

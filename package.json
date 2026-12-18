@@ -1,7 +1,7 @@
 {
   "name": "jarvis-os",
   "productName": "Jarvis",
-  "version": "0.6.40",
+  "version": "0.6.41",
   "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
   "author": "Astranova",
   "main": "main.js",
@@ -24,7 +24,11 @@
       "!*.bat",
       "!README.md",
       "!face3d/**",
-      "!node_modules/sherpa-onnx-{linux,darwin}-*/**"
+      "!node_modules/sherpa-onnx-{linux,darwin}-*/**",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/{build,web,image_decoders,types,cmaps,standard_fonts}/**",
+      "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
+      "!node_modules/pdfjs-dist/legacy/build/{*.map,*.min.mjs,pdf.sandbox*}"
     ],
     "extraResources": [
       {
@@ -62,6 +66,7 @@
     "imapflow": "^1.0.191",
     "mailparser": "^3.7.2",
     "nodemailer": "^6.9.16",
+    "pdfjs-dist": "4.10.38",
     "sherpa-onnx-node": "2.0.3"
   },
   "devDependencies": {

@@ -19,6 +19,7 @@
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
     copy: { nav: 'Copywriter', icon: ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'), title: 'Copywriter', intro: 'Posts, ads, brochures and website text, written the way you write, from your own facts. Saved in Documents › Jarvis › copy and put on your clipboard. Nothing is posted without your OK.' },
     data: { nav: 'Data', icon: ic('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'), title: 'Data analyst', intro: 'Ask about your Excel and CSV sheets, or a Google Sheet shared by link. Jarvis works the numbers out from every row, never guesses, and draws charts saved in Documents › Jarvis › charts. Your files are only read, never changed.' },
+    hiring: { nav: 'Hiring', icon: ic('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="m16 11 2 2 4-4"/>'), title: 'Hiring', intro: 'CVs read on this PC and ranked by what the role needs, interviews filled in on your calendar, offer letters as Word files you check. Only skills and experience count; age, gender, religion, caste, family and looks never do. Nothing is sent to candidates.' },
     designs: { nav: 'Designer', icon: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'), title: 'Designer', intro: 'Social images, YouTube thumbnails, banners and posters, drawn on this PC in your colours with your logo. Saved in Documents › Jarvis › designs and put on your clipboard. Nothing is posted.' },
     support: { nav: 'Support', icon: ic('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>'), title: 'Customer support', intro: 'Client questions on WhatsApp and mail, answered from your notes in your style. Money, refunds, complaints and anything not in your notes come to you. Every answer waits for your OK.' },
     tasks: { nav: 'Tasks', icon: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), title: 'Tasks', intro: 'Your tasks across clients, with deadlines, kept on this PC. Jarvis tells you once a day what is late or due, and writes a weekly status page every Friday afternoon. Nothing is sent to anyone.' },
@@ -339,6 +340,35 @@
       ].join('');
     }
 
+    if (v === 'hiring') {
+      const H = C.hiring || { roles: [], candidates: [], cvDir: '' };
+      const ST = { new: 'New', shortlisted: 'Shortlisted', interview: 'Interview booked', offer: 'Offer written', rejected: 'Not going ahead', hired: 'Hired' };
+      return [
+        group('Roles you are hiring for', [
+          ...H.roles.map(r => row(esc(r.title), `${r.must.length ? 'Must have: ' + esc(r.must.join(', ')) : 'No must-haves'}${r.nice.length ? ' · Nice: ' + esc(r.nice.join(', ')) : ''}${r.years ? ` · ${esc(r.years)}+ years` : ''}`,
+            `<div class="btns"><button data-hire-screen="${esc(r.title)}">Screen CVs</button><button class="ghost" data-hire-role-remove="${esc(r.title)}">Remove</button></div>`)),
+          `<div class="srow col"><div class="stext"><div class="stitle">Add a role</div><div class="sdesc">Or say “we're hiring an SEO executive: must know Ahrefs and Google Analytics, 2 years”. Skills are matched word for word in each CV, so the score is the same every time.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-hire="title" placeholder="SEO executive"><input class="f txt" data-hire="must" placeholder="Must have: Ahrefs, Google Analytics"><input class="f txt" data-hire="nice" placeholder="Nice: WordPress"><input class="f txt num" type="number" min="0" max="40" data-hire="years" placeholder="Years"><button data-hire-role>Save</button></div></div>`
+        ]),
+        group('CVs', [
+          row('Where the CVs go', `PDF, Word (.docx) or text, in ${esc(H.cvDir || 'Documents › Jarvis › hiring › CVs')}. CV and resume files in Downloads are read too. Scanned pictures can't be read.`, '<div class="btns"><button class="ghost" data-hire-folder>Open folder</button></div>'),
+          C.hireSaid ? row('Last screening', `<span id="hire-said">${esc(C.hireSaid)}</span>`, '') : ''
+        ].filter(Boolean)),
+        `<div id="hire-list" data-count="${H.candidates.length}">` + group('Candidates, best first', H.candidates.length
+          ? H.candidates.map(c => row(`${esc(c.id)} · ${esc(c.name)} · ${esc(c.score)}`, `${esc(c.role)} · ${esc(ST[c.status] || c.status)}${c.years !== null && c.years !== undefined ? ` · ${esc(c.years)} yrs` : ''}${c.email ? ' · ' + esc(c.email) : ''}${c.phone ? ' · ' + esc(c.phone) : ''}<br>${esc(c.summary)}${c.missing.length ? `<br>Missing: ${esc(c.missing.join(', '))}` : ''}`,
+            `<div class="btns"><button class="ghost" data-hire-open="${esc(c.id)}">CV</button><button class="ghost" data-hire-short="${esc(c.id)}">Shortlist</button><button class="ghost" data-hire-offer="${esc(c.id)}">Offer letter</button><button class="ghost" data-hire-reject="${esc(c.id)}">Not going ahead</button></div>`))
+          : [row('Nobody screened yet', 'Add a role, put CVs in the folder, then press Screen CVs or say “screen the CVs”. For an interview say “book an interview with H2 on Monday at 11”.', '')]) + '</div>',
+        group('Offer letters', [
+          row('Signed by', 'Your name and company come from General (for reports).', '<div class="btns"><button class="ghost" data-go="general">General</button></div>'),
+          row('Your title', '', text('hireTitle', 'Founder')),
+          row('Place of work', '', text('hirePlace', 'Hyderabad (office)')),
+          row('Probation', '', text('hireProbation', '3 months')),
+          row('Notice period', '', text('hireNotice', '30 days')),
+          row('Sending', 'Letters open in Word for you to check. Jarvis never sends them; anything left as [joining date] is for you to fill in.', status(true, 'You send'))
+        ])
+      ].join('');
+    }
+
     if (v === 'designs') {
       const G = C.designs || { items: [], logo: '' };
       const SIZE = [['instagram', 'Instagram post (square)'], ['portrait', 'Instagram portrait'], ['story', 'Story / WhatsApp status'], ['thumbnail', 'YouTube thumbnail'], ['facebook', 'Facebook post'], ['linkedin', 'LinkedIn post'], ['fbcover', 'Facebook cover'], ['libanner', 'LinkedIn banner'], ['ytbanner', 'YouTube channel banner'], ['xheader', 'X header'], ['banner', 'Website banner'], ['poster', 'A4 poster']];
@@ -646,6 +676,15 @@
     q('[data-data-chart]').forEach(b => b.onclick = () => dataQ(b, true));
     q('[data-chart-open]').forEach(b => b.onclick = () => dataCall(b, 'chartOpen', { id: b.dataset.chartOpen }));
     q('[data-chart-remove]').forEach(b => b.onclick = () => dataCall(b, 'chartRemove', { id: b.dataset.chartRemove }));
+    const hireCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.hiring = { roles: r.roles, candidates: r.candidates, cvDir: r.cvDir }; if (r.said) C.hireSaid = r.said; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-hire-role]').forEach(b => b.onclick = () => { const v = k => ((document.querySelector(`[data-hire="${k}"]`) || {}).value || '').trim(); if (!v('title')) { window.toast && window.toast('Type the role first'); return; } hireCall(b, 'hireRole', { title: v('title'), must: v('must'), nice: v('nice'), years: v('years') }); });
+    q('[data-hire-role-remove]').forEach(b => b.onclick = () => hireCall(b, 'hireRoleRemove', { title: b.dataset.hireRoleRemove }));
+    q('[data-hire-screen]').forEach(b => b.onclick = () => { window.toast && window.toast('Reading the CVs…'); hireCall(b, 'hireScreen', { role: b.dataset.hireScreen }); });
+    q('[data-hire-folder]').forEach(b => b.onclick = () => hireCall(b, 'hireFolder'));
+    q('[data-hire-open]').forEach(b => b.onclick = () => hireCall(b, 'hireOpen', { id: b.dataset.hireOpen }));
+    q('[data-hire-short]').forEach(b => b.onclick = () => hireCall(b, 'hireStatus', { id: b.dataset.hireShort, status: 'shortlisted' }));
+    q('[data-hire-reject]').forEach(b => b.onclick = () => hireCall(b, 'hireStatus', { id: b.dataset.hireReject, status: 'rejected' }));
+    q('[data-hire-offer]').forEach(b => b.onclick = () => hireCall(b, 'hireOffer', { id: b.dataset.hireOffer }));
     const designCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.designs = { items: r.items, logo: r.logo }; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('[data-design-make]').forEach(b => b.onclick = () => { const v = s => (document.querySelector(s) || {}).value || ''; if (!v('[data-design-topic]').trim()) { window.toast && window.toast('Say what it is about first'); return; } window.toast && window.toast('Drawing…'); designCall(b, 'designMake', { size: v('[data-design-size]'), topic: v('[data-design-topic]').trim(), style: v('[data-design-style]').trim() }); });
     q('[data-design-clip]').forEach(b => b.onclick = () => designCall(b, 'designClip', { id: b.dataset.designClip }));
