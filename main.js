@@ -887,6 +887,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
     await speaking;
     lag.report();
     // Always say what was done, or what went wrong (#4). Quiet actions (volume, sleep, lock) say nothing.
+    // What he actually did goes into the conversation too, so "you opened them but didn't compare" makes sense next turn.
+    if (outcomes.length) { memory.history.push({ role: 'jarvis', text: '[what I did: ' + outcomes.map(o => `${actions.describe(o.a).split('\n')[0]} → ${o.status}${o.status === 'done' && o.out ? ': ' + String(o.out).slice(0, 160) : o.error ? ': ' + o.error.message.slice(0, 120) : ''}`).join('; ').slice(0, 700) + ']' }); store.saveMemory(memory); }
     const confirmation = reply.confirm(outcomes);
     if (confirmation && current()) { memory.history.push({ role: 'jarvis', text: confirmation }); store.saveMemory(memory); await say(confirmation); }
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
