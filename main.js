@@ -411,7 +411,7 @@ async function wake(source, confidence) {
   lag.start('wake');
   log(`wake via ${source}`);
   if (speech.hasWhisper()) { send('record'); return; }
-  try { const t = await speech.listenOffline(); lag.mark('stopped'); handle(t, { voice: true }); }
+  try { const t = await speech.listenOffline(); log('transcribed (heard by windows offline): ' + JSON.stringify(String(t || '').slice(0, 200))); lag.mark('stopped'); handle(t, { voice: true }); }
   catch (e) { setState('idle'); send('error', 'I could not hear you. Check the microphone, or type instead.'); log(e.message); }
 }
 
@@ -1225,7 +1225,7 @@ function registerHotkey() {
 // have a video call" is one request. Without a key, or when Groq keeps failing, Windows' offline listener takes over.
 const wakeBudget = wakeword.createBudget(), wakeFallback = wakeword.createFallback(), wakeArm = wakeword.createArm();
 const groqHearing = () => Boolean(cfg.groqApiKey) && !['openai', 'windows'].includes(cfg.transcription);
-function smartWakeOn() { return Boolean(cfg.wakeWord && !wakeMuted && cfg.smartWake !== false && groqHearing() && !wakeFallback.paused()); }
+function smartWakeOn() { return Boolean(cfg.wakeWord && !wakeMuted && cfg.smartWake !== false && groqHearing() && !wakeFallback.paused() && !speech.isResting('wake')); }
 function startWakeWord() {
   speech.stopWake();
   if (!cfg.wakeWord) log('wake word is off in Settings');
@@ -1242,12 +1242,15 @@ async function onWakeClip(s) {
   const armed = wakeArm.armed();
   // He's already listening, thinking or talking: those clips belong to the conversation, not to his name.
   if (!armed && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
+  // Only short phrases are checked for his name; long talk, TV and music would use up the hearing budget.
+  if (!wakeword.worthHearing(s, { armed })) { log(`wake clip ignored: ${Math.round(s.voicedMs / 100) / 10} s of speech is too long to be a call`); return; }
   if (!wakeBudget.take()) {
-    if (wakeBudget.usedToday() >= 1500 && wakeFallback.fail(Date.now(), true)) { log('wake word: daily Groq limit reached, using Windows for now'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
+    if (wakeBudget.dayFull() && wakeFallback.fail(Date.now(), true)) { log('wake word: today\'s share of Groq for wake checks is used, Windows listens for now'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
+    else log(`wake clip skipped: hourly share of hearing for wake checks is used (${wakeBudget.usedThisHour()} this hour)`);
     return;
   }
   let text = '';
-  try { text = String(await speech.transcribe(Buffer.from(s.bytes)) || '').trim(); wakeFallback.ok(); }
+  try { text = String(await speech.transcribe(Buffer.from(s.bytes), { purpose: 'wake' }) || '').trim(); wakeFallback.ok(); }
   catch (e) {
     log('wake check failed: ' + e.message);
     if (wakeFallback.fail(Date.now(), /\b(401|403|429)\b|quota|limit|invalid/i.test(e.message))) { log('wake word: Groq is failing, Windows listens for the next 10 minutes'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
@@ -1264,11 +1267,11 @@ async function onWakeClip(s) {
     handle(request, { voice: true, speaker: who });
   };
   // The request after a plain "Hey Jarvis".
-  if (wakeArm.armed() && curState === 'listening' && !busy) { log('wake: request ' + JSON.stringify(text.slice(0, 160))); return ask(text); }
+  if (wakeArm.armed() && curState === 'listening' && !busy) { log(`wake: request (heard by ${speech.lastEngine()}) ` + JSON.stringify(text.slice(0, 160))); return ask(text); }
   const called = wakeword.calledIn(text, cfg.wakeName);
   if (!called) { log('wake clip ignored: not his name ' + JSON.stringify(text.slice(0, 80))); return; }
   if (busy || curState !== 'idle') return;
-  log('wake: heard his name: ' + JSON.stringify(text.slice(0, 160)));
+  log(`wake: heard his name (by ${speech.lastEngine()}): ` + JSON.stringify(text.slice(0, 160)));
   if (sleeping) { sleeping = false; send('wake-up'); log('woke via his name'); }
   lag.start('wake');
   if (called.request) return ask(text);
@@ -1334,7 +1337,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     const meta = lastMeta; lastMeta = null;
     if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.035)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
     const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
-    log('transcribed: ' + JSON.stringify(String(text || '').slice(0, 200)));
+    log(`transcribed (heard by ${speech.lastEngine()}): ` + JSON.stringify(String(text || '').slice(0, 200)));
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.
     if (learner.active()) {
       if (who.known && who.role === 'owner' && /^(stop|cancel|never ?mind|forget it|leave it)\b/i.test(String(text || '').trim())) { learner.stop(); setState('idle'); await say('Okay.'); return; }
@@ -1347,8 +1350,29 @@ ipcMain.on('audio', async (_e, bytes) => {
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
     handle(text, { voice: true, speaker: who });
   }
-  catch (e) { setState('idle'); send('error', 'Hearing failed: ' + e.message); log('transcribe failed: ' + e.message); }
+  catch (e) {
+    log('transcribe failed: ' + e.message);
+    if (e.code === 'RESTING') return hearOffline();
+    setState('idle'); send('error', 'Hearing failed: ' + e.message);
+  }
 });
+// Every online hearing engine is rate-limited (429): tell him once, briefly, and let Windows' offline listener hear
+// him (this request and the next ones) until Groq is free again. The wake word switches to Windows for that time too.
+let restTold = false, restTimer = null;
+async function hearOffline() {
+  const back = Math.max(20000, speech.restUntil() - Date.now());
+  if (!restTold) {
+    restTold = true;
+    log(`hearing: online hearing is resting for ${Math.round(back / 1000)} s; Windows' offline listener hears you meanwhile`);
+    startWakeWord();
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => { restTold = false; log('hearing: online hearing is back'); startWakeWord(); }, back + 1000);
+    await say(`Online hearing is resting for a bit, ${cfg.name}. Say that again and I'll listen offline.`);
+  }
+  setState('listening');
+  try { const t = await speech.listenOffline(); log('transcribed (heard by windows offline): ' + JSON.stringify(String(t || '').slice(0, 200))); lag.mark('stopped'); if (String(t || '').trim()) handle(t, { voice: true }); else setState('idle'); }
+  catch (e) { log('offline hearing failed: ' + e.message); setState('idle'); }
+}
 // You talked over him (#10): he stops mid-sentence at once and the overlay keeps recording until you pause.
 ipcMain.on('barge-in', () => {
   if (!canInterrupt()) return;

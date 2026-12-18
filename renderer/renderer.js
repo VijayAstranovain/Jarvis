@@ -555,12 +555,13 @@
       rec.start(1000);
     }
     async function finish() {
-      const mine = chunks, speech = voiced, t = Date.now() - (performance.now() - started);
+      const mine = chunks, speech = voiced, t = Date.now() - (performance.now() - started), ms = Math.round(performance.now() - started);
       if (!stopped) begin();
       if (speech < minVoiced || !mine.length) return;
       const blob = new Blob(mine, { type: 'audio/webm' });
       const pcm = withPcm ? await pcm16k(blob) : null;   // whose voice it is (#5)
-      J.send('segment', { source, t, bytes: new Uint8Array(await blob.arrayBuffer()), ...(pcm ? { pcm } : {}) });
+      // voicedMs: how long there was speech in it (checked every 50 ms), so main can skip long talk it needn't hear.
+      J.send('segment', { source, t, ms, voicedMs: speech * 50, bytes: new Uint8Array(await blob.arrayBuffer()), ...(pcm ? { pcm } : {}) });
     }
     const timer = setInterval(() => {
       if (!rec || rec.state !== 'recording') return;

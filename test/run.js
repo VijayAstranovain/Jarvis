@@ -240,7 +240,7 @@ test('#8 hears his name in what Whisper wrote: any spelling or script, with or w
 });
 test('#8 stays inside Groq\'s free limits, and Windows takes over when Groq keeps failing', () => {
   const { createBudget, createFallback, createArm } = require('../src/wakeword');
-  const b = createBudget({ perMinute: 3, perDay: 5 }); const t0 = Date.parse('2026-12-10T10:00:00Z');
+  const b = createBudget({ perMinute: 3, perHour: 100, perDay: 5 }); const t0 = Date.parse('2026-12-10T10:00:00Z');
   assert.deepEqual([b.take(t0), b.take(t0 + 1), b.take(t0 + 2), b.take(t0 + 3)], [true, true, true, false], 'per minute');
   assert.equal(b.take(t0 + 61000), true); assert.equal(b.take(t0 + 62000), true); assert.equal(b.take(t0 + 125000), false, 'per day');
   assert.equal(b.take(t0 + 86400000), true, 'a new day starts again');
@@ -742,6 +742,80 @@ atest('a fixed language in Settings is always sent, with no re-check', async () 
     await sp.transcribe(Buffer.from('a'));
     assert.deepEqual(langs, ['en']);
   } finally { global.fetch = realFetch; }
+});
+
+// ---- Hearing when Groq is rate-limited (429)
+atest('hearing: a 429 on whisper-large-v3 is heard again by whisper-large-v3-turbo, which rests v3', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, models = [];
+  global.fetch = async (url, opts) => {
+    const m = opts.body.get('model'); models.push(m);
+    if (m === 'whisper-large-v3') return { ok: false, status: 429, headers: { get: k => (k === 'retry-after' ? '120' : null) } };
+    return { ok: true, json: async () => ({ text: 'Open YouTube', language: 'english' }) };
+  };
+  try {
+    const logs = [];
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, l => logs.push(l), null);
+    assert.equal(await sp.transcribe(Buffer.from('a')), 'Open YouTube');
+    assert.deepEqual(models, ['whisper-large-v3', 'whisper-large-v3-turbo']);
+    assert.equal(sp.lastEngine(), 'groq whisper-large-v3-turbo');
+    assert.ok(logs.some(l => /whisper-large-v3 is rate-limited \(429\); resting it for 120 s/.test(l)));
+    await sp.transcribe(Buffer.from('a'));
+    assert.deepEqual(models.slice(2), ['whisper-large-v3-turbo'], 'v3 is skipped while it rests');
+    assert.ok(sp.hasWhisper() && !sp.isResting());
+  } finally { global.fetch = realFetch; }
+});
+atest('hearing: both Groq models rate-limited -> OpenAI when there is a key; without one, online hearing rests', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, urls = [];
+  global.fetch = async (url, opts) => {
+    urls.push(opts.body.get('model'));
+    if (/groq/.test(url)) return { ok: false, status: 429, headers: { get: () => null } };
+    return { ok: true, json: async () => ({ text: 'Check my mail', language: 'english' }) };
+  };
+  try {
+    const withOpenAI = createSpeech('/x', () => ({ groqApiKey: 'g', openaiApiKey: 'o', language: 'en' }), () => false, () => {}, null);
+    assert.equal(await withOpenAI.transcribe(Buffer.from('a')), 'Check my mail');
+    assert.deepEqual(urls, ['whisper-large-v3', 'whisper-large-v3-turbo', 'whisper-1']);
+    assert.equal(withOpenAI.lastEngine(), 'openai whisper-1');
+    urls.length = 0;
+    await assert.rejects(withOpenAI.transcribe(Buffer.from('a'), { purpose: 'wake' }), e => e.code === 'RESTING', 'wake clips never spend OpenAI');
+    assert.deepEqual(urls, [], 'rested engines are not called again');
+    assert.ok(withOpenAI.isResting('wake') && !withOpenAI.isResting() && withOpenAI.hasWhisper());
+    const groqOnly = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, () => {}, null);
+    urls.length = 0;
+    await assert.rejects(groqOnly.transcribe(Buffer.from('a')), e => e.code === 'RESTING' && /429/.test(e.message));
+    assert.ok(groqOnly.isResting() && !groqOnly.hasWhisper(), 'Windows offline listener takes over while resting');
+    assert.ok(groqOnly.restUntil() > Date.now() + 50000 && groqOnly.restUntil() < Date.now() + 70000, 'rests 60 s when Groq gives no Retry-After');
+  } finally { global.fetch = realFetch; }
+});
+atest('hearing: a non-429 failure does not rest the engine; a refused key still falls through', async () => {
+  const { createSpeech, restMs, hearingEngines } = require('../src/speech');
+  assert.equal(restMs(500), 0); assert.equal(restMs(429), 60000); assert.equal(restMs(429, 5), 20000); assert.equal(restMs(429, 99999), 3600000);
+  assert.deepEqual(hearingEngines({ groqApiKey: 'g', openaiApiKey: 'o' }).map(e => e.model), ['whisper-large-v3', 'whisper-large-v3-turbo', 'whisper-1']);
+  assert.deepEqual(hearingEngines({ groqApiKey: 'g', openaiApiKey: 'o', transcription: 'openai' }).map(e => e.model), ['whisper-1']);
+  assert.deepEqual(hearingEngines({ groqApiKey: 'g', transcription: 'windows' }), []);
+  const realFetch = global.fetch; let n = 0;
+  global.fetch = async () => { n++; return { ok: false, status: 503 }; };
+  try {
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, () => {}, null);
+    await assert.rejects(sp.transcribe(Buffer.from('a')), e => !e.code && /\(503\)/.test(e.message));
+    assert.equal(n, 2); assert.ok(!sp.isResting() && sp.hasWhisper());
+  } finally { global.fetch = realFetch; }
+});
+test('hearing: wake checks spend little — short phrases only, capped per hour — and main logs which engine heard', () => {
+  const { worthHearing, createBudget } = require('../src/wakeword');
+  assert.equal(worthHearing({ voicedMs: 1500 }), true); assert.equal(worthHearing({ voicedMs: 9000 }), false, 'long talk or TV is not sent');
+  assert.equal(worthHearing({ voicedMs: 9000 }, { armed: true }), true, 'the request after "Hey Jarvis" may be long');
+  assert.equal(worthHearing({}), true);
+  const b = createBudget({ perMinute: 100, perHour: 3, perDay: 100 }), t0 = Date.parse('2026-12-18T10:00:00Z');
+  assert.deepEqual([b.take(t0), b.take(t0 + 1), b.take(t0 + 2), b.take(t0 + 3)], [true, true, true, false]);
+  assert.equal(b.take(t0 + 3600001), true, 'a new hour'); assert.equal(b.dayFull(), false);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /worthHearing\(s, \{ armed \}\)/); assert.match(m, /purpose: 'wake'/);
+  assert.match(m, /heard by \$\{speech\.lastEngine\(\)\}/); assert.match(m, /heard by windows offline/);
+  assert.match(m, /e\.code === 'RESTING'\) return hearOffline\(\)/); assert.match(m, /Online hearing is resting for a bit/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8'), /voicedMs: speech \* 50/);
 });
 
 // ---- #56 microphone choice
