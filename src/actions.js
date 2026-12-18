@@ -77,6 +77,10 @@ const CATALOG = {
   copy_open:    { risky: false, fields: '{"ref": "P2, or that"} opens a piece he had written and puts it on the clipboard' },
   copy_list:    { risky: false, fields: '{} says the pieces written lately' },
   copy_post:    { risky: true,  fields: '{"ref": "P2, or that", "when": "now, or 2026-12-14T18:00 to schedule"} posts a written piece on his Facebook Page through the social media manager; always asks first' },
+  doc_review:   { risky: false, fields: '{"file": "D2, a file path, or words to find it (the Acme agreement, the rental agreement, the NDA)"} reads a contract or document and flags risky clauses with what to ask for (refs R1, R2 …); opens a report; not legal advice' },
+  doc_ask:      { risky: false, fields: '{"question": "his question about the document, complete", "ref": "R1, or empty for the last one"} answers from the document\'s own words, with the clause' },
+  doc_open:     { risky: false, fields: '{"ref": "R1, or that"} opens the report of a checked document' },
+  doc_list:     { risky: false, fields: '{} says the documents checked lately' },
   hire_role:    { risky: false, fields: '{"title": "the role, like SEO executive", "must": "must-have skills, comma separated", "nice": "nice-to-have skills, comma separated", "years": "minimum years of experience, a number"} saves a role he is hiring for' },
   hire_screen:  { risky: false, fields: '{"role": "which role, if he has more than one", "ref": "D2 or a file path for one CV; empty for every new CV in his CVs folder and Downloads", "again": "true to screen every CV again"} reads the CVs on this PC and ranks them by the role\'s must-haves (refs H1, H2 …)' },
   hire_list:    { risky: false, fields: '{"role": "which role, if he said"} says the best candidates so far' },
@@ -188,6 +192,10 @@ function describe(a) {
     case 'copy_open': return `Open ${a.ref || 'the copy'}`;
     case 'copy_list': return 'Check what I wrote lately';
     case 'copy_post': return `Post ${a.ref || 'it'} on your Facebook Page`;
+    case 'doc_review': return `Check ${a.file || 'the document'} for risky clauses`;
+    case 'doc_ask': return `Look in ${a.ref || 'the document'}: ${String(a.question || '').slice(0, 120)}`;
+    case 'doc_open': return `Open ${a.ref || 'the'} report`;
+    case 'doc_list': return 'Check which documents I read lately';
     case 'hire_role': return `Save the role ${a.title || ''}`.trim();
     case 'hire_screen': return `Screen the CVs${a.role ? ' for ' + a.role : ''}`;
     case 'hire_list': return 'Check the best candidates';
@@ -303,7 +311,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ contracts, hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -381,6 +389,10 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'task_add': case 'task_list': case 'task_done': case 'task_move': case 'task_status': {
         if (!tasks) throw new Error('The task list is not available here.');
         return tasks[{ task_add: 'add', task_list: 'list', task_done: 'done', task_move: 'move', task_status: 'status' }[a.type]](a);
+      }
+      case 'doc_review': case 'doc_ask': case 'doc_open': case 'doc_list': {
+        if (!contracts) throw new Error('The document reader is not available here.');
+        return contracts[{ doc_review: 'review', doc_ask: 'ask', doc_open: 'open', doc_list: 'list' }[a.type]](a);
       }
       case 'hire_role': case 'hire_screen': case 'hire_list': case 'hire_interview': case 'hire_offer': case 'hire_status': case 'hire_open': {
         if (!hiring) throw new Error('The recruiter is not available here.');

@@ -19,6 +19,7 @@
     followups: { nav: 'Follow-ups', icon: ic('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>'), title: 'Follow-ups', intro: 'Leads and clients to chase on WhatsApp. Jarvis tells you when one is due, writes the message, and sends it only after your OK.' },
     copy: { nav: 'Copywriter', icon: ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'), title: 'Copywriter', intro: 'Posts, ads, brochures and website text, written the way you write, from your own facts. Saved in Documents › Jarvis › copy and put on your clipboard. Nothing is posted without your OK.' },
     data: { nav: 'Data', icon: ic('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'), title: 'Data analyst', intro: 'Ask about your Excel and CSV sheets, or a Google Sheet shared by link. Jarvis works the numbers out from every row, never guesses, and draws charts saved in Documents › Jarvis › charts. Your files are only read, never changed.' },
+    contracts: { nav: 'Contracts', icon: ic('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>'), title: 'Contracts and documents', intro: 'Agreements, NDAs, leases, quotes and terms read on this PC. Clauses worth a second look are flagged with the exact words and what to ask for. Not legal advice: for anything big, ask a lawyer.' },
     hiring: { nav: 'Hiring', icon: ic('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="m16 11 2 2 4-4"/>'), title: 'Hiring', intro: 'CVs read on this PC and ranked by what the role needs, interviews filled in on your calendar, offer letters as Word files you check. Only skills and experience count; age, gender, religion, caste, family and looks never do. Nothing is sent to candidates.' },
     designs: { nav: 'Designer', icon: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'), title: 'Designer', intro: 'Social images, YouTube thumbnails, banners and posters, drawn on this PC in your colours with your logo. Saved in Documents › Jarvis › designs and put on your clipboard. Nothing is posted.' },
     support: { nav: 'Support', icon: ic('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>'), title: 'Customer support', intro: 'Client questions on WhatsApp and mail, answered from your notes in your style. Money, refunds, complaints and anything not in your notes come to you. Every answer waits for your OK.' },
@@ -337,6 +338,29 @@
         `<div id="chart-list" data-count="${D.charts.length}">` + group('Charts', D.charts.length
           ? D.charts.map(c => row(`${esc(c.id)} · ${esc(c.title)}`, '', `<div class="btns"><button data-chart-open="${esc(c.id)}">Open</button><button class="ghost" data-chart-remove="${esc(c.id)}">Remove</button></div>`))
           : [row('No charts yet', 'Say “chart sales by month” or press Chart.', '')]) + '</div>'
+      ].join('');
+    }
+
+    if (v === 'contracts') {
+      const K = C.contracts || { reviews: [] };
+      const LV = { high: 'Look at first', medium: 'Worth asking', low: 'Good to know' };
+      const last = K.reviews[0];
+      return [
+        group('Check a document', [
+          row('A file on this PC', 'PDF, Word (.docx) or text. Or say “check the contract D2” or “review the Acme agreement”. Scanned pictures can\'t be read.', '<div class="btns"><button data-doc-pick>Choose a file</button></div>'),
+          `<div class="srow col"><div class="stext"><div class="stitle">Or by name</div><div class="sdesc">Words like “rental agreement” find the newest matching document in your folders.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-doc-file placeholder="Acme service agreement"><button data-doc-review>Check</button></div></div>`
+        ]),
+        `<div id="doc-ask" data-open="${last ? 1 : 0}">` + (last ? group(`Ask about ${esc(last.id)}`, [
+          `<div class="srow col"><div class="stext"><div class="stitle">Your question</div><div class="sdesc">“What's the notice period?”, “can they end it early?”, “when do I get paid?” Answered from the document's own words.</div></div>
+            <div class="btns fu-form"><input class="f txt" data-doc-q placeholder="What's the notice period?"><button data-doc-ask="${esc(last.id)}">Ask</button></div></div>`,
+          C.docSaid ? row('Answer', `<span id="doc-answer">${esc(C.docSaid)}</span>`, '') : ''
+        ].filter(Boolean)) : '') + '</div>',
+        `<div id="doc-list" data-count="${K.reviews.length}">` + group('Checked lately', K.reviews.length
+          ? K.reviews.map(r => row(`${esc(r.id)} · ${esc(r.name)}`, `${r.what ? esc(r.what) + '<br>' : ''}${r.flags.length ? r.flags.slice(0, 6).map(f => `<b>${esc(LV[f.level] || '')}:</b> ${esc(f.title)} (${esc(f.where)})`).join('<br>') : 'None of the usual risky clauses found.'}`,
+            `<div class="btns"><button data-doc-open="${esc(r.id)}">Report</button><button class="ghost" data-doc-remove="${esc(r.id)}">Remove</button></div>`))
+          : [row('Nothing checked yet', 'Each document gets a number (R1, R2 …) and a report in Documents › Jarvis › contracts.', '')]) + '</div>',
+        group('', [row('Not legal advice', 'Jarvis looks for common risky clauses and can miss things. He never signs, accepts or sends anything.', status(true, 'Reads only'))])
       ].join('');
     }
 
@@ -676,6 +700,12 @@
     q('[data-data-chart]').forEach(b => b.onclick = () => dataQ(b, true));
     q('[data-chart-open]').forEach(b => b.onclick = () => dataCall(b, 'chartOpen', { id: b.dataset.chartOpen }));
     q('[data-chart-remove]').forEach(b => b.onclick = () => dataCall(b, 'chartRemove', { id: b.dataset.chartRemove }));
+    const docCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.contracts = { reviews: r.reviews }; if (r.said) C.docSaid = r.said; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { C.docSaid = e.message; rerender(); window.toast && window.toast(e.message); } finally { b.disabled = false; } };
+    q('[data-doc-pick]').forEach(b => b.onclick = () => docCall(b, 'docPick'));
+    q('[data-doc-review]').forEach(b => b.onclick = () => { const v = ((document.querySelector('[data-doc-file]') || {}).value || '').trim(); if (!v) { window.toast && window.toast('Type a file name first'); return; } window.toast && window.toast('Reading it…'); docCall(b, 'docReview', { file: v }); });
+    q('[data-doc-ask]').forEach(b => b.onclick = () => { const v = ((document.querySelector('[data-doc-q]') || {}).value || '').trim(); if (!v) { window.toast && window.toast('Type a question first'); return; } docCall(b, 'docAsk', { question: v, id: b.dataset.docAsk }); });
+    q('[data-doc-open]').forEach(b => b.onclick = () => docCall(b, 'docOpen', { id: b.dataset.docOpen }));
+    q('[data-doc-remove]').forEach(b => b.onclick = () => docCall(b, 'docRemove', { id: b.dataset.docRemove }));
     const hireCall = async (b, name, arg) => { b.disabled = true; try { const r = await call(name, arg); C.hiring = { roles: r.roles, candidates: r.candidates, cvDir: r.cvDir }; if (r.said) C.hireSaid = r.said; rerender(); if (r.said) window.toast && window.toast(r.said); } catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; } };
     q('[data-hire-role]').forEach(b => b.onclick = () => { const v = k => ((document.querySelector(`[data-hire="${k}"]`) || {}).value || '').trim(); if (!v('title')) { window.toast && window.toast('Type the role first'); return; } hireCall(b, 'hireRole', { title: v('title'), must: v('must'), nice: v('nice'), years: v('years') }); });
     q('[data-hire-role-remove]').forEach(b => b.onclick = () => hireCall(b, 'hireRoleRemove', { title: b.dataset.hireRoleRemove }));

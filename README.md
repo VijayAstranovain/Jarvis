@@ -108,6 +108,13 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Each piece gets a number (P1, P2 …), is saved in Documents › Jarvis › copy and put on your clipboard. *"Make P1 shorter"*, *"P1 in Telugu"*, *"more formal"* writes a new version.
 - *"Post P1 on Facebook"* goes through your Facebook Page connection and asks first. Nothing is posted by itself.
 
+## Contracts: "Jarvis, check the contract D2" … "what's the notice period?"
+
+- Reads **agreements, NDAs, leases, quotes and terms** (PDF, Word .docx or text) on your PC: a file the file clerk found (*"check the contract D2"*), by name (*"review the Acme agreement"*), or **Settings › Contracts › Choose a file**.
+- Flags the clauses worth a second look, each with **the exact words, the clause number, why it matters and what to ask for**: renews by itself, long notice, they can end it any time, you pay their losses, no cap on what you could owe, penalties and interest, non-compete, exclusivity, giving away the rights to your work, they can change the terms, lock-in, non-refundable money, slow payment, price rises, personal guarantee, where disputes go. The same document always gets the same flags.
+- Each check gets a number (R1, R2 …) and a report in Documents › Jarvis › contracts that opens by itself. Ask *"what's the notice period in R1?"*, *"can they end it early?"*: answered from the document's own words.
+- **Not legal advice**, and he says so. For anything big, ask a lawyer. Reads only; nothing is signed or sent.
+
 ## Hiring: "Jarvis, we're hiring an SEO executive: must know Ahrefs and Google Analytics, 2 years" … "screen the CVs"
 
 - **Roles** by voice or in **Settings › Hiring**: must-have skills, nice-to-haves and years of experience.

@@ -240,6 +240,17 @@ const analyst = analystLib.createAnalyst({
   fetchText: async url => { const r = await fetch(url, { redirect: 'follow' }); if (!r.ok) throw new Error(`Google answered ${r.status}. Is the sheet shared with "anyone with the link"?`); return r.text(); },
   openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f), today: () => today()
 });
+// Document and contract reader (#34): risky clauses flagged by fixed rules with the exact words; the brain adds what it
+// is and the key facts (extra points must quote the document). Reports R1, R2 … in Documents\Jarvis\contracts. Reads only.
+const contractsLib = require('./src/contracts');
+let docThink = prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 900, timeoutMs: 90000 });
+const contracts = contractsLib.createContracts({
+  file: path.join(store.dir, 'contracts.json'), think: p => docThink(p),
+  dir: path.join(process.env.JARVIS_FILES_HOME || os.homedir(), 'Documents', 'Jarvis', 'contracts'),
+  locate: ref => (/^d\d{1,3}$/i.test(ref) || path.isAbsolute(ref) || /^~[\\/]/.test(ref)) ? fileClerk.resolve(ref).path : '',
+  search: words => { fileClerk.find({ query: words }); const f = fileClerk.found().find(x => /\.(pdf|docx|txt|md|rtf)$/i.test(x.name)); return f ? f.path : ''; },
+  openPath: f => process.env.JARVIS_SMOKE ? null : shell.openPath(f), today: () => today()
+});
 // HR and recruiter (#33): CVs screened on this PC against the role's must-haves (H1, H2 …), interviews as filled-in
 // calendar events he saves, offer letters as Word files he checks. Nothing is sent to candidates.
 const hiringLib = require('./src/hiring');
@@ -416,7 +427,7 @@ async function wake(source, confidence) {
 }
 
 const execute = actions.createExecutor({
-  hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
+  contracts, hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
   calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
@@ -771,7 +782,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn 
     });
   } finally { operating = false; }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), hiring, setHireThink: f => { hireThink = f; }, setHireBook: f => { hireBook = f; }, analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), contracts, setDocThink: f => { docThink = f; }, hiring, setHireThink: f => { hireThink = f; }, setHireBook: f => { hireBook = f; }, analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
 // The newest Meet, Zoom or Teams link in the clipboard, recent notifications or mail.
 function findMeetingLink(text) {
@@ -870,7 +881,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), contracts: contracts.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1554,6 +1565,7 @@ function setupAccountsIpc() {
       designs: designState(),
       data: analyst.state(),
       hiring: hiring.state(),
+      contracts: contracts.state(),
       ledger: { months: ledger.months(), mailboxes: accounts.list('email').length },
       files: { roots: fileClerk.roots(), history: fileClerk.history() },
       twin: twin.data(),
@@ -1633,6 +1645,15 @@ function setupAccountsIpc() {
   h('copyClip', ({ id } = {}) => { const p = copyStore.find(id); if (!p) throw new Error('That piece is gone.'); clipboard.writeText(p.text); return { said: `${p.id} is on your clipboard.`, ...copyState() }; });
   h('copyOpen', async ({ id } = {}) => ({ said: await copywriter.open({ ref: id }), ...copyState() }));
   h('copyRemove', ({ id } = {}) => { copyStore.remove(id); return copyState(); });
+  h('docReview', async ({ file = '' } = {}) => ({ said: await contracts.review({ file }), ...contracts.state() }));
+  h('docPick', async () => {
+    const r = await dialog.showOpenDialog(accountsWin, { title: 'A contract or document to check', properties: ['openFile'], filters: [{ name: 'Documents', extensions: ['pdf', 'docx', 'txt', 'rtf', 'md'] }] });
+    if (r.canceled || !r.filePaths[0]) return { said: '', ...contracts.state() };
+    return { said: await contracts.review({ file: r.filePaths[0] }), ...contracts.state() };
+  });
+  h('docAsk', async ({ question = '', id = '' } = {}) => ({ said: await contracts.ask({ question, ref: id }), ...contracts.state() }));
+  h('docOpen', async ({ id } = {}) => ({ said: await contracts.open({ ref: id }), ...contracts.state() }));
+  h('docRemove', ({ id } = {}) => { contracts.remove(id); return contracts.state(); });
   h('hireRole', ({ title = '', must = '', nice = '', years = '' } = {}) => ({ said: hiring.setRole({ title, must, nice, years }), ...hiring.state() }));
   h('hireRoleRemove', ({ title } = {}) => { hiring.removeRole(title); return hiring.state(); });
   h('hireScreen', async ({ role = '', again = false } = {}) => ({ said: await hiring.screen({ role, again }), ...hiring.state() }));

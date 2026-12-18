@@ -9,6 +9,10 @@ function match(raw, name = 'Jarvis') {
   let m;
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
+  // Document and contract reader (#34): "check the contract D2", "review the Acme agreement", "open R1".
+  if ((m = t.match(/^(?:please )?(?:check|review|read|go through|look at)(?: the| my| this)? (.{2,60}? (?:contract|agreement|nda|lease|terms|mou|proposal|quotation|offer letter|deed))(?: for (?:me|risks?|risky clauses))?$/i))) return plan('', [{ type: 'doc_review', file: m[1] }]);
+  if ((m = t.match(/^(?:please )?(?:check|review|read) (?:the )?(?:contract|agreement|document) (d\d{1,3})$/i))) return plan('', [{ type: 'doc_review', file: m[1].toUpperCase() }]);
+  if ((m = t.match(/^(?:please )?open (r\d{1,3})$/i))) return plan('', [{ type: 'doc_open', ref: m[1].toUpperCase() }]);
   // HR and recruiter (#33): "screen the CVs", "screen the resumes for the SEO role", "open H2's CV".
   if ((m = t.match(/^(?:please )?(?:screen|check|go through|review|rank)(?: all)?(?: the| my)?(?: new)? (?:cvs?|resumes?|résumés?|applications?|candidates?)(?: for (?:the )?(.{2,60}?)(?: role| job| position| opening)?)?$/i))) return plan('', [{ type: 'hire_screen', role: m[1] || '' }]);
   if ((m = t.match(/^(?:please )?open (h\d{1,3})(?:'s)? (?:cv|resume)$/i))) return plan('', [{ type: 'hire_open', ref: m[1].toUpperCase() }]);
