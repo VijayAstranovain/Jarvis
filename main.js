@@ -456,8 +456,31 @@ const background = backgroundLib.createBackground({
     sayUnprompted(`${cfg.name}, ${line}`, { kind: 'job', private: true, ttlMs: 24 * 3600000 }).catch(e => log('job: ' + e.message));
   }
 });
+// The assistant core (docs/ASSISTANT.md): one agent loop over every tool, the trust policy, and the event stream.
+const agentLib = require('./src/agent');
+const trust = require('./src/trust');
+const events = require('./src/events').createEvents();
+// Tools the agent doesn't use on its own: starting itself again, putting Jarvis to sleep or quitting.
+const AGENT_SKIP = new Set(['agent_task', 'nap', 'quit', 'update_self', 'open_accounts', 'meeting_start', 'meeting_stop']);
+const agentTools = () => Object.keys(actions.CATALOG).filter(k => !AGENT_SKIP.has(k));
+const agent = agentLib.createAgent({
+  think: prompt => brain.complete(prompt, cfg, { maxTokens: 700, timeoutMs: 120000 }),
+  // Inside a task he gave once, the screen operator doesn't ask per click; irreversible steps still ask.
+  execute: a => a.type === 'operate_screen' ? operateScreen(String(a.goal || ''), String(a.app || ''), { askEach: false }) : execute(a),
+  // A reply names the chat it goes to, so his trust rules ("notify_reply: Marketing group") can match it.
+  normalize: l => actions.normalize(l).map(a => a.type === 'notify_reply' && !a.chat ? { ...a, chat: ((inbox.find(String(a.ref || '')) || {}).title) || '' } : a),
+  describe: a => actions.describe(a),
+  approve: (a, text, why) => ask({ title: 'NEEDS YOUR OK', text: `${text}\n\n(${why})`, yes: 'Allow', no: 'Skip', ttl: 30 * 60000, voice: `Shall I ${actions.describe(a).split('\n')[0].replace(/^./, c => c.toLowerCase())}? Yes or no.` }),
+  rules: () => trust.parseRules(cfg.trustRules),
+  catalog: tools => { const keep = new Set(tools || agentTools()); return Object.entries(actions.CATALOG).filter(([k]) => keep.has(k)).map(([k, v]) => `- ${k} ${v.fields}`).join('\n'); },
+  name: () => cfg.name || 'sir', log
+});
+const agentTask = goal => background.start(goal, async () => {
+  const r = await agent.run({ goal, context: [memory.facts.slice(-15).join('\n'), twin.context(cfg.name)].filter(Boolean).join('\n') });
+  return r.summary;
+});
 const execute = actions.createExecutor({
-  background,
+  background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
@@ -801,12 +824,12 @@ function realScreen() {
   };
 }
 let operating = false;
-async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn } = {}) {
+async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn, askEach } = {}) {
   if (operating) throw new Error("I'm already working in an app.");
   operating = true;
   try {
     return await screenOp.operate({ goal, app }, {
-      screen: scr || realScreen(), log, name: cfg.name, askEach: cfg.screenAskEach !== false,
+      screen: scr || realScreen(), log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach !== false,
       think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
       approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
       yourTurn: yourTurn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
@@ -1019,6 +1042,8 @@ function startMeeting(title, { auto = false } = {}) {
   const basic = !speech.hasWhisper();
   if (basic) speech.startLiveDictation(text => onTranscript('room', text, Date.now()));
   send('meeting', { on: true, title, basic, callAudio: cfg.captureCallAudio !== false });
+  // Run as a user gesture (the last argument), so the call's audio can be shared even when notes started by voice.
+  if (!basic && cfg.captureCallAudio !== false && win) setTimeout(() => { if (meeting && win && !win.isDestroyed()) win.webContents.executeJavaScript('window.jarvisStartCallAudio && window.jarvisStartCallAudio()', true).then(r => log('call audio: ' + r)).catch(e => log('call audio: ' + e.message)); }, 1500);
   log(`meeting started (${basic ? 'basic' : 'whisper'})`);
   pushMode();
 }
@@ -1041,7 +1066,25 @@ async function stopMeeting() {
   const file = path.join(docs('meetings'), name);
   fs.writeFileSync(file, `${notes}\n\n---\n\n## Full transcript\n\n${m.text().split('\n').map(l => '    ' + l).join('\n')}\n`);
   shell.openPath(file);
-  return 'Meeting notes are ready. I opened them for you.';
+  // What the meeting asked of Jarvis becomes his work: kept, and started after one OK.
+  const tasks = require('./src/meeting').jarvisTasks(notes);
+  try { fs.writeFileSync(lastMeetingFile(), JSON.stringify({ title: m.title, file, tasks, at: Date.now() })); } catch {}
+  if (tasks.length) setTimeout(() => offerMeetingTasks(tasks, m.title), 4000);
+  return `Meeting notes are ready. I opened them for you.${tasks.length ? ` You gave me ${tasks.length === 1 ? 'one task' : tasks.length + ' tasks'} in it.` : ''}`;
+}
+const lastMeetingFile = () => path.join(store.dir, 'last-meeting.json');
+const lastMeeting = () => { try { return JSON.parse(fs.readFileSync(lastMeetingFile(), 'utf8')); } catch { return null; } };
+async function offerMeetingTasks(tasks, title) {
+  const ok = await ask({ title: `Tasks for me from ${title}`, text: tasks.map((t, i) => `${i + 1}. ${t}`).join('\n'), yes: 'Start them', no: 'Not now', ttl: 6 * 3600000,
+    voice: `${tasks.length === 1 ? 'The meeting gave me one task' : `The meeting gave me ${tasks.length} tasks`}: ${tasks[0]}${tasks.length > 1 ? ', and more' : ''}. Shall I start?` });
+  if (!ok) return;
+  for (const t of tasks) agentTask(`From the meeting "${title}": ${t}`);
+}
+// "What were my tasks from the meeting?": the last meeting's action items for Jarvis, and the file.
+function meetingTasksLine() {
+  const lm = lastMeeting();
+  if (!lm) return 'No meeting notes yet.';
+  return lm.tasks && lm.tasks.length ? `From ${lm.title}, you gave me: ${lm.tasks.map((t, i) => `${i + 1}, ${t}`).join('; ')}. Say "do the meeting tasks" and I'll start.` : `${lm.title} didn't give me any tasks. The notes are in Documents, Jarvis, meetings.`;
 }
 function onSegment(source, bytes, t) {
   transcribeQueue = transcribeQueue.then(async () => {
@@ -1110,6 +1153,7 @@ function onNotifyLine(line) {
   if (!r.note || !notify.isWatched(r.note.app, cfg)) return;
   const item = inbox.add(r.note);
   if (!item) return;
+  events.emit(require('./src/events').fromNotification({ ...item, ref: item.ref }));   // the event stream (docs/ASSISTANT.md)
   if (/whatsapp/i.test(item.app)) { const f = followupStore.replied(item.title); if (f) log(`followups: ${f.id} replied on WhatsApp`); }   // they answered: off the list
   if (/whatsapp|mail|outlook|gmail/i.test(item.app)) leadReplied(item.title, /whatsapp/i.test(item.app) ? 'WhatsApp' : 'mail');
   log(`notification ${item.ref} from ${item.app}`);
@@ -1508,7 +1552,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
 };

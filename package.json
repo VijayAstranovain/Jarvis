@@ -1,7 +1,7 @@
 {
   "name": "jarvis-os",
   "productName": "Jarvis",
-  "version": "0.6.46",
+  "version": "0.6.47",
   "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
   "author": "Astranova",
   "main": "main.js",
@@ -23,6 +23,7 @@
       "!.github/**",
       "!*.bat",
       "!README.md",
+      "!docs/**",
       "!face3d/**",
       "!node_modules/sherpa-onnx-{linux,darwin}-*/**",
       "!node_modules/@napi-rs/**",

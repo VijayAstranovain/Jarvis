@@ -81,7 +81,7 @@ Rules:
 - For his YouTube channel and Facebook Page: "social_check" (how are they doing), "social_comments" (comments to answer), "social_reply" (write the full reply), "social_post" (write the full post; work out "when" from the current time to schedule it), "content_plan" and "content_calendar" (his content calendar).
 - To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
-- For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). "Where is X code" is github_search; "what's new in a repo" is github_news; a code change he hands over is code_change (it runs in the background, so reply briefly); "what's the update / is it done" is job_status. To send or reply, write the complete message in "body"; the user approves it first.
+- For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). "Where is X code" is github_search; "what's new in a repo" is github_news; a code change he hands over is code_change (it runs in the background, so reply briefly); "what's the update / is it done" is job_status. Anything that takes several steps or apps (find something then reply, check a website and update a sheet, do something in WhatsApp or Instagram) is one agent_task with his full words as the goal: you work on it in the background; don't plan the steps yourself. To send or reply, write the complete message in "body"; the user approves it first.
 - Use "hermes" (your back office) only when the user asks you for something from earlier days, a routine or recurring reminder like a morning briefing, a phone message on WhatsApp or Telegram, or the smart home. Never for words said to someone else.
 - If the user tells you a lasting fact about themselves, put it in "remember" (short). Otherwise "".
 - "addressed": false if these words were probably said to other people, not to you (talking about Jarvis, quoting someone, half a conversation). Then return no actions.
@@ -454,7 +454,7 @@ Use exactly these sections, skipping any that would be empty:
 ## Summary (3-5 sentences)
 ## Key points
 ## Decisions
-## Action items (a checklist: "- [ ] who: what (by when)")
+## Action items (a checklist: "- [ ] who: what (by when)". Anything asked of Jarvis, the assistant, gets who = "Jarvis", even when said in passing like "Jarvis should check the GTM tags")
 ## Open questions
 ${meeting.highlights.length ? `\nThe user asked to highlight these:\n${meeting.highlights.map(h => '- ' + h.text).join('\n')}\n` : ''}
 Transcript:

@@ -34,6 +34,14 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - Each run ends with a short plain-English summary for Vijay: what was built, what passed on Windows, one or two things to try, anything that needs him.
 
 
+## Now: one assistant (docs/ASSISTANT.md, asked 18 Dec)
+
+- [x] Core: event stream, agent loop over every tool, trust policy with his own rules; "work on it" tasks in any app or his own Chrome, one OK per task, background with a summary (v0.6.47).
+- [ ] Conversations: watch incoming chats and mail in context; investigate with read-only tools; draft replies for his OK (or by his trust rules).
+- [ ] Connectors and skills: MCP connectors (Netlify, Notion, … from the registry or a pasted address), skills (SKILL.md), a Connectors page in Settings, and installing what a task needs after one OK.
+- [ ] Learning: suggest trust rules from what he approves; calls and meetings feed the same stream.
+- [ ] Face recognition (#7): YuNet + SFace on onnxruntime-node, offline; needs camera testing on his PC.
+
 ## P0
 
 - [x] #84 Think and act like Vijay (asked 13 Dec; first in the next run). Writes in his style (learned from his sent messages), remembers his yes/no choices and suggests them, knows Astranova, his people and priorities, says what he'd do first. Risky actions still ask; with other people Jarvis says he is Vijay's assistant.
