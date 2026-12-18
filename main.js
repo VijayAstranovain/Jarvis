@@ -328,7 +328,7 @@ function createWindow() {
   win.once('ready-to-show', () => {
     win.showInactive();
     pushConfig(); pushMode();
-    setTimeout(() => { say(`Online, ${cfg.name}.`); checkBrain(); }, 600);
+    setTimeout(() => { sayUnprompted(`Online, ${cfg.name}.`, { kind: 'startup', ttlMs: 30 * 60000 }); checkBrain(); }, 600);
   });
 }
 const pushConfig = () => send('config', { clap: cfg.clap, clapSensitivity: cfg.clapSensitivity, name: cfg.name, micId: cfg.micId || '', micLabel: cfg.micLabel || '', presence: Boolean(cfg.presence && cfg.camera !== false), showCards: cfg.showCards === true, speakReplies: cfg.speakReplies !== false });
@@ -389,6 +389,27 @@ function listenForAnswer() {
 const nameRx = () => String(cfg.wakeName || 'Jarvis').toLowerCase().replace(/[^a-z\u0c00-\u0c7f ]/g, '') || 'jarvis';
 let curState = 'idle', lastTalkAt = 0;   // lastTalkAt: when he last spoke to Jarvis or Jarvis answered
 function setState(s) { curState = s; if (s !== 'idle') lastTalkAt = Date.now(); send('state', { state: s }); }
+// Unprompted speech (#4 of the 18 Dec fixes): said only when someone is at the PC (the camera's presence check, when
+// it's on) and, from 11 PM to 7 AM, only when urgent. Otherwise kept, and said when he's back (src/attention.js).
+const attention = require('./src/attention');
+const held = attention.createHold();
+const watching = () => Boolean(cfg.presence && cfg.camera !== false);
+const mayTalk = (opts = {}) => attention.decide({ watching: watching(), present: lastSeen.present, ...opts });
+async function sayUnprompted(text, { urgent = false, danger = false, kind = '', ttlMs = 12 * 3600000, private: mine = false } = {}) {
+  if (!text) return;
+  const g = mayTalk({ urgent, danger, private: mine });
+  if (g.speak) return say(text);
+  held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs });
+  log(`held for later (${g.why}): ${kind} ${JSON.stringify(String(text).slice(0, 80))}`);
+}
+// Says what was kept, once he's back (and it's day, or it's urgent) and Jarvis is free.
+async function sayHeld() {
+  if (!held.size() || busy || sleeping || voiceAsk || quiet() || curState !== 'idle') return;
+  const ready = held.take(i => mayTalk({ urgent: i.urgent, private: i.private }).speak);
+  if (!ready.length) return;
+  log(`saying ${ready.length} kept item(s)`);
+  await say(attention.combine(ready));
+}
 async function say(text) { if (!text) return; send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
 function speakPart(text) { rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
@@ -557,7 +578,7 @@ async function homeWatchTick() {
     homeSaid.add(al.key);
     send('alert', { title: al.title, detail: al.line, level: al.level === 'red' ? 'red' : 'amber' });
     log(`home: ${al.title}`);
-    if (al.level === 'red' || !quiet()) say(al.line);
+    if (al.level === 'red' || !quiet()) sayUnprompted(al.line, { danger: al.level === 'red', kind: 'home' });
   }
 }
 
@@ -601,7 +622,7 @@ async function guardTick() {
   if (!urgent.length) return;
   const line = guardLib.spoken(r.findings, r);
   send('alert', { title: 'Security', detail: line, level: 'red' });
-  say(line);
+  sayUnprompted(line, { urgent: true, kind: 'security' });
 }
 
 async function calendarTick() {
@@ -617,7 +638,7 @@ async function calendarTick() {
         if (o.link) soonLink = { url: o.link, until: o.start.getTime() + 30 * 60000 };
         send('alert', { title: 'Coming up', detail: line, level: 'amber' });
         log('calendar: warned ' + o.title);
-        if (!quiet() && !sleeping) say(line);
+        if (!quiet() && !sleeping) sayUnprompted(line, { urgent: true, kind: 'meeting', ttlMs: Math.max(60000, o.start.getTime() - now) });
       }
     } catch (e) { log('calendar: ' + e.message); }
   }
@@ -1116,6 +1137,9 @@ async function briefNotices() {
   // Urgent: as soon as Jarvis isn't mid-sentence or listening. Normal: after a quiet moment.
   const free = !sleeping && !voiceAsk && curState === 'idle' && (noteBrief.level === 'urgent' || (!quiet() && !busy && Date.now() - lastTalkAt >= 12000));
   if (!free) { scheduleNoticeBrief(noteBrief.level === 'urgent' ? 1500 : 5000); return; }
+  // Nobody at the PC, or night and not urgent: kept and said when he's back. His messages are his alone.
+  const g = mayTalk({ urgent: noteBrief.level === 'urgent', private: true });
+  if (!g.speak) { held.add({ text: noteBrief.text, urgent: noteBrief.level === 'urgent', kind: 'messages', private: true }); log(`messages held for later (${g.why})`); noteBrief = null; if (notePending.length) scheduleNoticeBrief(4000); return; }
   const { text } = noteBrief; noteBrief = null;
   setState('speaking');
   await speech.speak(text);
@@ -1300,7 +1324,7 @@ function restartRadar() {
     try {
       const alerts = await brain.radar(cfg, memory);
       for (const al of alerts) send('alert', al);
-      if (alerts.length) say(`${cfg.name}, radar: ${alerts[0].title}.`);
+      if (alerts.length) sayUnprompted(`${cfg.name}, radar: ${alerts[0].title}.`, { kind: 'radar' });
     } catch (e) { log('radar failed: ' + e.message); }
   };
   radarTimer = setInterval(scan, Math.max(15, cfg.radar.everyMinutes) * 60000);
@@ -1427,10 +1451,10 @@ ipcMain.on('presence', (_e, p) => {
   if (!p || !p.present) { log('presence: away'); return; }
   if (sleeping) return;
   log(`presence: back after ${Math.round((p.awayMs || 0) / 60000)} min`);
-  if (cfg.greetOnReturn === false || quiet() || busy || (p.awayMs || 0) < 10 * 60000 || Date.now() - lastGreet < 30 * 60000) return;
+  if (cfg.greetOnReturn === false || quiet() || busy || (p.awayMs || 0) < 10 * 60000 || Date.now() - lastGreet < 30 * 60000 || attention.isNight()) { sayHeld().catch(e => log('held: ' + e.message)); return; }
   lastGreet = Date.now();
   const h = new Date().getHours();
-  say(`${h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening'}, ${cfg.name}.`);
+  say(`${h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening'}, ${cfg.name}.`).then(sayHeld).catch(e => log('held: ' + e.message));
 });
 
 // On Windows, a pinned or relaunched taskbar icon must start Jarvis, not the empty Electron engine.
@@ -1751,7 +1775,7 @@ app.whenReady().then(() => {
   setupUpdates();
   startNotifications();
   setInterval(pollCalls, 10000);
-  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); }
+  if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); setInterval(() => sayHeld().catch(e => log('held: ' + e.message)), 60000); }
   // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
   if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak

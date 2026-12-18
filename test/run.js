@@ -852,6 +852,34 @@ test('"too faint to be you" starts at peak 0.012, so a normal voice a little awa
   assert.match(m, /meta\.peak < \(cfg\.minSpeechPeak \|\| 0\.012\)/); assert.doesNotMatch(m, /0\.035/);
 });
 
+test('unprompted speech: only when someone is at the PC; 11 PM-7 AM urgent only; kept and said when he is back', () => {
+  const A = require('../src/attention');
+  const day = new Date(2026, 11, 18, 15, 0), night = new Date(2026, 11, 18, 23, 30), early = new Date(2026, 11, 19, 6, 59), seven = new Date(2026, 11, 19, 7, 0);
+  assert.deepEqual(A.decide({ watching: true, present: true, now: day }), { speak: true });
+  assert.deepEqual(A.decide({ watching: true, present: false, now: day }), { speak: false, why: 'away' });
+  assert.deepEqual(A.decide({ watching: false, present: false, now: day }), { speak: true }, 'camera off in Settings: today\'s behaviour');
+  assert.deepEqual(A.decide({ watching: true, present: true, now: night }), { speak: false, why: 'night' });
+  assert.equal(A.decide({ watching: false, now: early }).speak, false); assert.equal(A.decide({ watching: false, now: seven }).speak, true);
+  assert.equal(A.decide({ watching: true, present: true, urgent: true, now: night }).speak, true, 'urgent at night, when he is there');
+  assert.equal(A.decide({ watching: true, present: false, urgent: true, now: night }).speak, false, 'urgent still waits for someone at the PC');
+  assert.equal(A.decide({ watching: true, present: false, danger: true, now: night }).speak, true, 'home danger is always said');
+  const h = A.createHold({ max: 3 }), t0 = Date.now();
+  h.add({ text: 'Ravi messaged you about the quote', private: true }, t0);
+  h.add({ text: 'Radar: plot prices up', until: t0 + 1000 }, t0);
+  h.add({ text: 'Ravi messaged you about the quote' }, t0);
+  assert.equal(h.size(t0), 2, 'the same thing is kept once');
+  const ex = A.createHold(); ex.add({ text: 'a', until: t0 + 1000 }, t0); ex.add({ text: 'b' }, t0); assert.equal(ex.size(t0 + 2000), 1, 'expired items drop');
+  h.add({ text: 'Security: a new login', urgent: true }, t0);
+  assert.deepEqual(h.take(i => i.urgent, t0).map(i => i.text), ['Security: a new login']); assert.equal(h.size(t0), 2);
+  assert.equal(A.combine(h.take(() => true, t0)), 'While you were away: Ravi messaged you about the quote. Radar: plot prices up.');
+  assert.equal(A.combine([{ text: 'One thing.' }]), 'One thing.');
+  assert.match(A.combine([1, 2, 3, 4, 5].map(n => ({ text: 'x' + n }))), /x3\. And 2 more\.$/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  for (const site of [/sayUnprompted\(`Online, \$\{cfg\.name\}\.`/, /sayUnprompted\(`\$\{cfg\.name\}, radar:/, /sayUnprompted\(line, \{ urgent: true, kind: 'security' \}\)/, /sayUnprompted\(line, \{ urgent: true, kind: 'meeting'/, /danger: al\.level === 'red'/, /mayTalk\(\{ urgent: noteBrief\.level === 'urgent', private: true \}\)/])
+    assert.match(m, site);
+  assert.match(m, /\.then\(sayHeld\)/); assert.match(m, /setInterval\(\(\) => sayHeld\(\)/);
+});
+
 // ---- #56 microphone choice
 const Mic = require('../renderer/mic');
 const DEVS = [
