@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'hiring', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'hiring', 'contracts', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -463,6 +463,31 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       ok(offers.length === 1 && /Dear Priya,/.test(letter) && /\[salary\]/.test(letter) && /Offer written/.test(await js(`document.querySelector('#hire-list').textContent`)), `Offer letter writes a Word file with [placeholders] to fill (${offers.join(', ')})`);
       await js(`document.querySelector('[data-hire-reject]:last-of-type') && [...document.querySelectorAll('[data-hire-reject]')].pop().click()`); await wait(600);
       ok(/Not going ahead/.test(await js(`document.querySelector('#hire-list').textContent`)), 'Not going ahead marks the last candidate');
+    }
+    // #34 Contracts: a Word agreement found by name, risky clauses flagged with their clause, a report saved, a question answered.
+    {
+      const J = global.jarvisSmoke;
+      const T = require('../src/doctext');
+      fs.writeFileSync(path.join(filesHome, 'Downloads', 'Acme service agreement.docx'), T.writeDocx(['SERVICE AGREEMENT', 'Between Acme Retail and Astranova.', '1. Term', 'This Agreement shall renew automatically every year.', '2. Termination', "Either party may end it with ninety (90) days' prior written notice.", '3. Indemnity', 'The Service Provider shall indemnify and hold harmless the Client against all losses.']));
+      J.setDocThink(async p => /^Answer this question/.test(p) ? "Ninety days.\nQuote: Either party may end it with ninety (90) days' prior written notice." : '{"what": "A yearly service agreement between Acme Retail and Astranova.", "facts": [], "extra": []}');
+      await js(`document.querySelector('[data-v="contracts"]').click()`); await wait(500);
+      ok(await js(`document.querySelector('#doc-list').dataset.count === '0' && document.querySelector('#doc-ask').dataset.open === '0'`), 'Contracts page starts empty');
+      await js(`document.querySelector('[data-doc-file]').value = 'acme agreement'; document.querySelector('[data-doc-review]').click()`);
+      for (let t = 0; t < 30 && await js(`document.querySelector('#doc-list').dataset.count`) !== '1'; t++) await wait(500);
+      const list = await js(`document.querySelector('#doc-list').textContent`);
+      ok(/R1 · Acme service agreement\.docx/.test(list) && /Look at first: Renews by itself \(clause 1, Term\)/.test(list) && /You pay their losses \(clause 3, Indemnity\)/.test(list) && /Worth asking: Long notice to leave/.test(list), 'Check finds the agreement by name and flags its risky clauses');
+      const cdir = path.join(filesHome, 'Documents', 'Jarvis', 'contracts');
+      const reports = fs.existsSync(cdir) ? fs.readdirSync(cdir) : [];
+      ok(reports.length === 1 && /not legal advice/.test(fs.readFileSync(path.join(cdir, reports[0]), 'utf8')), `a report is saved and says it is not legal advice (${reports.join(', ')})`);
+      await js(`document.querySelector('[data-doc-q]').value = "what's the notice period?"; document.querySelector('[data-doc-ask]').click()`);
+      for (let t = 0; t < 20 && !await js(`!!document.querySelector('#doc-answer')`); t++) await wait(400);
+      const ans = await js(`(document.querySelector('#doc-answer') || {}).textContent || ''`);
+      ok(/^Ninety days\. It says: “Either party may end it with ninety \(90\) days' prior written notice\.” \(clause 2, Termination\)\. Not legal advice\.$/.test(ans), 'Ask answers from the document\'s own words (' + ans + ')');
+      await shot(settings, 'settings-contracts');
+      const said = await J.execute({ type: 'doc_list' }).catch(e => 'error: ' + e.message);
+      ok(/^Checked lately: R1, Acme service agreement\.docx, 4 things to look at\.$/.test(said), 'Saying "which documents did you check" lists R1 (' + said + ')');
+      await js(`document.querySelector('[data-doc-remove="R1"]').click()`); await wait(600);
+      ok(await js(`document.querySelector('#doc-list').dataset.count === '0'`), 'Remove takes R1 off the list');
     }
     // #32 Data analyst: a sheet found by name, a question answered from every row, a chart drawn at 1600×900.
     {

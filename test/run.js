@@ -2802,6 +2802,86 @@ const mkPdf = lines => {
   });
 }
 
+// #34 Document and contract reader: risky clauses flagged by fixed rules with exact words; brain extras must quote.
+{
+  const K = require('../src/contracts');
+  const T = require('../src/doctext');
+  const AGREEMENT = ['SERVICE AGREEMENT', 'This Agreement is made between Acme Retail Pvt Ltd ("Client") and Astranova ("Service Provider").',
+    '1. Term', 'This Agreement shall be for 12 months and shall renew automatically for successive periods of 12 months.',
+    '2. Fees', '2.1 The Client shall pay the fees within 60 days of receiving each invoice.', '2.2 Fees are exclusive of GST. Fees shall increase by 10% every year.',
+    '3. Termination', 'The Client may terminate this Agreement at any time without cause. Either party may end it with ninety (90) days\' prior written notice.',
+    '4. Intellectual Property', 'All intellectual property rights in the deliverables shall vest in the Client.',
+    '5. Indemnity', 'The Service Provider shall indemnify and hold harmless the Client against all losses, claims and legal costs.',
+    '6. Non-compete', 'The Service Provider shall not provide similar services to any competitor of the Client for 2 years.',
+    '7. Late payment', 'Late payments carry interest at 18% per annum.',
+    '8. Disputes', 'This Agreement is subject to the exclusive jurisdiction of the courts at Mumbai.'].join('\n');
+  test('contracts: clauses keep their numbers and headings', () => {
+    const c = K.clauses(AGREEMENT);
+    assert.deepEqual(c.map(x => x.ref || 'p' + x.n), ['p1', '1', '2.1', '2.2', '3', '4', '5', '6', '7', '8']);
+    assert.equal(c[1].head, 'Term'); assert.match(c[1].text, /^This Agreement shall be for 12 months/);
+    assert.equal(K.clauses('5 days notice applies.\nNext line').length, 1, 'a line starting with "5 days" is not a clause number');
+  });
+  test('contracts: every usual risk is found once, with its clause and exact words, most serious first', () => {
+    const f = K.flag(AGREEMENT);
+    assert.deepEqual(f.map(x => x.id), ['renew', 'terminate', 'indemnity', 'noncompete', 'ip', 'notice', 'penalty', 'slowpay', 'nocap', 'priceup', 'disputes']);
+    const by = id => f.find(x => x.id === id);
+    assert.equal(by('renew').where, 'clause 1, Term');
+    assert.equal(by('renew').quote, 'This Agreement shall be for 12 months and shall renew automatically for successive periods of 12 months.');
+    assert.equal(by('notice').quote, "Either party may end it with ninety (90) days' prior written notice.");
+    assert.equal(by('slowpay').where, 'clause 2.1'); assert.equal(by('priceup').quote, 'Fees shall increase by 10% every year.');
+    for (const x of f) assert.ok(x.why && x.ask, x.id + ' says why and what to ask for');
+  });
+  test('contracts: ordinary wording is not flagged', () => {
+    assert.deepEqual(K.flag('Fees are exclusive of GST. Either party may end this with 30 days written notice. Payment within 15 days of invoice. The total liability of each party shall not exceed the fees paid.').map(x => x.id), []);
+    assert.deepEqual(K.flag('Rent of Rs 20,000 is payable by the 5th. The tenant may leave with one month notice.').map(x => x.id), []);
+  });
+  test('contracts: the brain\'s extra points are kept only when they quote the document word for word', () => {
+    const x = K.checkExtras([{ quote: 'Late payments carry interest at 18% per annum.', why: 'Expensive interest', ask: 'Lower it' }, { quote: 'The client may sue for any reason whatsoever', why: 'made up', ask: 'x' }, { quote: 'short' }], AGREEMENT);
+    assert.equal(x.length, 1); assert.equal(x[0].where, 'clause 7, Late payment');
+    assert.match(K.reviewPrompt(AGREEMENT, { name: 'a.pdf', findings: [{ title: 'Renews by itself' }] }), /not already in this list: Renews by itself[\s\S]*This is not legal advice/);
+  });
+  test('contracts: the report says what to ask for, and that it is not legal advice', () => {
+    const h = K.reportHtml({ id: 'R1', name: 'Acme <draft>.pdf', what: 'A service agreement.', facts: ['12 months'], findings: K.flag(AGREEMENT).slice(0, 2), date: '2026-12-18', pages: 3 });
+    assert.match(h, /Acme &lt;draft&gt;\.pdf/); assert.match(h, /2 things to look at/); assert.match(h, /Ask for:<\/i> Renewal only when both sides agree/);
+    assert.match(h, /This is not legal advice\. For anything big, ask a lawyer before you sign\./);
+  });
+  atest('contracts: a Word contract checked by name, a report saved and opened, questions answered from its words', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-docs-'));
+    const doc = path.join(dir, 'Acme service agreement.docx');
+    fs.writeFileSync(doc, T.writeDocx(AGREEMENT.split('\n')));
+    const opened = []; let mode = 'review';
+    const k = K.createContracts({ file: path.join(dir, 'c.json'), dir: path.join(dir, 'reports'), today: () => '2026-12-18', search: w => /acme/i.test(w) ? doc : '', openPath: async f => opened.push(f),
+      think: async p => mode === 'review' ? '{"what": "A 12-month service agreement between Acme Retail and Astranova.", "facts": ["Fees paid within 60 days"], "extra": [{"quote": "invented words that are not there at all", "why": "x", "ask": "y"}]}'
+        : mode === 'ask' ? 'Ninety days, in writing.\nQuote: Either party may end it with ninety (90) days\' prior written notice.' : 'The document doesn\'t say.' });
+    await assert.rejects(k.review({ file: 'lease' }), /couldn't find a document like "lease"/);
+    const said = await k.review({ file: 'Acme agreement' });
+    assert.equal(said, 'R1: A 12-month service agreement between Acme Retail and Astranova. 11 things to look at, 5 first: renews by itself (clause 1, Term); they can end it any time (clause 3, Termination); you pay their losses (clause 5, Indemnity). The report is open with what to ask for. Not legal advice; for anything big, ask a lawyer.');
+    assert.equal(opened.length, 1); assert.match(opened[0], /2026-12-18 Acme service agreement - check\.html$/);
+    const html = fs.readFileSync(opened[0], 'utf8');
+    assert.match(html, /Fees paid within 60 days/); assert.doesNotMatch(html, /invented words/);
+    mode = 'ask';
+    assert.equal(await k.ask({ question: "what's the notice period?" }), "Ninety days, in writing. It says: “Either party may end it with ninety (90) days' prior written notice.” (clause 3, Termination). Not legal advice.");
+    mode = 'none';
+    assert.equal(await k.ask({ question: 'is there a bonus?', ref: 'R1' }), "Acme service agreement.docx doesn't say.");
+    assert.match(k.list(), /^Checked lately: R1, Acme service agreement\.docx, 11 things to look at\.$/);
+    assert.match(k.context(), /^R1 · Acme service agreement\.docx · 11 flagged$/);
+    assert.equal((await k.open({ ref: 'R1' })), 'R1 is open.');
+  });
+  atest('contracts: the executor runs the reader; nothing in it is risky', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ contracts: new Proxy({}, { get: (_, n) => async a => (seen.push(n), n) }) });
+    assert.equal(await ex({ type: 'doc_review', file: 'D2' }), 'review');
+    assert.equal(await ex({ type: 'doc_ask', question: 'x' }), 'ask');
+    assert.ok(require('../src/actions').normalize([{ type: 'doc_review', file: 'D2' }, { type: 'doc_ask', question: 'x' }]).every(a => !a.risky));
+    const I = require('../src/intents');
+    assert.deepEqual(I.match('check the contract D2').actions, [{ type: 'doc_review', file: 'D2' }]);
+    assert.deepEqual(I.match('review the Acme service agreement').actions, [{ type: 'doc_review', file: 'Acme service agreement' }]);
+    assert.equal(I.match('read D3'), null);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /contracts: contracts\.context\(\)/); assert.match(main, /contracts, hiring, analyst/);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
