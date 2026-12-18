@@ -43,4 +43,39 @@ async function act(token, { kind, repo, number, title, body }) {
   }
 }
 
-module.exports = { test, overview, act };
+// Every repository this account can see (its own, collaborations, its organisations), most recently pushed first.
+async function repos(token, { pages = 3 } = {}) {
+  const out = [];
+  for (let page = 1; page <= pages; page++) {
+    const list = await gh(token, 'GET', `/user/repos?per_page=100&page=${page}&sort=pushed&affiliation=owner,collaborator,organization_member`);
+    out.push(...(list || []).map(r => ({ full: r.full_name, name: r.name, description: r.description || '', private: Boolean(r.private), pushed: r.pushed_at, url: r.html_url, branch: r.default_branch || 'main' })));
+    if (!list || list.length < 100) break;
+  }
+  return out;
+}
+
+// Files whose contents match, in this account's own repositories and its organisations'.
+async function searchCode(token, query, owners = []) {
+  const scope = owners.filter(o => /^[\w.-]+$/.test(o)).map(o => `user:${o}`).join(' ');
+  const r = await gh(token, 'GET', `/search/code?per_page=10&q=${encodeURIComponent(`${query} ${scope}`.trim())}`);
+  return (r.items || []).map(i => ({ repo: i.repository.full_name, path: i.path, url: i.html_url }));
+}
+
+// What's new in one repository: latest commits, open pull requests, the last release and the last test run.
+async function repoNews(token, full) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full || '')) throw new Error('Say which repository, as owner/name');
+  const soft = p => gh(token, 'GET', p).catch(() => null);
+  const [commits, pulls, release, runs] = await Promise.all([
+    soft(`/repos/${full}/commits?per_page=5`), soft(`/repos/${full}/pulls?state=open&per_page=10`),
+    soft(`/repos/${full}/releases/latest`), soft(`/repos/${full}/actions/runs?per_page=1`)
+  ]);
+  const run = runs && runs.workflow_runs && runs.workflow_runs[0];
+  return {
+    commits: (commits || []).map(c => ({ message: String(c.commit.message || '').split('\n')[0], author: (c.commit.author || {}).name || (c.author || {}).login || '', date: (c.commit.author || {}).date || '' })),
+    pulls: (pulls || []).map(p => ({ number: p.number, title: p.title, author: (p.user || {}).login || '' })),
+    release: release && release.tag_name ? { tag: release.tag_name, date: release.published_at } : null,
+    run: run ? { name: run.name, status: run.status, conclusion: run.conclusion, branch: run.head_branch, date: run.created_at } : null
+  };
+}
+
+module.exports = { test, overview, act, repos, searchCode, repoNews };

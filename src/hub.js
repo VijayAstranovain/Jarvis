@@ -3,9 +3,10 @@ const mail = require('./services/mail');
 const github = require('./services/github');
 const azure = require('./services/azure');
 const hostinger = require('./services/hostinger');
+const gitfind = require('./gitfind');
 
 function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
-  let lastMail = [];   // what Jarvis last read out, so "reply to the second one" works: refs E1, E2…
+  let lastMail = [], repoCache = null;   // what Jarvis last read out, so "reply to the second one" works: refs E1, E2…
 
   const pick = (type, label, { one = false } = {}) => {
     const found = store.find(type, label);
@@ -121,6 +122,45 @@ function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
         } catch (e) { return `[${a.label}] could not read: ${e.message}`; }
       }));
       return summarize('GitHub across accounts', parts.join('\n\n'), 'Lead with what needs action (reviews waiting, failing or blocked work), with repo and number.');
+    },
+
+    // Every repository across all his GitHub accounts (kept 10 minutes), each with the account it's in.
+    async githubRepos({ account = 'all', fresh = false } = {}) {
+      const accs = pick('github', account);
+      if (!fresh && repoCache && repoCache.key === account && Date.now() - repoCache.at < 10 * 60000) return repoCache;
+      const failed = [], all = [];
+      await Promise.all(accs.map(async a => {
+        try { (await github.repos(store.secret(a.id))).forEach(r => all.push({ ...r, account: a.label, accountId: a.id, login: (a.meta || {}).login || '' })); }
+        catch (e) { failed.push(a.label); log(`github ${a.label}: ${e.message}`); }
+      }));
+      repoCache = { key: account, at: Date.now(), repos: all, failed };
+      return repoCache;
+    },
+
+    // "Where is the Astranova website code?": repositories whose name or description match, in every account, plus
+    // files whose contents match (GitHub's code search, his own repositories and organisations).
+    async githubSearch({ query = '', account = 'all' } = {}) {
+      const words = gitfind.keywords(query);
+      if (!words.length) throw new Error('What should I look for in your GitHub, sir?');
+      const { repos, failed } = await this.githubRepos({ account });
+      const found = gitfind.matchRepos(repos, query);
+      let files = [];
+      if (found.length < 2) {
+        const accs = pick('github', account);
+        const owners = [...new Set(repos.map(r => r.full.split('/')[0]))];
+        const lists = await Promise.all(accs.map(a => github.searchCode(store.secret(a.id), words.join(' '), owners.filter(o => repos.some(r => r.accountId === a.id && r.full.startsWith(o + '/')))).catch(e => { log(`github code search ${a.label}: ${e.message}`); return []; })));
+        const seen = new Set();
+        files = lists.flat().filter(f => !seen.has(f.url) && seen.add(f.url)).slice(0, 9);
+      }
+      return gitfind.spokenSearch(words.join(' '), found, files, { failed });
+    },
+
+    // "What's new in astraconnect?": the repository is found by name across his accounts.
+    async githubNews({ repo = '', account = 'all' } = {}) {
+      const { repos } = await this.githubRepos({ account });
+      const r = /^[\w.-]+\/[\w.-]+$/.test(repo) ? repos.find(x => x.full.toLowerCase() === repo.toLowerCase()) || { full: repo, accountId: pick('github', account)[0].id } : repos.find(x => x.name.toLowerCase() === String(repo).trim().toLowerCase()) || gitfind.matchRepos(repos, repo, { max: 1 })[0];
+      if (!r) throw new Error(`I couldn't find a repository called ${repo || 'that'} in your GitHub accounts.`);
+      return gitfind.spokenNews(r.full, await github.repoNews(store.secret(r.accountId), r.full));
     },
 
     async githubDo({ account, ...rest } = {}) {
