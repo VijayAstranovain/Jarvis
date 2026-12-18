@@ -40,7 +40,7 @@ Plan doc: https://claude.ai/artifact/7GsTd9py8iTuVD1o7cdkWF · Progress card: is
 - [ ] Conversations: watch incoming chats and mail in context; investigate with read-only tools; draft replies for his OK (or by his trust rules).
 - [ ] Connectors and skills: MCP connectors (Netlify, Notion, … from the registry or a pasted address), skills (SKILL.md), a Connectors page in Settings, and installing what a task needs after one OK.
 - [ ] Learning: suggest trust rules from what he approves; calls and meetings feed the same stream.
-- [ ] Face recognition (#7): YuNet + SFace on onnxruntime-node, offline; needs camera testing on his PC.
+- [x] Face recognition (#7): YuNet + SFace (OpenCV Zoo, MIT / Apache-2.0) on onnxruntime-web's WebAssembly build, offline; Settings › Who can talk › Add a face; unprompted speech checks who is there; video chat with the camera on (v0.6.48). Needs live testing on his PC.
 
 ## P0
 
