@@ -827,6 +827,26 @@ test('follow-ups: only an explicit ask lists them; "follow-up" inside a sentence
     assert.notEqual(q(talk), 'followup_list', talk);
 });
 
+atest('calendar: a check that finds nothing says so, and a missing calendar says how to add it — never silence', async () => {
+  const C = require('../src/calendar');
+  const empty = 'BEGIN:VCALENDAR\nEND:VCALENDAR';
+  const cal = C.createCalendar({ getUrl: () => 'https://cal.example/x.ics', fetchImpl: async () => ({ ok: true, status: 200, text: async () => empty }) });
+  assert.equal((await cal.check('today', 'sir')).text, 'Nothing on your calendar today, sir.');
+  const none = C.createCalendar({ getUrl: () => '' });
+  assert.equal((await none.check('today', 'sir')).text, "Your calendar isn't connected yet; add it in Settings.");
+  // The executor speaks what check() returns.
+  const ex = require('../src/actions').createExecutor({ calendar: { day: w => none.check(w, 'sir') } });
+  assert.equal(await ex({ type: 'calendar_check', day: 'today' }), "Your calendar isn't connected yet; add it in Settings.");
+  // "Checking your calendar" with no calendar action planned gets one.
+  assert.deepEqual(C.ensureCheck('Checking your calendar, sir.', []), [{ type: 'calendar_check', day: 'today' }]);
+  assert.deepEqual(C.ensureCheck('Let me check your calendar for tomorrow.', [{ type: 'open_app', name: 'x' }]).map(a => a.type), ['open_app', 'calendar_check']);
+  assert.equal(C.ensureCheck('Let me check your calendar for tomorrow.', []).at(-1).day, 'tomorrow');
+  assert.deepEqual(C.ensureCheck('Checking your calendar.', [{ type: 'calendar_check', day: 'week' }]), [{ type: 'calendar_check', day: 'week' }]);
+  assert.deepEqual(C.ensureCheck('Opening Chrome.', []), []);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /calendarLib\.ensureCheck\(plan\.say, plan\.actions\)/); assert.match(m, /calendar\.check\(which, cfg\.name/);
+});
+
 // ---- #56 microphone choice
 const Mic = require('../renderer/mic');
 const DEVS = [

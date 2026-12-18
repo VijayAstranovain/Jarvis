@@ -419,7 +419,7 @@ const execute = actions.createExecutor({
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
-  calendar: { day: which => calendar.day(which), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
+  calendar: { day: which => calendar.check(which, cfg.name || 'sir'), bookUrl: a => calendarLib.bookUrl({ ...a, start: calendarLib.parseWhen(a.when) }) },
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
   homeScan: () => homeScan(),
@@ -565,8 +565,8 @@ async function briefingText() {
   const h = new Date().getHours();
   const parts = [`${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${cfg.name}.`];
   if (calendar.ready()) {
-    try { parts.push((await calendar.day('today')).text); } catch (e) { parts.push(`I couldn't read your calendar: ${reply.reason(e)}.`); }
-  } else parts.push('Your calendar is not connected yet; add it in Settings, Calendar.');
+    try { parts.push((await calendar.check('today', cfg.name || 'sir')).text); } catch (e) { parts.push(`I couldn't read your calendar: ${reply.reason(e)}.`); }
+  } else parts.push(calendarLib.NOT_CONNECTED);
   if (followupStore.due().length) { parts.push(followups.list()); nudgedFollowups(true); }
   { const t = tasksLib.dueLine(taskStore); if (t) { parts.push(t); nudgedTasks(true); } }
   if (contentPlan.between(today(), today() + '~').length) parts.push(await social.calendar({ range: 'today' }).catch(() => ''));
@@ -880,6 +880,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (plan.remember) memory.facts.push(plan.remember);
     store.saveMemory(memory);
 
+    plan.actions = calendarLib.ensureCheck(plan.say, plan.actions);   // "Checking your calendar" always ends with an answer
     const speaking = early ? early.done : say(plan.say);
     const sceneStates = (plan.actions || []).some(a => a && a.type === 'scene') && homeSvc.ready(cfg) ? await homeSvc.haFetch(cfg, '/api/states').catch(() => []) : [];
     const list = actions.normalize(copyLib.expand(supportLib.expand(coder.expand(homeplus.expand(filesLib.expand(followupsLib.expand(plan.actions, followupStore), fileClerk), { states: sceneStates, scenesText: cfg.scenes || '' })), support), copyStore));   // a scene: each step its own action, so locks still ask   // "send the follow-ups": one message each, each asks first

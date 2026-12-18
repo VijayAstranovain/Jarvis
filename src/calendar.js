@@ -175,9 +175,10 @@ const timeOf = (dt, tz) => dt.toLocaleTimeString('en-US', { timeZone: tz || unde
 const joinAnd = list => list.length <= 1 ? (list[0] || '') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
 
 // One or two spoken sentences: "You have 3 things today: Standup at 10 AM, …".
-function speakDay(list, label = 'today', { now = Date.now(), tz = null, max = 5 } = {}) {
+function speakDay(list, label = 'today', { now = Date.now(), tz = null, max = 5, name = '' } = {}) {
   const live = label === 'today' ? list.filter(o => o.end.getTime() > now || o.allDay) : list;
-  if (!live.length) return label === 'today' && list.length ? 'Nothing more on your calendar today.' : `Nothing on your calendar ${label}.`;
+  const to = name ? `, ${name}` : '';
+  if (!live.length) return label === 'today' && list.length ? `Nothing more on your calendar today${to}.` : `Nothing on your calendar ${label}${to}.`;
   const week = label === 'this week';
   const say = o => o.allDay ? `${o.title}${week ? ' on ' + o.start.toLocaleDateString('en-US', { timeZone: tz || undefined, weekday: 'long' }) : ''} all day`
     : `${o.title} at ${timeOf(o.start, tz)}${week ? ' on ' + o.start.toLocaleDateString('en-US', { timeZone: tz || undefined, weekday: 'long' }) : ''}`;
@@ -250,6 +251,16 @@ function dayKey(text, now = Date.now(), tz = null) {
   return '';
 }
 
+const NOT_CONNECTED = "Your calendar isn't connected yet; add it in Settings.";
+// The brain said it's checking his calendar but planned nothing that does: add the check, so he always hears an answer.
+function ensureCheck(say, list) {
+  const acts = Array.isArray(list) ? list : [];
+  if (!/\b(check|checking|look|looking|see|seeing)\b[^.?!]*\b(calendar|schedule|agenda)\b/i.test(String(say || ''))) return acts;
+  if (acts.some(a => a && /^(calendar_check|briefing|content_calendar|calendar_book)$/.test(a.type))) return acts;
+  const day = (String(say).match(/\b(today|tomorrow|this week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i) || ['today'])[0].toLowerCase();
+  return [...acts, { type: 'calendar_check', day: day === 'this week' ? 'week' : day }];
+}
+
 // Fetches and caches the calendar. getUrl() returns the private address (or '').
 function createCalendar({ getUrl, fetchImpl = (...a) => fetch(...a), ttlMs = 10 * 60000, now = () => Date.now(), tz = null }) {
   let cache = null, cachedUrl = '', at = 0;
@@ -279,8 +290,14 @@ function createCalendar({ getUrl, fetchImpl = (...a) => fetch(...a), ttlMs = 10 
     const list = between(await events(), from, to);
     return { list, label, text: speakDay(list, label, { now: now(), tz }) };
   }
+  // What he hears when he asks: never silence. Not connected yet, nothing on it, or what's on it.
+  async function check(which = 'today', name = 'sir') {
+    if (!ready()) return { list: [], label: which, text: NOT_CONNECTED };
+    const r = await day(which);
+    return { ...r, text: speakDay(r.list, r.label, { now: now(), tz, name }) };
+  }
   async function upcoming(minutes) { const n = now(); return between(await events(), n, n + (minutes + 1) * 60000); }
-  return { ready, events, day, upcoming };
+  return { ready, events, day, check, upcoming };
 }
 
-module.exports = { dayKey, spokenWhen, parseICS, between, dayRange, speakDay, dueSoon, warningLine, bookUrl, parseWhen, createCalendar, zoned, tzName, LINK };
+module.exports = { NOT_CONNECTED, ensureCheck, dayKey, spokenWhen, parseICS, between, dayRange, speakDay, dueSoon, warningLine, bookUrl, parseWhen, createCalendar, zoned, tzName, LINK };
