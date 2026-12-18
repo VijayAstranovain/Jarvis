@@ -880,6 +880,29 @@ test('unprompted speech: only when someone is at the PC; 11 PM-7 AM urgent only;
   assert.match(m, /\.then\(sayHeld\)/); assert.match(m, /setInterval\(\(\) => sayHeld\(\)/);
 });
 
+atest('model picker follows the brain: Codex gets -m, Groq/OpenRouter list live models with free first; paid only when picked', async () => {
+  const B = require('../src/brain');
+  assert.deepEqual(B.codexArgs('p.txt', { model: 'gpt-5.5' }).slice(0, 4), ['exec', '--skip-git-repo-check', '-m', 'gpt-5.5']);
+  assert.ok(!B.codexArgs('p.txt', {}).includes('-m'), 'Auto: no -m, Codex uses its default');
+  assert.ok(!B.codexArgs('p.txt', { model: 'x" & del *' }).includes('-m'), 'odd text never reaches the command line');
+  const or = B.rankChoices('openrouter', { data: [
+    { id: 'openai/gpt-5', name: 'GPT-5', pricing: { prompt: '0.00001', completion: '0.00003' } },
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B', pricing: { prompt: '0', completion: '0' } },
+    { id: 'openai/gpt-oss-120b:free', name: 'gpt-oss-120b', pricing: { prompt: '0', completion: '0' } },
+    { id: 'openai/whisper-1', pricing: { prompt: '0', completion: '0' } }] });
+  assert.deepEqual(or.map(m => m.id), ['', 'openai/gpt-oss-120b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openai/gpt-5']);
+  assert.match(or[0].label, /^Auto/); assert.match(or[1].label, /free$/); assert.match(or[3].label, /paid$/);
+  const gq = B.rankChoices('groq', { data: [{ id: 'llama-3.1-8b-instant' }, { id: 'whisper-large-v3' }, { id: 'openai/gpt-oss-120b' }] });
+  assert.deepEqual(gq.map(m => m.id), ['', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant']); assert.ok(gq.slice(1).every(m => m.free));
+  const cx = await B.modelChoices('codex', {}, { runImpl: async (cmd, args) => { assert.deepEqual([cmd, ...args], ['codex', 'debug', 'models']); return JSON.stringify({ models: [{ slug: 'gpt-5.5', display_name: 'GPT-5.5', visibility: 'list' }, { slug: 'codex-auto-review', visibility: 'hide' }] }); } });
+  assert.deepEqual(cx.map(m => m.id), ['', 'gpt-5.5']);
+  assert.deepEqual((await B.modelChoices('codex', {}, { runImpl: async () => { throw new Error('no codex'); } })).map(m => m.id), [''], 'no Codex: just Auto');
+  const panel = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
+  assert.match(panel, /Codex takes about 20 seconds per answer/); assert.match(panel, /call\('brainModels'/); assert.match(panel, /\['claude-code', 'api'\]\.includes\(c\.brain\)/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /codexModel: 'str'/); assert.match(m, /h\('brainModels'/);
+});
+
 // ---- #56 microphone choice
 const Mic = require('../renderer/mic');
 const DEVS = [

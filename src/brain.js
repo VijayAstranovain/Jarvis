@@ -134,17 +134,23 @@ async function askClaudeCode(prompt, cfg, extraArgs = [], { timeoutMs, cwd } = {
   return envelope && typeof envelope.result === 'string' ? envelope.result : raw;
 }
 
-async function askCodex(prompt, { image, timeoutMs } = {}) {
+// Codex's model (Settings › Brain › Model): passed as -m (codex exec --help: "-m, --model <MODEL>"). Empty: Codex's default.
+const safeModel = m => /^[\w.:\/-]{1,80}$/.test(String(m || '')) ? String(m) : '';
+function codexArgs(file, { image, model } = {}) {
+  const args = ['exec', '--skip-git-repo-check'];
+  if (safeModel(model)) args.push('-m', safeModel(model));
+  if (image) args.push('-i', `"${image}"`);
+  args.push(`"Read the file ${file} and follow its instructions exactly."`);
+  return args;
+}
+async function askCodex(prompt, { image, timeoutMs, model } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-'));
   const file = path.join(dir, 'prompt.txt');
   fs.writeFileSync(file, prompt);
-  const args = ['exec', '--skip-git-repo-check'];
-  if (image) args.push('-i', `"${image}"`);
-  args.push(`"Read the file ${file} and follow its instructions exactly."`);
+  const args = codexArgs(file, { image, model });
   try { return await run('codex', args, { timeoutMs }); }
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-
 async function askAPI(content, cfg, maxTokens = 1024) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -184,6 +190,36 @@ async function lineup(which, key, vision) {
   if (!ranked.length) throw new Error(`${which} has no free ${vision ? 'vision ' : ''}model right now`);
   lineups[tag] = { ids: ranked, at: Date.now() };
   return ranked;
+}
+// The model list for Settings › Brain › Model, for the brain chosen. "Auto" (today's behaviour) first; free models
+// next (marked free, best first); paid OpenRouter models last, marked paid: only used when he picks one himself.
+const isFreeOR = m => /:free$/.test(m.id) && Number(m.pricing?.prompt || 0) === 0 && Number(m.pricing?.completion || 0) === 0;
+function rankChoices(which, data) {
+  const rank = id => { const i = PREFER.text.findIndex(re => re.test(id)); return i < 0 ? 99 : i; };
+  if (which === 'codex') {
+    const list = (Array.isArray(data) ? data : data && data.models) || [];
+    return [{ id: '', label: 'Auto (Codex’s default)' }, ...list.filter(m => m && m.slug && (!m.visibility || m.visibility === 'list')).map(m => ({ id: m.slug, label: m.display_name || m.slug }))];
+  }
+  const all = ((data && data.data) || []).filter(m => m && m.id && !NOT_CHAT.test(m.id) && m.active !== false);
+  const byRank = (a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id);
+  const auto = { id: '', label: which === 'openrouter' ? 'Auto (best free model today)' : 'Auto (best model Groq offers today)' };
+  if (which === 'groq') return [auto, ...all.sort(byRank).map(m => ({ id: m.id, label: `${m.id} · free`, free: true }))];
+  const free = all.filter(isFreeOR).sort(byRank).map(m => ({ id: m.id, label: `${m.name || m.id} · free`, free: true }));
+  const paid = all.filter(m => !isFreeOR(m)).sort((a, b) => a.id.localeCompare(b.id)).map(m => ({ id: m.id, label: `${m.name || m.id} · paid`, free: false }));
+  return [auto, ...free, ...paid];
+}
+async function modelChoices(which, cfg, { runImpl = run } = {}) {
+  if (which === 'codex') {
+    const raw = await runImpl('codex', ['debug', 'models'], { timeoutMs: 30000 }).catch(() => '');
+    let data = null; try { data = JSON.parse(String(raw).slice(String(raw).indexOf('{'))); } catch { data = null; }
+    return rankChoices('codex', data);
+  }
+  if (!CLOUD[which]) return [];
+  const key = CLOUD[which].key(cfg);
+  if (!key) throw new Error(`Add your ${which === 'groq' ? 'Groq' : 'OpenRouter'} key first.`);
+  const res = await fetch(CLOUD[which].models, { headers: { Authorization: `Bearer ${key}` } });
+  if (!res.ok) throw new Error(`${which} models ${res.status}`);
+  return rankChoices(which, await res.json());
 }
 async function openrouterFree(key, { vision = false } = {}) { return (await lineup('openrouter', key, vision))[0]; }
 function cloudReady(cfg, which) { return Boolean(CLOUD[which] && CLOUD[which].key(cfg)); }
@@ -285,7 +321,7 @@ async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
 
 async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
   if (CLOUD[cfg.brain] && cloudReady(cfg, cfg.brain)) return askChat(cfg.brain, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 });
-  if (cfg.brain === 'codex') return askCodex(prompt, { timeoutMs });
+  if (cfg.brain === 'codex') return askCodex(prompt, { timeoutMs, model: cfg.codexModel });
   if (cfg.brain === 'api' && cfg.anthropicApiKey) return askAPI(prompt, cfg, maxTokens);
   try { return await askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs }); }
   catch (e) { const backup = cloudFor(cfg); if (!backup) throw e; return askChat(backup, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 }); }
@@ -396,7 +432,7 @@ Question: ${question || 'What do you see?'}`;
     if (cfg.brain === 'api' && cfg.anthropicApiKey) {
       return (await askAPI([{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } }, { type: 'text', text: ask }], cfg, 400)).trim();
     }
-    if (cfg.brain === 'codex') return String(await askCodex(ask, { image: file })).trim();
+    if (cfg.brain === 'codex') return String(await askCodex(ask, { image: file, model: cfg.codexModel })).trim();
     try {
       const out = await askClaudeCode(`Use the Read tool to open the image file "look.jpg" in the current folder.\n\n${ask}`, cfg,
         ['--allowedTools', 'Read', '--max-turns', '4'], { cwd: dir, timeoutMs: 90000 });
@@ -457,4 +493,4 @@ async function codeTask(prompt, cfg, workDir) {
   return String(raw).trim();
 }
 
-module.exports = { codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

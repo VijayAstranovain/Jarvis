@@ -12,6 +12,7 @@
   "openrouterApiKey": "",
   "groqModel": "",
   "openrouterModel": "",
+  "codexModel": "",
   "language": "auto",
   "micId": "",
   "micLabel": "",

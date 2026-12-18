@@ -1487,7 +1487,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
 };
@@ -1626,7 +1626,7 @@ function setupAccountsIpc() {
       else if (t === 'radar') next.radar = { enabled: Boolean(v.enabled), everyMinutes: Math.max(15, Number(v.everyMinutes) || 120), watch: (Array.isArray(v.watch) ? v.watch : []).map(String).map(x => x.trim()).filter(Boolean).slice(0, 20) };
       else next[k] = String(v ?? '').slice(0, 200);
     }
-    const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel'].some(k => next[k] !== cfg[k]);
+    const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel', 'codexModel'].some(k => next[k] !== cfg[k]);
     const wakeChanged = ['wakeWord', 'smartWake', 'wakeName', 'groqApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();
@@ -1660,6 +1660,8 @@ function setupAccountsIpc() {
   h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());
+  // Settings › Brain › Model: the live list for the chosen brain (Groq, OpenRouter: free first; Codex: its own catalog).
+  h('brainModels', ({ brain: which } = {}) => brain.modelChoices(String(which || cfg.brain), cfg));
   h('checkUpdates', () => checkUpdates(true));
   h('updateStatus', () => ({ version: app.getVersion(), packaged: app.isPackaged, ...updateInfo }));
   h('open', ({ what }) => {
