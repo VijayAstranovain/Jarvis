@@ -454,7 +454,7 @@ Use exactly these sections, skipping any that would be empty:
 ## Summary (3-5 sentences)
 ## Key points
 ## Decisions
-## Action items (a checklist: "- [ ] who: what (by when)")
+## Action items (a checklist: "- [ ] who: what (by when)". Anything asked of Jarvis, the assistant, gets who = "Jarvis", even when said in passing like "Jarvis should check the GTM tags")
 ## Open questions
 ${meeting.highlights.length ? `\nThe user asked to highlight these:\n${meeting.highlights.map(h => '- ' + h.text).join('\n')}\n` : ''}
 Transcript:

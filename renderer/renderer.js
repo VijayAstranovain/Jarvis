@@ -607,19 +607,24 @@
       const { stream: mic } = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       recorders.push(clipRecorder(mic, 'you', { threshold: 0.012 }));
     } catch (e) { card('error', 'Could not open the microphone for notes.', 10000); }
-    if (m.callAudio) {
-      try {
-        const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-        display.getVideoTracks().forEach(t => t.stop());
-        const audio = display.getAudioTracks();
-        if (!audio.length) throw new Error('no audio track');
-        recorders.push(clipRecorder(new MediaStream(audio), 'call', { threshold: 0.008 }));
-      } catch (e) {
-        J.send('notice', 'call audio unavailable: ' + e.message);
-        pill.querySelector('.how').textContent = "I can't hear the call audio on this PC, so I'm noting your side only.";
-      }
-    }
+    // The call's own audio is started by main (window.jarvisStartCallAudio, run as a user gesture): Chromium only
+    // shares system audio after a click or key, and notes started by voice have none.
   });
+  window.jarvisStartCallAudio = async () => {
+    if (!pill) return 'no meeting';
+    try {
+      const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      display.getVideoTracks().forEach(t => t.stop());
+      const audio = display.getAudioTracks();
+      if (!audio.length) throw new Error('no audio track');
+      recorders.push(clipRecorder(new MediaStream(audio), 'call', { threshold: 0.008 }));
+      return 'ok';
+    } catch (e) {
+      J.send('notice', 'call audio unavailable: ' + e.message);
+      if (pill) pill.querySelector('.how').textContent = "I can't hear the call audio on this PC, so I'm noting your side only.";
+      return e.message;
+    }
+  };
   J.on('meeting-flush', () => recorders.forEach(r => r.flush()));
   J.on('meeting-line', l => {
     if (!pill || !l.text) return;

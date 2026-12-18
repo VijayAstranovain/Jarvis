@@ -480,7 +480,7 @@ const agentTask = goal => background.start(goal, async () => {
   return r.summary;
 });
 const execute = actions.createExecutor({
-  background, agentTask,
+  background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
@@ -1042,6 +1042,8 @@ function startMeeting(title, { auto = false } = {}) {
   const basic = !speech.hasWhisper();
   if (basic) speech.startLiveDictation(text => onTranscript('room', text, Date.now()));
   send('meeting', { on: true, title, basic, callAudio: cfg.captureCallAudio !== false });
+  // Run as a user gesture (the last argument), so the call's audio can be shared even when notes started by voice.
+  if (!basic && cfg.captureCallAudio !== false && win) setTimeout(() => { if (meeting && win && !win.isDestroyed()) win.webContents.executeJavaScript('window.jarvisStartCallAudio && window.jarvisStartCallAudio()', true).then(r => log('call audio: ' + r)).catch(e => log('call audio: ' + e.message)); }, 1500);
   log(`meeting started (${basic ? 'basic' : 'whisper'})`);
   pushMode();
 }
@@ -1064,7 +1066,25 @@ async function stopMeeting() {
   const file = path.join(docs('meetings'), name);
   fs.writeFileSync(file, `${notes}\n\n---\n\n## Full transcript\n\n${m.text().split('\n').map(l => '    ' + l).join('\n')}\n`);
   shell.openPath(file);
-  return 'Meeting notes are ready. I opened them for you.';
+  // What the meeting asked of Jarvis becomes his work: kept, and started after one OK.
+  const tasks = require('./src/meeting').jarvisTasks(notes);
+  try { fs.writeFileSync(lastMeetingFile(), JSON.stringify({ title: m.title, file, tasks, at: Date.now() })); } catch {}
+  if (tasks.length) setTimeout(() => offerMeetingTasks(tasks, m.title), 4000);
+  return `Meeting notes are ready. I opened them for you.${tasks.length ? ` You gave me ${tasks.length === 1 ? 'one task' : tasks.length + ' tasks'} in it.` : ''}`;
+}
+const lastMeetingFile = () => path.join(store.dir, 'last-meeting.json');
+const lastMeeting = () => { try { return JSON.parse(fs.readFileSync(lastMeetingFile(), 'utf8')); } catch { return null; } };
+async function offerMeetingTasks(tasks, title) {
+  const ok = await ask({ title: `Tasks for me from ${title}`, text: tasks.map((t, i) => `${i + 1}. ${t}`).join('\n'), yes: 'Start them', no: 'Not now', ttl: 6 * 3600000,
+    voice: `${tasks.length === 1 ? 'The meeting gave me one task' : `The meeting gave me ${tasks.length} tasks`}: ${tasks[0]}${tasks.length > 1 ? ', and more' : ''}. Shall I start?` });
+  if (!ok) return;
+  for (const t of tasks) agentTask(`From the meeting "${title}": ${t}`);
+}
+// "What were my tasks from the meeting?": the last meeting's action items for Jarvis, and the file.
+function meetingTasksLine() {
+  const lm = lastMeeting();
+  if (!lm) return 'No meeting notes yet.';
+  return lm.tasks && lm.tasks.length ? `From ${lm.title}, you gave me: ${lm.tasks.map((t, i) => `${i + 1}, ${t}`).join('; ')}. Say "do the meeting tasks" and I'll start.` : `${lm.title} didn't give me any tasks. The notes are in Documents, Jarvis, meetings.`;
 }
 function onSegment(source, bytes, t) {
   transcribeQueue = transcribeQueue.then(async () => {

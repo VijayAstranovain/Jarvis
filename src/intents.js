@@ -147,7 +147,9 @@ function match(raw, name = 'Jarvis') {
   }
   // Calendar: "what's on my calendar today", "any meetings tomorrow", "brief me".
   if (/^(brief me|(give me )?(my |the )?(morning )?briefing|how does my day look( like)?|what does my day look like|what'?s my day like)$/i.test(t)) return plan('', [{ type: 'briefing' }]);
-  if (/\b(calendar|schedule|agenda|meetings?)\b/i.test(t) && /\b(what|what's|whats|any|do i have|show|read|check|how)\b/i.test(t) && !/\b(book|add|create|set ?up|schedule (a|an|my)|move|cancel)\b/i.test(t)) {
+  // The tasks a meeting gave Jarvis: "check the meeting tasks I assigned you", "do the tasks from the meeting".
+  if (/\b(meeting|notes)\b/i.test(t) && /\b(tasks?|assigned|action items?|to-?dos?)\b/i.test(t)) return plan('', [{ type: 'meeting_tasks', start: /^(?:please |now |ok(?:ay)? )?(?:do|start|finish|complete|work on)\b/i.test(t) }]);
+  if (/\b(calendar|schedule|agenda|meetings?)\b/i.test(t) && /\b(what|what's|whats|any|do i have|show|read|check|how)\b/i.test(t) && !/\b(book|add|create|set ?up|schedule (a|an|my)|move|cancel|notes|tasks?|assigned)\b/i.test(t)) {
     const day = (t.match(/\b(today|tomorrow|this week|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i) || ['today'])[0].toLowerCase();
     return plan('', [{ type: 'calendar_check', day: day === 'this week' ? 'week' : day }]);
   }
@@ -160,7 +162,7 @@ function match(raw, name = 'Jarvis') {
   // New skills: "learn how to …", "go to GitHub and find a skill for …", "update yourself with …", "add a skill to …".
   if ((m = t.match(/^(?:please )?(?:learn(?: how)? to|learn|teach yourself(?: to| how to)?|add (?:a |the )?skill (?:to|for)|update yourself (?:with|to|so you can)|go to github and (?:search|find|look) (?:for )?(?:a |the )?skill (?:to|for)?)\s+(.{4,})$/i))) return plan('Adding that to my build list.', [{ type: 'learn_skill', skill: m[1] }]);
   // Calls: "join my meeting", "join the Google Meet", "let's have a virtual meeting".
-  if (/\b(virtual meeting|video call|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
+  if (/\b(virtual meeting|video (call|chat)|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
   if ((m = t.match(/\bjoin\b.*?(https?:\/\/\S+)/i))) return plan('Joining.', [{ type: 'join_call', link: m[1] }]);
   if (/\bjoin\b.*\b(meet|meeting|call|zoom|teams)\b/i.test(t)) return plan('Joining your meeting.', [{ type: 'join_call', link: 'next' }]);
   return null;

@@ -3163,6 +3163,27 @@ test('assistant core: hand over a task by voice, the brain knows agent_task, Set
   assert.ok(fs.existsSync(path.join(__dirname, '../docs/ASSISTANT.md')));
 });
 
+atest('meetings: what the notes ask of Jarvis becomes his tasks, offered once; "check the meeting tasks" is not the calendar; call audio starts as a gesture', async () => {
+  const { jarvisTasks } = require('../src/meeting');
+  const notes = '# Weekly\n## Summary\nx\n## Action items\n- [ ] Vijay: send the deck (Friday)\n- [ ] Jarvis: check whether the GTM tags are live on astranova.com\n- [ ] **Jarvis**: remind Ravi about the invoice\n* Sita: book the venue\n## Open questions\n- [ ] Jarvis: not an action\n';
+  assert.deepEqual(jarvisTasks(notes), ['check whether the GTM tags are live on astranova.com', 'remind Ravi about the invoice']);
+  assert.deepEqual(jarvisTasks('# x\n## Summary\nnothing'), []);
+  const I = require('../src/intents');
+  const q = t => I.match(t).actions[0];
+  assert.deepEqual(q('check the meeting task i have been assigned in the meeting notes i have been assigned your task'), { type: 'meeting_tasks', start: false });
+  assert.deepEqual(q('do the meeting tasks'), { type: 'meeting_tasks', start: true });
+  assert.equal(q('what meetings do I have today').type, 'calendar_check');
+  assert.deepEqual(q('can we have a video chat?'), { type: 'join_call', link: 'new' });
+  const ex = require('../src/actions').createExecutor({ meetingTasks: ({ start }) => start ? 'starting' : 'listed' });
+  assert.equal(await ex({ type: 'meeting_tasks', start: true }), 'starting'); assert.equal(await ex({ type: 'meeting_tasks' }), 'listed');
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /jarvisTasks\(notes\)/); assert.match(m, /offerMeetingTasks\(tasks, m\.title\)/); assert.match(m, /agentTask\(`From the meeting/);
+  assert.match(m, /executeJavaScript\('window\.jarvisStartCallAudio && window\.jarvisStartCallAudio\(\)', true\)/);
+  const r = fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8');
+  assert.match(r, /window\.jarvisStartCallAudio = async/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8'), /gets who = "Jarvis"/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

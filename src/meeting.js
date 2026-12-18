@@ -71,4 +71,10 @@ function createMeeting({ title = 'Meeting', start = Date.now(), app = '' } = {})
   };
 }
 
-module.exports = { createMeeting, splitCommand, mentionsJarvis, isStopNotes, similarity, stamp };
+// The action items the notes give to Jarvis ("- [ ] Jarvis: check the GTM tags (by Friday)"): his to-do list.
+function jarvisTasks(notes) {
+  const sec = String(notes || '').split(/\n(?=## )/).find(x => /^## Action items/i.test(x)) || '';
+  return sec.split('\n').map(l => l.match(/^\s*[-*]\s*(?:\[[ x]\]\s*)?\**([^:*]{1,40}?)\**\s*:\s*(.+)$/i)).filter(m => m && /\bjarvis\b/i.test(m[1])).map(m => m[2].trim()).filter(Boolean).slice(0, 10);
+}
+
+module.exports = { jarvisTasks, createMeeting, splitCommand, mentionsJarvis, isStopNotes, similarity, stamp };
