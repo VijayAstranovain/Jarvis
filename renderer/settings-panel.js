@@ -104,6 +104,15 @@
           row('Name', 'What Jarvis calls them, for example Vijay, Janu or Arjun.', '<input class="f txt" id="voice-name" placeholder="Name" maxlength="40">'),
           row('Who is this', 'Only the owner can approve risky actions by voice.', `<select class="f" id="voice-role"><option value="${V.list.some(x => x.role === 'owner') ? 'approved' : 'owner'}">${V.list.some(x => x.role === 'owner') ? 'Family or approved person' : 'Me (owner)'}</option>${V.list.some(x => x.role === 'owner') ? '<option value="owner">Owner (replaces the current owner)</option>' : '<option value="approved">Family or approved person</option>'}</select>`),
           row('Record', 'Press Record and read the three sentences out loud in a normal voice. The first time, Jarvis downloads its 29 MB voice model.', '<button class="primary" id="voice-rec">Record</button><div id="voice-say" class="hint"></div>')
+        ]),
+        // Faces (#7): who is at the PC, so Jarvis says your updates only to you and greets family by name.
+        group('Faces', [
+          ...((C.faces || []).length ? C.faces.map(x => row(esc(x.name), `${x.role === 'owner' ? 'You (owner)' : 'Family'} · added ${esc(String(x.added || '').slice(0, 10))}`, `<button class="ghost" data-face-remove="${esc(x.name)}">Remove</button>`)) : [row('No faces yet', 'Add yours first, then family. Works with “Watch for me” on (Privacy & calls).', '')])
+        ]),
+        group('Add a face', [
+          row('Name', 'Add someone only with their OK. Face prints stay on this PC, encrypted, and are never uploaded.', '<input class="f txt" id="face-name" placeholder="Name" maxlength="40">'),
+          row('Who is this', 'Your own updates and messages are only said when your face is there.', `<select class="f" id="face-role"><option value="${(C.faces || []).some(x => x.role === 'owner') ? 'family' : 'owner'}">${(C.faces || []).some(x => x.role === 'owner') ? 'Family' : 'Me (owner)'}</option>${(C.faces || []).some(x => x.role === 'owner') ? '<option value="owner">Me (owner)</option>' : '<option value="family">Family</option>'}</select>`),
+          row('Add a face', 'Sit facing the camera, alone, in good light. Jarvis takes five pictures over five seconds. The first time he downloads two free face models (37 MB).', '<button class="primary" id="face-add">Add a face</button><div id="face-say" class="hint"></div>')
         ])
       ];
     }
@@ -564,7 +573,36 @@
   // Settings › Hearing › Microphone: the list (names show once the microphone is allowed), choosing one, and a level test.
   // Records three short clips in this window and hands them (16 kHz samples) to Jarvis to learn the voice.
   const SENTENCES = ['Jarvis, open YouTube and play some music for me.', 'What is on my calendar today, and did anyone message me?', 'Turn off the lights in the living room and remind me at nine.'];
-  async function voiceSection(main) {
+  async function faceSection(main, rerender) {
+    main.querySelectorAll('[data-face-remove]').forEach(b => b.onclick = async () => { C.faces = (await call('faceRemove', { name: b.dataset.faceRemove })).list; rerender(); window.toast && window.toast('Removed'); });
+    const btn = main.querySelector('#face-add'), sayEl = main.querySelector('#face-say');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const name = main.querySelector('#face-name').value.trim(), role = main.querySelector('#face-role').value;
+      if (!name) { window.toast && window.toast('Type a name first'); return; }
+      btn.disabled = true;
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } }); }
+      catch (e) { window.toast && window.toast('Could not open the camera: ' + e.message); btn.disabled = false; return; }
+      try {
+        const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream; await video.play();
+        const frames = [];
+        for (let i = 0; i < 5; i++) {
+          sayEl.textContent = `Look at the camera… ${5 - i}`;
+          await new Promise(r => setTimeout(r, 1000));
+          const c = document.createElement('canvas'); c.width = video.videoWidth || 640; c.height = video.videoHeight || 480;
+          const x = c.getContext('2d'); x.drawImage(video, 0, 0, c.width, c.height);
+          frames.push({ rgba: x.getImageData(0, 0, c.width, c.height).data.buffer, w: c.width, h: c.height });
+        }
+        sayEl.textContent = 'Learning the face…';
+        C.faces = (await call('faceEnroll', { name, role, frames })).list;
+        window.toast && window.toast(`Jarvis knows ${name}’s face now`);
+        rerender();
+      } catch (e) { sayEl.textContent = ''; window.toast && window.toast(e.message); }
+      finally { stream.getTracks().forEach(t => t.stop()); btn.disabled = false; }
+    };
+  }
+  async function voiceSection(main, rerender) {   // rerender: passed in (it was out of scope here before)
     main.querySelectorAll('[data-voice-remove]').forEach(b => b.onclick = async () => { C.voices = { ...C.voices, list: (await call('voiceRemove', { name: b.dataset.voiceRemove })).list }; rerender(); window.toast && window.toast('Voice removed'); });
     const btn = main.querySelector('#voice-rec'), sayEl = main.querySelector('#voice-say');
     if (!btn) return;
@@ -673,7 +711,7 @@
     if (v === 'hermes') hermesHero(main);
     if (v === 'brain') fillModels(main);
     if (v === 'hearing') micSection(main);
-    if (v === 'voices') voiceSection(main);
+    if (v === 'voices') { voiceSection(main, rerender); faceSection(main, rerender); }
     q('[data-fu-add]').forEach(b => b.onclick = async () => {
       const a = {}; q('[data-fu]').forEach(i => { a[i.dataset.fu] = i.value.trim(); });
       try { C.followups = await call('followupAdd', a); rerender(); window.toast && window.toast('Added'); } catch (e) { window.toast && window.toast(e.message); }
@@ -753,7 +791,7 @@
     SECTIONS,
     has: v => v in SECTIONS,
     async render(v, main) {
-      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); try { C.updates = await call('updateStatus'); } catch {} try { C.voices = await call('voices'); } catch {} }
+      if (!C) { main.innerHTML = '<div class="head"><div><h1>Loading…</h1></div></div>'; C = await call('config'); try { C.updates = await call('updateStatus'); } catch {} try { C.voices = await call('voices'); } catch {} try { C.faces = (await call('faces')).list; } catch {} }
       const sec = SECTIONS[v];
       const draw = () => { main.innerHTML = `<div class="head"><div><h1>${sec.title}</h1><p>${sec.intro}</p></div></div><div class="settings">${body(v)}</div>`; wire(v, main, draw); };
       draw();

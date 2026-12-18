@@ -82,6 +82,9 @@ jobs:
         run: node test/live-cloud.js
       - name: Knows who is speaking (real voice model, two Windows voices)
         run: node test/voiceprint-live.js
+      - name: Knows who is at the PC (real face models, a real photo)
+        if: always()
+        run: node test/faces-live.js
       - name: Talk to Jarvis (a full conversation on the free models)
         if: always()
         env:

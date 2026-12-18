@@ -102,6 +102,10 @@ app.whenReady().then(async () => {
     // #8 General page: accurate name detection and the ways to wake him.
     await js(`document.querySelector('[data-v="general"]').click()`); await wait(500);
     ok(await js(`!!document.querySelector('[data-k="smartWake"]') && !!document.querySelector('[data-k="wakeWord"]') && /Double-click/.test(document.querySelector('main').textContent)`), 'General page offers accurate name detection, clap and double-click');
+    // #7 Who can talk: voices and faces; a face is added only with the person's OK, and stays on the PC.
+    await js(`document.querySelector('[data-v="voices"]').click()`); await wait(600);
+    ok(await js(`!!document.querySelector('#voice-rec') && !!document.querySelector('#face-add') && /only with their OK/.test(document.querySelector('main').textContent)`), 'Who can talk page offers voices and faces (with their OK)');
+    await shot(settings, 'settings-faces');
     // #6 Memory page lists the people he was introduced to (none yet on a fresh test machine).
     await js(`document.querySelector('[data-v="memory"]').click()`); await wait(500);
     ok(await js(`!!document.getElementById('people-list') && /People he knows/.test(document.querySelector('main').textContent)`), 'Memory page shows "People he knows"');

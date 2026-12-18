@@ -1,7 +1,7 @@
 {
   "name": "jarvis-os",
   "productName": "Jarvis",
-  "version": "0.6.47",
+  "version": "0.6.48",
   "description": "Voice-first Jarvis for Windows: an orb at the edge of your screen that listens, talks, sees and drives your apps.",
   "author": "Astranova",
   "main": "main.js",
@@ -29,7 +29,8 @@
       "!node_modules/@napi-rs/**",
       "!node_modules/pdfjs-dist/{build,web,image_decoders,types,cmaps,standard_fonts}/**",
       "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
-      "!node_modules/pdfjs-dist/legacy/build/{*.map,*.min.mjs,pdf.sandbox*}"
+      "!node_modules/pdfjs-dist/legacy/build/{*.map,*.min.mjs,pdf.sandbox*}",
+      "!node_modules/onnxruntime-web/dist/{*.map,ort.all*,ort.webgl*,ort.webgpu*,ort.bundle*,ort.min*,ort.js,ort.mjs,ort.wasm*,*.jsep.*}"
     ],
     "extraResources": [
       {
@@ -67,6 +68,7 @@
     "imapflow": "^1.0.191",
     "mailparser": "^3.7.2",
     "nodemailer": "^6.9.16",
+    "onnxruntime-web": "1.20.1",
     "pdfjs-dist": "4.10.38",
     "sherpa-onnx-node": "2.0.3"
   },
@@ -74,6 +76,7 @@
     "electron": "33.2.1",
     "electron-builder": "25.1.8",
     "esbuild": "0.24.0",
+    "jpeg-js": "0.4.4",
     "three": "0.170.0"
   }
 }

@@ -78,6 +78,8 @@ const vault = {
 const accounts = accountsLib.createStore(store.dir, vault);
 const { createVoiceprints } = require('./src/voiceprint');
 const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
+// Faces (#7): offline, encrypted like voiceprints, never uploaded. Who is at the PC decides what Jarvis says unprompted.
+const faces = require('./src/faces').createFaces({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log, onMail: list => list.forEach(m => m.unread && typeof leadReplied === 'function' && leadReplied(m.fromAddress, 'mail')) });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
@@ -402,9 +404,34 @@ function setState(s) { curState = s; if (s !== 'idle') lastTalkAt = Date.now(); 
 const attention = require('./src/attention');
 const held = attention.createHold();
 const watching = () => Boolean(cfg.presence && cfg.camera !== false);
-const mayTalk = (opts = {}) => attention.decide({ watching: watching(), present: lastSeen.present, ...opts });
+const mayTalk = (opts = {}) => attention.decide({ watching: watching(), present: lastSeen.present, who: lastSeen.who || '', ...opts });
+// Who is at the PC (#7): with "Watch for me" on and faces added, one frame from the camera that's already on is checked,
+// on this PC. 'owner' | 'family' | 'unknown' | '' (no check: today's behaviour). Checked at most every 20 seconds.
+let whoCheck = { at: 0, who: '', names: [] };
+async function whoIsHere() {
+  if (!watching() || !faces.count()) return '';
+  if (Date.now() - whoCheck.at < 20000) return whoCheck.who;
+  try {
+    const f = await grabFrame();
+    const r = f ? await faces.whoIsThere(new Uint8Array(f.rgba), f.w, f.h) : { audience: '', faces: [] };
+    whoCheck = { at: Date.now(), who: r.audience, names: r.faces.filter(x => x.known).map(x => x.name) };
+    lastSeen.who = r.audience;
+    if (r.faces.length) log(`faces: ${r.faces.map(x => x.known ? `${x.name} (${x.score})` : `someone I don't know (${x.score})`).join(', ')}`);
+  } catch (e) { log('faces: ' + e.message); whoCheck = { at: Date.now(), who: '', names: [] }; }
+  return whoCheck.who;
+}
+// One frame from the "Watch for me" camera (already on), as RGBA, or null.
+function grabFrame() {
+  const id = nextId++;
+  send('grab', { id });
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { pending.delete(id); resolve(null); }, 5000);
+    pending.set(id, f => { clearTimeout(timer); resolve(f && f.rgba ? f : null); });
+  });
+}
 async function sayUnprompted(text, { urgent = false, danger = false, kind = '', ttlMs = 12 * 3600000, private: mine = false } = {}) {
   if (!text) return;
+  if (!danger) await whoIsHere();
   const g = mayTalk({ urgent, danger, private: mine });
   if (g.speak && !danger && (busy || voiceAsk)) { held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs }); log(`held for later (busy): ${kind}`); return; }   // said once he's free
   if (g.speak) return say(text);
@@ -414,6 +441,7 @@ async function sayUnprompted(text, { urgent = false, danger = false, kind = '', 
 // Says what was kept, once he's back (and it's day, or it's urgent) and Jarvis is free.
 async function sayHeld() {
   if (!held.size() || busy || sleeping || voiceAsk || quiet() || curState !== 'idle') return;
+  await whoIsHere();
   const ready = held.take(i => mayTalk({ urgent: i.urgent, private: i.private }).speak);
   if (!ready.length) return;
   log(`saying ${ready.length} kept item(s)`);
@@ -480,6 +508,7 @@ const agentTask = goal => background.start(goal, async () => {
   return r.summary;
 });
 const execute = actions.createExecutor({
+  videoChat: on => setVideoChat(on),
   background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
@@ -891,6 +920,11 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (busy) { send('heard', text); send('error', 'Say “yes” or “no”, or tap Allow or Skip.'); setState('acting'); return; }
   }
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+  // In a video chat, a question about what he sees is answered from the camera at that moment.
+  if (videoChat && !image && voice && SEEING.test(text) && !/\b(video chat)\b/i.test(text)) {
+    clearTimeout(videoChatTimer); videoChatTimer = setTimeout(() => { if (videoChat) setVideoChat(false); }, 15 * 60000);
+    try { image = (await captureCamera()).toString('base64'); } catch (e) { log('video chat: ' + e.message); }
+  }
   // Sleep and quit never wait on the brain.
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); goToSleep('voice'); return; }
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(quit|exit|close yourself|shut yourself down|quit (?:jarvis|${nameRx()}))( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); quitJarvis(); return; }
@@ -1002,6 +1036,20 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
 }
 
+// ---------------------------------------------------------------- video chat (#7)
+// "Jarvis, video chat": the camera stays on (a small tile shows it) while you talk; when you ask about what he
+// sees ("how do I look?", "read this", "what am I holding?") he looks at that moment. Ends when asked, or after
+// 15 quiet minutes. Faces are recognised on this PC; a picture he looks at goes to the brain to be understood.
+let videoChat = false, videoChatTimer = null;
+const SEEING = /\b(see|seeing|look|looks|looking|watch|holding|wearing|in my hand|show(?:ing)? you|read this|what(?:'s| is) (?:this|that)|how do i look|my face|my shirt|behind me|in front of you)\b/i;
+function setVideoChat(on) {
+  videoChat = Boolean(on);
+  clearTimeout(videoChatTimer);
+  send('videochat', { on: videoChat });
+  log(`video chat ${videoChat ? 'on' : 'off'}`);
+  if (videoChat) { videoChatTimer = setTimeout(() => { if (videoChat) setVideoChat(false); }, 15 * 60000); return `I can see you now, ${cfg.name}. Ask me about anything you show me. Say "end the video chat" when you're done.`; }
+  return 'Camera off.';
+}
 // ---------------------------------------------------------------- vision
 function captureCamera() {
   const id = nextId++;
@@ -1203,6 +1251,7 @@ async function briefNotices() {
   const free = !sleeping && !voiceAsk && curState === 'idle' && (noteBrief.level === 'urgent' || (!quiet() && !busy && Date.now() - lastTalkAt >= 12000));
   if (!free) { scheduleNoticeBrief(noteBrief.level === 'urgent' ? 1500 : 5000); return; }
   // Nobody at the PC, or night and not urgent: kept and said when he's back. His messages are his alone.
+  await whoIsHere();
   const g = mayTalk({ urgent: noteBrief.level === 'urgent', private: true });
   if (!g.speak) { held.add({ text: noteBrief.text, urgent: noteBrief.level === 'urgent', kind: 'messages', private: true }); log(`messages held for later (${g.why})`); noteBrief = null; if (notePending.length) scheduleNoticeBrief(4000); return; }
   const { text } = noteBrief; noteBrief = null;
@@ -1518,8 +1567,13 @@ ipcMain.on('presence', (_e, p) => {
   log(`presence: back after ${Math.round((p.awayMs || 0) / 60000)} min`);
   if (cfg.greetOnReturn === false || quiet() || busy || (p.awayMs || 0) < 10 * 60000 || Date.now() - lastGreet < 30 * 60000 || attention.isNight()) { sayHeld().catch(e => log('held: ' + e.message)); return; }
   lastGreet = Date.now();
-  const h = new Date().getHours();
-  say(`${h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening'}, ${cfg.name}.`).then(sayHeld).catch(e => log('held: ' + e.message));
+  const h = new Date().getHours(), hello = h < 12 ? 'Good morning' : h < 17 ? 'Welcome back' : 'Good evening';
+  // Who sat down: Vijay hears his updates; family are greeted by name (his messages wait); strangers hear nothing.
+  whoIsHere().then(who => {
+    if (who === 'unknown') { log('presence: someone I don\'t know, staying quiet'); return; }
+    if (who === 'family') return say(`${hello}, ${whoCheck.names[0] || 'there'}.`);
+    return say(`${hello}, ${cfg.name}.`).then(sayHeld);
+  }).catch(e => log('held: ' + e.message));
 });
 
 // On Windows, a pinned or relaunched taskbar icon must start Jarvis, not the empty Electron engine.
@@ -1812,6 +1866,13 @@ function setupAccountsIpc() {
   h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));
   h('voiceEnroll', async a => { send('working', 'Learning the voice…'); const list = await voiceprints.enroll(a && a.name, (a && a.clips) || [], a && a.role); return { list }; });
   h('voiceRemove', a => ({ list: voiceprints.remove(a && a.name) }));
+  h('faces', () => ({ list: faces.list() }));
+  h('faceEnroll', async a => {
+    send('working', 'Learning the face…');
+    const frames = ((a && a.frames) || []).slice(0, 8).map(f => ({ rgba: new Uint8Array(f.rgba), w: Number(f.w), h: Number(f.h) })).filter(f => f.w > 0 && f.h > 0 && f.rgba.length === f.w * f.h * 4);
+    return { list: await faces.enroll(a && a.name, frames, a && a.role) };
+  });
+  h('faceRemove', a => ({ list: faces.remove(a && a.name) }));
   h('hermesTest', async () => ({ answer: await hermes.ask('Say hello to Jarvis in one short sentence.', { timeoutMs: 60000 }) }));
   h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
 }

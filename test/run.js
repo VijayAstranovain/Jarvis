@@ -3173,7 +3173,9 @@ atest('meetings: what the notes ask of Jarvis becomes his tasks, offered once; "
   assert.deepEqual(q('check the meeting task i have been assigned in the meeting notes i have been assigned your task'), { type: 'meeting_tasks', start: false });
   assert.deepEqual(q('do the meeting tasks'), { type: 'meeting_tasks', start: true });
   assert.equal(q('what meetings do I have today').type, 'calendar_check');
-  assert.deepEqual(q('can we have a video chat?'), { type: 'join_call', link: 'new' });
+  assert.deepEqual(q('can we have a video chat?'), { type: 'video_chat', on: true });
+  assert.deepEqual(q('end the video chat'), { type: 'video_chat', on: false });
+  assert.deepEqual(q('start a video call'), { type: 'join_call', link: 'new' });
   const ex = require('../src/actions').createExecutor({ meetingTasks: ({ start }) => start ? 'starting' : 'listed' });
   assert.equal(await ex({ type: 'meeting_tasks', start: true }), 'starting'); assert.equal(await ex({ type: 'meeting_tasks' }), 'listed');
   const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
@@ -3182,6 +3184,80 @@ atest('meetings: what the notes ask of Jarvis becomes his tasks, offered once; "
   const r = fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8');
   assert.match(r, /window\.jarvisStartCallAudio = async/);
   assert.match(fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8'), /gets who = "Jarvis"/);
+});
+
+// ---- Faces (#7): offline, who is at the PC decides what Jarvis says unprompted
+atest('faces: YuNet output decoded to faces, the five points straightened onto the template, matching and who is listening', async () => {
+  const F = require('../src/faces');
+  // A fake YuNet output with one confident face at stride 8, cell (row 10, col 20).
+  const mk = n => new Float32Array(n);
+  const out = {}; for (const s of [8, 16, 32]) { const n = (640 / s) ** 2; out[`cls_${s}`] = mk(n); out[`obj_${s}`] = mk(n); out[`bbox_${s}`] = mk(n * 4); out[`kps_${s}`] = mk(n * 10); }
+  const i = 10 * 80 + 20; out.cls_8[i] = 0.95; out.obj_8[i] = 0.99; out.bbox_8.set([0.5, 0.5, Math.log(10), Math.log(12)], i * 4);
+  out.kps_8.set([0, 0, 1, 0, 0.5, 0.5, 0, 1, 1, 1], i * 10);
+  out.cls_8[i + 1] = 0.9; out.obj_8[i + 1] = 0.9; out.bbox_8.set([-0.5, 0.5, Math.log(10), Math.log(12)], (i + 1) * 4);   // the same face again: dropped
+  const faces = F.decodeYunet(out, 2);
+  assert.equal(faces.length, 1);
+  assert.deepEqual([faces[0].x, faces[0].y, faces[0].w, faces[0].h].map(v => Math.round(v)), [62, 18, 40, 48]);
+  assert.deepEqual(faces[0].points[0], [80, 40]);
+  // The template maps onto itself; a face twice as big and moved is scaled down by half.
+  const id = F.similarity(F.TEMPLATE); assert.ok(Math.abs(id.a - 1) < 1e-9 && Math.abs(id.b) < 1e-9 && Math.abs(id.tx) < 1e-6);
+  const big = F.similarity(F.TEMPLATE.map(([x, y]) => [x * 2 + 30, y * 2 + 5])); assert.ok(Math.abs(big.a - 0.5) < 1e-9 && Math.abs(big.b) < 1e-9);
+  // Cropping an image whose face already sits on the template gives the same pixels back.
+  const w = 112, rgba = new Uint8Array(w * w * 4); for (let p = 0; p < w * w; p++) { rgba[p * 4] = p % 256; rgba[p * 4 + 1] = 7; rgba[p * 4 + 2] = 9; }
+  const crop = F.alignCrop(rgba, w, w, F.TEMPLATE);
+  assert.equal(Math.round(crop[50 * 112 + 60]), (50 * 112 + 60) % 256); assert.equal(Math.round(crop[112 * 112 + 5]), 7);
+  const lb = F.letterbox(new Uint8Array(1280 * 720 * 4).fill(200), 1280, 720); assert.equal(lb.scale, 0.5); assert.equal(lb.data[639 * 640], 0, 'padding is black');
+  // Matching and who is listening.
+  const a = Float32Array.from([1, 0, 0]), b = Float32Array.from([0, 1, 0]);
+  const people = [{ name: 'Vijay', role: 'owner', embs: [a] }, { name: 'Janu', role: 'family', embs: [b] }];
+  assert.deepEqual(F.bestMatch(Float32Array.from([0.9, 0.1, 0]), people), { name: 'Vijay', role: 'owner', score: 0.994, known: true });
+  assert.equal(F.bestMatch(Float32Array.from([0, 0, 1]), people).known, false);
+  assert.equal(F.audienceOf([{ known: true, role: 'owner' }]), 'owner');
+  assert.equal(F.audienceOf([{ known: true, role: 'family' }]), 'family');
+  assert.equal(F.audienceOf([{ known: true, role: 'owner' }, { known: false }]), 'unknown', 'a stranger beside him: stay quiet');
+  assert.equal(F.audienceOf([]), '');
+  // Enrol and recognise with a stand-in model; prints are stored encrypted.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-faces-'));
+  const fakeOrt = () => ({ Tensor: function (t, d, dims) { this.data = d; this.dims = dims; }, InferenceSession: { create: async () => ({ inputNames: ['x'], outputNames: ['fc1'], run: async inp => {
+    const t = inp.x; if (t.dims[2] === 640) { const o = {}; for (const [k, v] of Object.entries(out)) o[k] = { data: v }; return o; }
+    return { fc1: { data: Float32Array.from([t.data[0] > 100 ? 1 : 0, t.data[0] > 100 ? 0 : 1, 0.1]) } };
+  } }) } });
+  fs.mkdirSync(path.join(dir, 'models'), { recursive: true });
+  for (const m of Object.values(F.MODELS)) fs.writeFileSync(path.join(dir, 'models', m.file), Buffer.alloc(m.min));
+  const fc = F.createFaces({ dir, minFace: 0, ort: fakeOrt, enc: s => 'E' + s, dec: s => s.slice(1) });
+  const bright = { rgba: new Uint8Array(400 * 300 * 4).fill(220), w: 400, h: 300 }, dark = { rgba: new Uint8Array(400 * 300 * 4).fill(20), w: 400, h: 300 };
+  assert.deepEqual((await fc.enroll('Vijay', [bright, bright])).map(p => [p.name, p.role]), [['Vijay', 'owner']]);
+  await assert.rejects(fc.enroll('Mixed', [bright, dark]), /look like different people/);
+  await assert.rejects(fc.enroll('', [bright]), /Give the face a name/);
+  assert.equal((await fc.whoIsThere(bright.rgba, 400, 300)).audience, 'owner');
+  assert.equal((await fc.whoIsThere(dark.rgba, 400, 300)).audience, 'unknown');
+  assert.match(fs.readFileSync(path.join(dir, 'faces.json'), 'utf8'), /"embs":\["E/);
+  assert.equal(F.createFaces({ dir, ort: fakeOrt, enc: s => 'E' + s, dec: s => s.slice(1) }).list()[0].name, 'Vijay', 'kept across restarts');
+});
+test('faces: before speaking unprompted Jarvis checks who is there; Settings adds a face only with their OK', () => {
+  const A = require('../src/attention'), day = new Date(2026, 11, 18, 15);
+  assert.equal(A.decide({ watching: true, present: true, now: day, who: 'owner', private: true }).speak, true);
+  assert.deepEqual(A.decide({ watching: true, present: true, now: day, who: 'family', private: true }), { speak: false, why: 'not his own face' });
+  assert.equal(A.decide({ watching: true, present: true, now: day, who: 'family' }).speak, true, 'family hear what isn\'t private');
+  assert.equal(A.decide({ watching: true, present: true, now: day, who: 'unknown' }).speak, false);
+  assert.equal(A.decide({ watching: true, present: true, now: day, who: 'unknown', danger: true }).speak, true);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /if \(!danger\) await whoIsHere\(\);/); assert.match(m, /who: lastSeen\.who \|\| ''/); assert.match(m, /h\('faceEnroll'/);
+  assert.match(m, /if \(who === 'family'\) return say\(`\$\{hello\}, \$\{whoCheck\.names\[0\]/);
+  const p = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
+  assert.match(p, /Add someone only with their OK\. Face prints stay on this PC, encrypted, and are never uploaded\./); assert.match(p, /id="face-add"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/presence.js'), 'utf8'), /function grab\(\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8'), /'grab', 'videochat'\]/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../.github/workflows/windows-test.yml'), 'utf8'), /node test\/faces-live\.js/);
+});
+
+atest('video chat: the camera stays on, questions about what he sees use the camera at that moment, and it ends by itself', async () => {
+  const ex = require('../src/actions').createExecutor({ videoChat: on => on ? 'on' : 'off' });
+  assert.equal(await ex({ type: 'video_chat', on: true }), 'on'); assert.equal(await ex({ type: 'video_chat', on: false }), 'off');
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /if \(videoChat && !image && voice && SEEING\.test\(text\)/); assert.match(m, /15 \* 60000\); return `I can see you now/);
+  const r = fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8');
+  assert.match(r, /VIDEO CHAT · CAMERA ON/); assert.match(r, /if \(vc && vc\.video\.readyState >= 2\)/);
 });
 
 (async () => {

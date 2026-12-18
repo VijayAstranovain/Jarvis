@@ -233,6 +233,8 @@
       if (st.error) card('error', `${st.error}, so “Watch for me” is off.`, 9000);
     }
   });
+  // Who is there (#7): main asks for one frame from the camera that's already on; it's checked on this PC only.
+  J.on('grab', ({ id }) => { const f = cfg.presence ? watcher.grab() : null; J.send('frame', f ? { id, rgba: f.rgba, w: f.w, h: f.h } : { id, error: 'camera off' }); });
   function personHere() { return cfg.presence && Date.now() - seen.t < 20000; }
   setInterval(() => {
     if (!present) return;
@@ -633,7 +635,26 @@
   });
 
   // ---------- camera: on only for one photo, when you ask ----------
+  // Video chat (#7): the camera stays on in a small tile; "capture" takes the picture from it.
+  let vc = null;
+  J.on('videochat', async ({ on }) => {
+    if (!on) { if (vc) { vc.stream.getTracks().forEach(t => t.stop()); dismiss(vc.tile); vc = null; } return; }
+    if (vc) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const tile = card('pin look', '<div class="t"><i></i>VIDEO CHAT · CAMERA ON</div><video autoplay muted playsinline></video><div class="row"><button class="stop">End</button></div>', 0);
+      const video = tile.querySelector('video'); video.srcObject = stream; await video.play();
+      tile.querySelector('.stop').onclick = () => J.send('text', 'end the video chat');
+      vc = { stream, tile, video };
+    } catch (e) { card('error', 'Could not open the camera for the video chat.', 9000); J.send('notice', 'video chat camera: ' + e.message); }
+  });
   J.on('capture', async ({ id }) => {
+    if (vc && vc.video.readyState >= 2) {
+      const c = document.createElement('canvas'); c.width = vc.video.videoWidth; c.height = vc.video.videoHeight;
+      c.getContext('2d').drawImage(vc.video, 0, 0);
+      J.send('frame', { id, data: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
+      return;
+    }
     let stream;
     const live = card('pin look', '<div class="t"><i></i>CAMERA ON</div><video autoplay muted playsinline></video>', 0);
     try {

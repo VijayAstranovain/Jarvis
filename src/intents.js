@@ -67,6 +67,9 @@ function match(raw, name = 'Jarvis') {
   if (/^(?:please )?(?:show|open) (?:me )?(?:the|those|your) (?:code )?changes$/i.test(t)) return plan('', [{ type: 'code_show', ref: 'that' }]);
   if (/^(?:please )?(?:throw|throw away|discard|scrap|drop) (?:that|the|this) change(?: away)?$|^throw (?:that|the|this) change away$/i.test(t)) return plan('', [{ type: 'code_discard', ref: 'that' }]);
   if (/^(?:what|which|list|show)(?: me)? (?:are )?(?:my |the )?(?:code )?projects(?: do i have)?$|^what projects do i have$/i.test(t)) return plan('', [{ type: 'code_list' }]);
+  // Video chat with Jarvis himself: the camera stays on and he looks when you ask about what he sees.
+  if (/^(?:(?:ok|okay|so) )?(?:can|could|shall) (?:we|you) (?:have|do|start) (?:a )?video chat(?: with me)?$|^(?:start |let'?s (?:do |have )?)(?:a )?video chat(?: with me)?$|^video chat(?: with me)?$|^(?:turn|switch) on (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: true }]);
+  if (/^(?:stop|end|close|finish|turn off|switch off) (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: false }]);
   // Background jobs: "what's the update?", "is it done?", "how is my task going?"
   if (/^(?:so |and |ok |okay )?(?:what'?s|what is|any) (?:the )?(?:update|status|progress)(?: on (?:it|that|my (?:tasks?|jobs?|work|change)|the (?:tasks?|jobs?|work|change)))?$|^(?:is|are) (?:it|that|my (?:task|job|change)|the (?:task|job|change)s?) (?:done|finished|ready)(?: yet)?$|^how(?:'s| is) (?:my |the )?(?:task|job|work|change) going$|^(?:show|list) (?:my )?(?:background )?jobs$/i.test(t)) return plan('', [{ type: 'job_status' }]);
   // GitHub search: "where is the Astranova website code", "which repo has the login page", "find X in my GitHub".
@@ -162,7 +165,7 @@ function match(raw, name = 'Jarvis') {
   // New skills: "learn how to …", "go to GitHub and find a skill for …", "update yourself with …", "add a skill to …".
   if ((m = t.match(/^(?:please )?(?:learn(?: how)? to|learn|teach yourself(?: to| how to)?|add (?:a |the )?skill (?:to|for)|update yourself (?:with|to|so you can)|go to github and (?:search|find|look) (?:for )?(?:a |the )?skill (?:to|for)?)\s+(.{4,})$/i))) return plan('Adding that to my build list.', [{ type: 'learn_skill', skill: m[1] }]);
   // Calls: "join my meeting", "join the Google Meet", "let's have a virtual meeting".
-  if (/\b(virtual meeting|video (call|chat)|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
+  if (/\b(virtual meeting|video call|start a (meet|meeting|call)|new meeting)\b/i.test(t) && !/\bjoin\b/i.test(t)) return plan('Starting a meeting with your camera on.', [{ type: 'join_call', link: 'new' }]);
   if ((m = t.match(/\bjoin\b.*?(https?:\/\/\S+)/i))) return plan('Joining.', [{ type: 'join_call', link: m[1] }]);
   if (/\bjoin\b.*\b(meet|meeting|call|zoom|teams)\b/i.test(t)) return plan('Joining your meeting.', [{ type: 'join_call', link: 'next' }]);
   return null;

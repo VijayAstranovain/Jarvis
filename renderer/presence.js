@@ -24,7 +24,7 @@
     async function start() {
       if (stream) return;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 8, max: 10 } } });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 8, max: 10 } } });
       } catch (e) { onState && onState({ on: false, error: e.name === 'NotFoundError' ? 'No camera found' : 'The camera is blocked or busy' }); return; }
       video = document.createElement('video');
       video.muted = true; video.playsInline = true; video.srcObject = stream;
@@ -71,7 +71,15 @@
       } finally { busy = false; }
     }
 
-    return { start, stop, get on() { return Boolean(stream); }, get mode() { return mode; } };
+    // One frame as RGBA (for knowing who is there, #7): only while the camera is already on, never saved.
+    function grab() {
+      if (!video || video.readyState < 2 || typeof document === 'undefined') return null;
+      const w = video.videoWidth || 640, h = video.videoHeight || 480, c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.drawImage(video, 0, 0, w, h);
+      return { rgba: x.getImageData(0, 0, w, h).data, w, h };
+    }
+    return { start, stop, grab, get on() { return Boolean(stream); }, get mode() { return mode; } };
   }
 
   const api = { create, motionCentroid };
