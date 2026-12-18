@@ -108,6 +108,14 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - Each piece gets a number (P1, P2 …), is saved in Documents › Jarvis › copy and put on your clipboard. *"Make P1 shorter"*, *"P1 in Telugu"*, *"more formal"* writes a new version.
 - *"Post P1 on Facebook"* goes through your Facebook Page connection and asks first. Nothing is posted by itself.
 
+## Hiring: "Jarvis, we're hiring an SEO executive: must know Ahrefs and Google Analytics, 2 years" … "screen the CVs"
+
+- **Roles** by voice or in **Settings › Hiring**: must-have skills, nice-to-haves and years of experience.
+- Put CVs (PDF, Word .docx or text) in **Documents › Jarvis › hiring › CVs**; CV and resume files in Downloads are read too. *"Screen the CVs"* reads each one on your PC, picks out name, email, phone and years, and scores it 0–100 from the role's skills (matched word for word, so the same CV always gets the same score). Each candidate gets a number (H1, H2 …), best first, with what they're missing and one line on their fit.
+- **Fair by design:** only skills, experience and work history count. Age, gender, religion, caste, family, photo and address are never used or mentioned.
+- *"Book an interview with H2 on Monday at 11"* fills in a Google Calendar event with them as guest; you press Save, and Google asks before inviting them.
+- *"Offer letter for H2, 4.2 lakh a year, joining 5 January"* writes a Word letter in Documents › Jarvis › hiring › offers and opens it. Anything you didn't say is left as [notice period] to fill in. *"Shortlist H1"*, *"reject H3"*. **Nothing is sent to candidates.** Scanned-picture CVs can't be read; he says so.
+
 ## Data analyst: "Jarvis, open my sales sheet" … "which month was best?"
 
 - Opens **your Excel (.xlsx) and CSV sheets**: by name (*"open my sales sheet"*, the newest one with that name in your folders), a file the file clerk found (*"analyse D2"*), *"look at the GST sheet"*, a **Google Sheet** shared with "anyone with the link", or **Settings › Data › Choose a file**. Title rows and Total rows are skipped; dates and ₹1,20,000-style amounts are understood.

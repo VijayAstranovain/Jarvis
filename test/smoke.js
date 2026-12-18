@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'hiring', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -428,6 +428,41 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
       ok(await js(`document.querySelector('#design-list').dataset.count === '1' && !!document.querySelector('[data-design-remove="G2"]')`), 'the list then shows G2, made by voice');
       await js(`document.querySelector('[data-design-remove="G2"]').click()`); await wait(600);
       ok(await js(`document.querySelector('#design-list').dataset.count === '0'`), 'Remove takes G1 and G2 off the list');
+    }
+    // #33 Hiring: a role added on the page, CVs (PDF, Word, text) screened and ranked, an interview booked, an offer letter written.
+    {
+      const J = global.jarvisSmoke;
+      const T = require('../src/doctext');
+      const cvDir = path.join(filesHome, 'Documents', 'Jarvis', 'hiring', 'CVs'); fs.mkdirSync(cvDir, { recursive: true });
+      // A real PDF CV, printed by Chromium itself.
+      const pw = new BrowserWindow({ show: false, width: 800, height: 1000 });
+      await pw.loadURL('data:text/html,' + encodeURIComponent('<h1>Priya Sharma</h1><p>priya@example.com · +91 98765 43210</p><p>4 years of experience in SEO: Ahrefs, Google Analytics, on-page SEO, WordPress.</p>'));
+      fs.writeFileSync(path.join(cvDir, 'Priya Sharma CV.pdf'), await pw.webContents.printToPDF({})); pw.destroy();
+      fs.writeFileSync(path.join(cvDir, 'Ravi.docx'), T.writeDocx(['Ravi Kumar', 'ravi@example.in 9848012345', 'Experience: 1 year', 'Google Analytics']));
+      fs.writeFileSync(path.join(filesHome, 'Downloads', 'Anil resume.txt'), 'Anil Rao\nanil@example.com\n6 years experience: Ahrefs and on page SEO');
+      J.setHireThink(async () => '{"H1": "Strong on SEO tools.", "H2": "Some analytics.", "H3": "Good SEO, no analytics."}');
+      const booked = []; J.setHireBook(async a => { booked.push(a); return Date.now() + 86400000; });
+      await js(`document.querySelector('[data-v="hiring"]').click()`); await wait(500);
+      ok(await js(`document.querySelector('#hire-list').dataset.count === '0' && !!document.querySelector('[data-hire-role]')`), 'Hiring page asks for a role first');
+      await js(`(() => { const v = (k, x) => document.querySelector('[data-hire="' + k + '"]').value = x; v('title', 'SEO executive'); v('must', 'Ahrefs, Google Analytics, on-page SEO'); v('nice', 'WordPress'); v('years', '2'); document.querySelector('[data-hire-role]').click(); })()`);
+      for (let t = 0; t < 20 && !await js(`!!document.querySelector('[data-hire-screen]')`); t++) await wait(300);
+      await js(`document.querySelector('[data-hire-screen]').click()`);
+      for (let t = 0; t < 40 && await js(`document.querySelector('#hire-list').dataset.count`) !== '3'; t++) await wait(500);
+      const order = await js(`[...document.querySelectorAll('#hire-list .stitle')].map(e => e.textContent).join(' / ')`);
+      ok(/^H\d · Priya Sharma · 100 \/ H\d · Anil Rao · 57 \/ H\d · Ravi Kumar · 28$/.test(order), 'Screen CVs reads the PDF, Word and text CVs and ranks them (' + order + ')');
+      ok(await js(`/Screened 3 CVs for SEO executive/.test((document.querySelector('#hire-said') || {}).textContent || '') && /Missing: Google Analytics/.test(document.querySelector('#hire-list').textContent)`), 'the page says what each one is missing');
+      await shot(settings, 'settings-hiring');
+      const priya = (order.match(/^(H\d)/) || [])[1];
+      const said = await J.execute({ type: 'hire_interview', ref: priya, when: '2026-12-21T11:00' }).catch(e => 'error: ' + e.message);
+      ok(/^The interview with Priya Sharma is filled in on your calendar/.test(said) && booked[0] && booked[0].guests === 'priya@example.com', 'Saying "book an interview with ' + priya + ' on Monday at 11" fills in the calendar with her as guest (' + said + ')');
+      await js(`document.querySelector('[data-hire-offer="${priya}"]').click()`);
+      const odir = path.join(filesHome, 'Documents', 'Jarvis', 'hiring', 'offers');
+      for (let t = 0; t < 20 && !(fs.existsSync(odir) && fs.readdirSync(odir).length); t++) await wait(300);
+      const offers = fs.existsSync(odir) ? fs.readdirSync(odir) : [];
+      const letter = offers[0] ? (await T.read(path.join(odir, offers[0]))).text : '';
+      ok(offers.length === 1 && /Dear Priya,/.test(letter) && /\[salary\]/.test(letter) && /Offer written/.test(await js(`document.querySelector('#hire-list').textContent`)), `Offer letter writes a Word file with [placeholders] to fill (${offers.join(', ')})`);
+      await js(`document.querySelector('[data-hire-reject]:last-of-type') && [...document.querySelectorAll('[data-hire-reject]')].pop().click()`); await wait(600);
+      ok(/Not going ahead/.test(await js(`document.querySelector('#hire-list').textContent`)), 'Not going ahead marks the last candidate');
     }
     // #32 Data analyst: a sheet found by name, a question answered from every row, a chart drawn at 1600×900.
     {

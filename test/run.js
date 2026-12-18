@@ -2668,6 +2668,140 @@ test('mail: a dropped connection never crashes Jarvis', () => {
   const { EventEmitter } = require('events'); assert.ok(EventEmitter);
 });
 
+// Documents (#33, #34): PDF, Word and text read on this PC; a Word file written back.
+const mkPdf = lines => {
+  const esc = s => s.replace(/[\\()]/g, m => '\\' + m);
+  const content = 'BT /F1 11 Tf 50 780 Td 14 TL ' + lines.map(l => `(${esc(l)}) Tj T*`).join(' ') + ' ET';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
+  let out = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+};
+{
+  const T = require('../src/doctext');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-docs-'));
+  atest('documents: a text PDF is read line by line', async () => {
+    fs.writeFileSync(path.join(dir, 'a.pdf'), mkPdf(['Service Agreement', 'This agreement renews automatically (each year).']));
+    const r = await T.read(path.join(dir, 'a.pdf'));
+    assert.equal(r.kind, 'pdf'); assert.equal(r.pages, 1);
+    assert.equal(r.text, 'Service Agreement\nThis agreement renews automatically (each year).');
+  });
+  atest('documents: a Word file written by Jarvis reads back the same, with Word-safe XML', async () => {
+    const b = T.writeDocx([{ text: 'OFFER', bold: true }, 'Dear Priya,\nWelcome to R&D <team>', 'A\tB']);
+    assert.equal(T.crc32(Buffer.from('hello')), 0x3610a686);
+    assert.equal(T.docxText(b), 'OFFER\nDear Priya,\nWelcome to R&D <team>\nA\tB');
+    assert.match(b.toString('latin1'), /Welcome to R&amp;D &lt;team&gt;/);
+    fs.writeFileSync(path.join(dir, 'b.docx'), b);
+    assert.equal((await T.read(path.join(dir, 'b.docx'))).kind, 'word');
+  });
+  atest('documents: Word tables come out one row per line', async () => {
+    const { unzip } = require('../src/analyst');
+    const parts = unzip(T.writeDocx(['Payment terms']), () => true);
+    parts['word/document.xml'] = Buffer.from(parts['word/document.xml'].toString().replace('<w:sectPr>', '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Fee</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>₹50,000</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr>'));
+    assert.equal(T.docxText(T.zip(Object.entries(parts))), 'Payment terms\nFee | ₹50,000');
+  });
+  atest('documents: scanned, old Word, locked and missing files get a plain reason', async () => {
+    fs.writeFileSync(path.join(dir, 'scan.pdf'), mkPdf([' ']));
+    await assert.rejects(T.read(path.join(dir, 'scan.pdf')), /scanned picture, not text/);
+    fs.writeFileSync(path.join(dir, 'old.doc'), 'x');
+    await assert.rejects(T.read(path.join(dir, 'old.doc')), /old Word file\. Save it as \.docx or PDF/);
+    fs.writeFileSync(path.join(dir, 'x.zip'), 'x');
+    await assert.rejects(T.read(path.join(dir, 'x.zip')), /isn't a document I can read/);
+    await assert.rejects(T.read(path.join(dir, 'gone.pdf')), /isn't there any more/);
+    fs.writeFileSync(path.join(dir, 'bad.pdf'), '%PDF-1.4 rubbish');
+    await assert.rejects(T.read(path.join(dir, 'bad.pdf')), /couldn't read bad\.pdf/);
+  });
+  test('documents: RTF letters become plain text', () => {
+    assert.equal(T.tidy(T.rtfText('{\\rtf1\\ansi{\\fonttbl\\f0 Arial;}\\f0 Dear Ravi,\\par Caf\\\'e9 rent\\par}')), 'Arial;Dear Ravi,\nCafé rent');
+  });
+}
+
+// #33 HR and recruiter: CVs read and ranked word for word, fair summaries, interviews he saves, offer letters he sends.
+{
+  const H = require('../src/hiring');
+  const T = require('../src/doctext');
+  test('hiring: name, email, phone and years are picked out of a CV', () => {
+    const cv = H.parseCV('CURRICULUM VITAE\nPRIYA SHARMA\npriya.s@example.com | +91 98765 43210\n4+ years of experience in SEO. Earlier 2 years experience in sales.', 'x.pdf');
+    assert.deepEqual([cv.name, cv.email, cv.phone, cv.years], ['Priya Sharma', 'priya.s@example.com', '+919876543210', 4]);
+    assert.equal(H.parseCV('Experience: 1.5 yrs\nskills', 'Ravi Kumar resume (1).docx').name, 'Ravi Kumar');
+    assert.equal(H.parseCV('Experience: 1.5 yrs', 'x').years, 1.5);
+    assert.equal(H.parseCV('Born 1990, fresher', 'Anil CV.pdf').years, null);
+  });
+  test('hiring: skills match word for word, ignoring case, dots and dashes', () => {
+    const m = H.matchSkills('Worked with NodeJS, Google-Analytics and on page SEO; some Java.', ['Node.js', 'Google Analytics', 'On-page SEO', 'JavaScript', 'Ahrefs', 'C']);
+    assert.deepEqual(m.found, ['Node.js', 'Google Analytics', 'On-page SEO']);
+    assert.deepEqual(m.missing, ['JavaScript', 'Ahrefs', 'C']);
+  });
+  test('hiring: the score is must-haves 70, nice-to-haves 20, experience 10, the same every time', () => {
+    const role = { must: ['Ahrefs', 'SEO'], nice: ['WordPress'], years: 4 };
+    assert.equal(H.score({ years: 2 }, role, 'SEO and Ahrefs').score, 35 + 35 + 0 + 5);
+    assert.equal(H.score({ years: null }, role, 'SEO, WordPress').score, 35 + 20);
+    assert.equal(H.score({ years: 1 }, { must: [], nice: [], years: 0 }, '').score, 100);
+  });
+  test('hiring: the brain is told never to use age, gender, religion, caste or family', () => {
+    const p = H.summaryPrompt({ title: 'SEO executive', must: ['Ahrefs'], nice: [], years: 2 }, [{ id: 'H1', text: 'Priya. Ahrefs.' }]);
+    assert.match(p, /Never use or mention age, gender, religion, caste, marital status, family, photo, nationality/);
+    assert.match(p, /must-haves: Ahrefs/); assert.match(p, /H1:\nPriya\. Ahrefs\./);
+  });
+  test('hiring: an offer letter leaves what he did not say as [placeholders]', () => {
+    const txt = JSON.stringify(H.offerLetter({ candidate: 'Priya Sharma', role: 'SEO executive', salary: '420000', joining: '2027-01-05', company: 'Astranova', signer: 'Vijay', date: '2026-12-18' }));
+    assert.match(txt, /Dear Priya,/); assert.match(txt, /Joining date: 5 January 2027/); assert.match(txt, /₹4,20,000/);
+    assert.match(txt, /\[notice period\]/); assert.match(txt, /\[your title\]/);
+    assert.match(JSON.stringify(H.offerLetter({ joining: '5 January' })), /Joining date: 5 January\\nAnnual salary \(CTC\): \[salary\]/);
+    assert.equal(H.money('4.2 lakh'), '4.2 lakh'); assert.equal(H.money('Rs. 3,60,000'), '₹3,60,000');
+  });
+  atest('hiring: screening reads PDF, Word and text CVs, ranks them, and never re-reads the same file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hire-'));
+    const cvDir = path.join(dir, 'CVs'), dl = path.join(dir, 'Downloads'); fs.mkdirSync(cvDir, { recursive: true }); fs.mkdirSync(dl);
+    fs.writeFileSync(path.join(cvDir, 'Priya.pdf'), mkPdf(['PRIYA SHARMA', 'priya@example.com', '4 years of experience: Ahrefs, Google Analytics, on-page SEO, WordPress']));
+    fs.writeFileSync(path.join(cvDir, 'ravi.docx'), T.writeDocx(['Ravi Kumar', 'ravi@example.in 9848012345', 'Experience: 1 year', 'Google Analytics']));
+    fs.writeFileSync(path.join(dl, 'Anil resume.txt'), 'Anil Rao\n6 years experience: Ahrefs and on page SEO');
+    fs.writeFileSync(path.join(dl, 'holiday plan.txt'), 'Ahrefs Ahrefs');
+    fs.writeFileSync(path.join(cvDir, 'scan.pdf'), mkPdf([' ']));
+    const prompts = []; const opened = []; const booked = [];
+    const h = H.createHiring({ file: path.join(dir, 'h.json'), cvDir, downloads: dl, offersDir: path.join(dir, 'offers'), company: () => 'Astranova', signer: () => 'Vijay', today: () => '2026-12-18',
+      think: async p => { prompts.push(p); return '{"H1": "Strong on SEO tools.", "H2": "Married, so stable."}'; },
+      book: async a => { booked.push(a); return Date.UTC(2026, 11, 21, 5, 30); }, openPath: async f => opened.push(f) });
+    assert.throws(() => h.list({ role: 'x' }), /Tell me the role first/);
+    assert.match(h.setRole({ title: 'an SEO executive', must: 'Ahrefs, Google Analytics and on-page SEO', nice: 'WordPress', years: '2' }), /^SEO executive saved: must have Ahrefs, Google Analytics, on-page SEO, 2\+ years\./);
+    const said = await h.screen({});
+    assert.match(said, /^Screened 3 CVs for SEO executive\. H\d Priya Sharma, 100, has every must-have; H\d Anil Rao, 57, missing Google Analytics; H\d Ravi Kumar, 28, missing Ahrefs and on-page SEO\. 1 of 3 have every must-have\. I couldn't read 1: scan\.pdf is a scanned picture/);
+    assert.equal(prompts.length, 1); assert.doesNotMatch(prompts[0], /holiday/);
+    const st = h.state().candidates;
+    assert.deepEqual(st.map(c => c.name), ['Priya Sharma', 'Anil Rao', 'Ravi Kumar']);
+    const married = st.find(c => c.id === 'H2');
+    assert.doesNotMatch(married.summary, /married/i, 'a summary that mentions family is replaced');
+    assert.match(await h.screen({}), /^No new CVs for SEO executive\. Best so far: /);
+    const priya = st[0].id;
+    assert.match(await h.interview({ ref: priya, when: '2026-12-21T11:00' }), /^The interview with Priya Sharma is filled in on your calendar for .*Press Save; Google asks you before inviting them\.$/);
+    assert.equal(booked[0].guests, 'priya@example.com'); assert.equal(booked[0].title, 'Interview: Priya Sharma for SEO executive');
+    await assert.rejects(h.interview({ ref: 'Anil' }), /When should the interview with Anil Rao be\?/);
+    assert.match(await h.offer({ ref: 'priya', salary: '420000', joining: '2027-01-05' }), /^The offer letter for Priya Sharma is open in Word\. Fill in \[place of work\], \[probation period\], \[notice period\], \[your title\]\. Nothing is sent/);
+    assert.match((await T.read(opened[0])).text, /Joining date: 5 January 2027\nAnnual salary \(CTC\): ₹4,20,000/);
+    assert.match(h.setStatus({ ref: 'Ravi', status: 'reject' }), /Ravi Kumar is rejected\. Nothing is sent to them\./);
+    assert.doesNotMatch(h.context(), /Ravi/); assert.match(h.context(), /^Roles: SEO executive\n/);
+    assert.match(await h.offer({ name: 'Suresh', role: 'Designer' }), /offer letter for Suresh/);
+  });
+  atest('hiring: the executor runs the recruiter; nothing in it is marked risky', async () => {
+    const seen = [];
+    const ex = require('../src/actions').createExecutor({ hiring: new Proxy({}, { get: (_, k) => async a => (seen.push([k, a.again]), k) }) });
+    assert.equal(await ex({ type: 'hire_screen', again: 'true' }), 'screen');
+    assert.equal(await ex({ type: 'hire_offer', ref: 'H1' }), 'offer');
+    assert.deepEqual(seen, [['screen', true], ['offer', false]]);
+    const { normalize } = require('../src/actions');
+    assert.ok(normalize([{ type: 'hire_interview', ref: 'H1', when: '2026-12-21T11:00' }, { type: 'hire_offer', ref: 'H1' }]).every(a => !a.risky));
+    const I = require('../src/intents');
+    assert.deepEqual(I.match('screen the resumes for the SEO executive role').actions, [{ type: 'hire_screen', role: 'SEO executive' }]);
+    assert.deepEqual(I.match('screen the CVs').actions, [{ type: 'hire_screen', role: '' }]);
+    const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(main, /hiring: hiring\.context\(\)/); assert.match(main, /hiring, analyst, designer/);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
