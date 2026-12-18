@@ -32,20 +32,34 @@ function calledIn(text, name = 'Jarvis') {
   return { request: words(request) >= 2 ? request : '' };
 }
 
-// Groq's free plan allows about 20 hearings a minute and 2,000 a day; stay well inside that.
-function createBudget({ perMinute = 12, perDay = 1500 } = {}) {
-  let minute = [], day = { key: '', n: 0 };
+// Groq's free plan allows about 20 hearings a minute and 2,000 a day per model, and the same budget hears his
+// commands. Wake checks get a small, fixed share of it (per minute, per hour and per day), so a noisy day never
+// leaves him unheard.
+function createBudget({ perMinute = 8, perHour = 40, perDay = 400 } = {}) {
+  let minute = [], hour = [], day = { key: '', n: 0 };
   return {
     take(now = Date.now()) {
       const key = new Date(now).toDateString();
       if (day.key !== key) day = { key, n: 0 };
       minute = minute.filter(t => now - t < 60000);
-      if (minute.length >= perMinute || day.n >= perDay) return false;
-      minute.push(now); day.n++;
+      hour = hour.filter(t => now - t < 3600000);
+      if (minute.length >= perMinute || hour.length >= perHour || day.n >= perDay) return false;
+      minute.push(now); hour.push(now); day.n++;
       return true;
     },
-    usedToday: () => day.n
+    usedToday: () => day.n,
+    usedThisHour: (now = Date.now()) => hour.filter(t => now - t < 3600000).length,
+    dayFull: () => day.n >= perDay
   };
+}
+
+// Is a wake clip worth sending to Whisper? A call ("Hey Jarvis", "Jarvis, open YouTube") is a short phrase; long
+// stretches of talk, TV or music are not, so they are never sent. After "Hey Jarvis" (armed) the request may be longer.
+// voicedMs: how much of the clip was above the speech level (the overlay measures it).
+function worthHearing(clip = {}, { armed = false, maxVoicedMs = 4000 } = {}) {
+  if (armed) return true;
+  const v = Number(clip.voicedMs);
+  return !Number.isFinite(v) || v <= maxVoicedMs;
 }
 
 // After a few failures in a row (no internet, key refused, daily limit) Windows' offline listener
@@ -67,4 +81,4 @@ function createArm(ms = 8000) {
   return { arm(now = Date.now()) { until = now + ms; }, armed: (now = Date.now()) => now < until, disarm() { until = 0; } };
 }
 
-module.exports = { calledIn, nameRegex, createBudget, createFallback, createArm };
+module.exports = { calledIn, nameRegex, createBudget, createFallback, createArm, worthHearing };

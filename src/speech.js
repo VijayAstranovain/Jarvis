@@ -152,19 +152,42 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     if (/^(thank you|thanks for watching|thank you for watching|you|bye|subtitles by.*)$/.test(x)) return true;
     return x.split(/\s+/).every(w => /^(woo+|hoo+|woof+|wo+f|ruff|arf|bark+|bow|wow+|ha+|ah+|oh+|uh+|um+|hm+|mm+|huh|whoa|yay|la+|na+|o+|a+|ooh|aah|hey)$/.test(w));
   }
-  async function whisper(buffer, { name, type }, language) {
-    const cfg = getConfig();
-    const groq = Boolean(cfg.groqApiKey) && cfg.transcription !== 'openai';
-    const url = groq ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions';
+  // Which online hearing engines to try, in order: Groq whisper-large-v3, then whisper-large-v3-turbo (Groq counts
+  // its limit separately), then OpenAI when there's a key (never for wake clips: those are every sound near the PC
+  // and would cost him money). An engine that answered 429 rests until Groq says it's free again.
+  const resting = {};
+  let lastEngine = '';
+  const available = (purpose, now = Date.now()) => hearingEngines(getConfig(), purpose).filter(e => !(resting[e.id] > now));
+  async function whisperWith(engine, buffer, { name, type }, language) {
     const form = new FormData();
     form.append('file', new Blob([buffer], { type }), name);
-    form.append('model', groq ? 'whisper-large-v3' : 'whisper-1');
+    form.append('model', engine.model);
     form.append('response_format', 'verbose_json');
     form.append('temperature', '0');
     if (language) form.append('language', language);
-    const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${groq ? cfg.groqApiKey : cfg.openaiApiKey}` }, body: form });
-    if (!res.ok) throw new Error(`Transcription failed (${res.status})`);
-    const data = await res.json();
+    const res = await fetch(engine.url, { method: 'POST', headers: { Authorization: `Bearer ${engine.key}` }, body: form });
+    if (!res.ok) {
+      const err = new Error(`Transcription failed (${res.status})`);
+      err.status = res.status;
+      const after = Number(res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : NaN);
+      err.retryMs = restMs(res.status, after);
+      throw err;
+    }
+    return res.json();
+  }
+  async function whisper(buffer, file, language, purpose = 'command') {
+    const tries = available(purpose);
+    if (!tries.length) throw restingError();
+    let data = null, failures = [];
+    for (const engine of tries) {
+      try { data = await whisperWith(engine, buffer, file, language); lastEngine = engine.id; break; }
+      catch (e) {
+        failures.push(e);
+        if (e.retryMs) { resting[engine.id] = Date.now() + e.retryMs; log(`hearing: ${engine.id} is rate-limited (${e.status}); resting it for ${Math.round(e.retryMs / 1000)} s`); }
+        else log(`hearing: ${engine.id} failed: ${e.message}`);
+      }
+    }
+    if (!data) throw failures.every(e => e.retryMs) ? restingError() : failures[failures.length - 1];
     // Barks, claps, music and the TV come back as "Woo-hoo!" or "Thank you.": drop the parts Whisper itself says aren't speech.
     if (Array.isArray(data.segments) && data.segments.length) {
       const real = data.segments.filter(sg => !(sg.no_speech_prob > 0.5 && sg.avg_logprob < -0.6) && !(sg.avg_logprob < -1.2));
@@ -173,12 +196,18 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     if (notSpeech(data.text)) { if (data.text) log('ignored noise: ' + JSON.stringify(String(data.text).slice(0, 60))); data.text = ''; }
     return { text: String(data.text || '').trim(), language: lang.codeOf(data.language) || language || '', confidence: lang.confidenceOf(data) };
   }
-  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm' } = {}) {
+  function restingError() {
+    const e = new Error('Online hearing is resting (429)');
+    e.code = 'RESTING'; e.status = 429;
+    return e;
+  }
+  // purpose 'wake': a clip checked for his name. Groq only, and heard once (no language re-check): half the calls.
+  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm', purpose = 'command' } = {}) {
     const cfg = getConfig();
     const file = { name, type };
-    if (cfg.language && cfg.language !== 'auto') return (await whisper(buffer, file, cfg.language)).text;
-    const first = await whisper(buffer, file, '');
-    if (!first.text) return '';
+    if (cfg.language && cfg.language !== 'auto') return (await whisper(buffer, file, cfg.language, purpose)).text;
+    const first = await whisper(buffer, file, '', purpose);
+    if (!first.text || purpose === 'wake') return first.text;
     const again = lang.recheck(first, lastLanguage);
     let heard = first;
     if (again) {
@@ -189,7 +218,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     if (lang.ALLOWED.includes(heard.language)) lastLanguage = heard.language;
     return heard.text;
   }
-  const hasWhisper = () => { const c = getConfig(); return Boolean(c.groqApiKey || c.openaiApiKey) && c.transcription !== 'windows'; };
+  const hasKey = () => { const c = getConfig(); return Boolean(c.groqApiKey || c.openaiApiKey) && c.transcription !== 'windows'; };
+  // Online hearing is usable now: a key is set and at least one engine isn't resting after a 429.
+  const hasWhisper = () => hasKey() && available('command').length > 0;
+  // Every online engine is rate-limited: Windows' offline listener hears him until restUntil().
+  const isResting = (purpose = 'command') => hasKey() && hearingEngines(getConfig(), purpose).length > 0 && available(purpose).length === 0;
+  const restUntil = (purpose = 'command') => Math.min(...hearingEngines(getConfig(), purpose).map(e => resting[e.id] || 0));
 
   // Which call apps are holding the microphone right now?
   function micUsers() {
@@ -199,7 +233,27 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     });
   }
 
-  return { speak, stopSpeaking, epoch: () => epoch, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, lastLanguage: () => lastLanguage, micUsers };
+  return { speak, stopSpeaking, epoch: () => epoch, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers };
 }
 
-module.exports = { createSpeech, callAppsFrom };
+// The online hearing engines for this config, best first. purpose 'wake' never uses OpenAI (paid).
+function hearingEngines(cfg = {}, purpose = 'command') {
+  if (cfg.transcription === 'windows') return [];
+  const list = [];
+  if (cfg.groqApiKey && cfg.transcription !== 'openai') {
+    const url = 'https://api.groq.com/openai/v1/audio/transcriptions';
+    list.push({ id: 'groq whisper-large-v3', model: 'whisper-large-v3', url, key: cfg.groqApiKey });
+    list.push({ id: 'groq whisper-large-v3-turbo', model: 'whisper-large-v3-turbo', url, key: cfg.groqApiKey });
+  }
+  if (cfg.openaiApiKey && purpose !== 'wake') list.push({ id: 'openai whisper-1', model: 'whisper-1', url: 'https://api.openai.com/v1/audio/transcriptions', key: cfg.openaiApiKey });
+  return list;
+}
+// How long an engine rests after it says no: 429 (rate limit) rests for Retry-After (20 s to 1 hour, 60 s if not given).
+// Other failures (a blip, a refused key) don't rest it: 0.
+function restMs(status, retryAfterSeconds) {
+  if (status !== 429) return 0;
+  const s = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0 ? retryAfterSeconds : 60;
+  return Math.round(Math.min(3600, Math.max(20, s)) * 1000);
+}
+
+module.exports = { createSpeech, callAppsFrom, hearingEngines, restMs };

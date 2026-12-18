@@ -39,6 +39,18 @@
   // ---- controls
   const row = (title, desc, control, id = '') => `<div class="srow"${id ? ` id="r-${id}"` : ''}><div class="stext"><div class="stitle">${title}</div>${desc ? `<div class="sdesc">${desc}</div>` : ''}</div><div class="sctl">${control}</div></div>`;
   const toggle = k => `<button class="sw ${C.cfg[k] ? 'on' : ''}" role="switch" aria-checked="${Boolean(C.cfg[k])}" data-k="${k}"><i></i></button>`;
+  // A model list for one brain: shows the saved choice now, filled from the service's live list once it answers.
+  const MODEL_KEY = { groq: 'groqModel', openrouter: 'openrouterModel', codex: 'codexModel' };
+  const modelSelect = b => { const k = MODEL_KEY[b], cur = String(C.cfg[k] || ''); return `<select class="f sel" data-k="${k}" data-models="${b}"><option value="" ${cur ? '' : 'selected'}>Auto</option>${cur ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}</select>`; };
+  async function fillModels(main) {
+    for (const sel of main.querySelectorAll('select[data-models]')) {
+      let list; try { list = await call('brainModels', { brain: sel.dataset.models }); } catch (e) { sel.title = e.message; continue; }
+      if (!sel.isConnected || !Array.isArray(list) || !list.length) continue;
+      const cur = sel.value;
+      if (cur && !list.some(m => m.id === cur)) list.push({ id: cur, label: cur + ' (saved)' });
+      sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+    }
+  }
   const select = (k, opts) => `<select class="f sel" data-k="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(C.cfg[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const text = (k, ph = '') => `<input class="f txt" data-k="${k}" value="${esc(C.cfg[k])}" placeholder="${esc(ph)}">`;
   const key = (k, help, ph = 'Paste key') => `<div class="keybox"><input class="f txt" type="password" data-key="${k}" placeholder="${C.has[k] ? 'Saved •••••••• (paste to replace)' : ph}" autocomplete="off">${C.has[k] ? `<button class="ghost" data-clear="${k}">Remove</button>` : ''}${help ? `<a data-help="${help}">Get a key ↗</a>` : ''}</div>`;
@@ -151,15 +163,22 @@
       group('', [
         row('Think with', 'If Claude Code isn’t answering, Jarvis switches to a free brain below by himself.', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['groq', 'Groq (free, very fast)'], ['openrouter', 'OpenRouter free models'], ['codex', 'Codex (your ChatGPT plan)'], ['api', 'Anthropic API key (pay per use)']])),
         row('Fast replies', 'Keeps a quick model ready so Jarvis starts talking in about a second.', toggle('fastBrain')),
-        row('Quick model', 'For everyday commands.', select('liveModel', [['haiku', 'Haiku (fastest)'], ['sonnet', 'Sonnet (smarter)']])),
-        row('Deep model', 'For bigger jobs, notes and vision.', select('claudeModel', [['sonnet', 'Sonnet'], ['opus', 'Opus (smartest, slower)'], ['haiku', 'Haiku']]))
+        // The model follows the brain: Claude's for Claude, each service's own list for the others (stored per brain).
+        ...(['claude-code', 'api'].includes(c.brain) ? [
+          row('Quick model', 'For everyday commands.', select('liveModel', [['haiku', 'Haiku (fastest)'], ['sonnet', 'Sonnet (smarter)']])),
+          row('Deep model', 'For bigger jobs, notes and vision.', select('claudeModel', [['sonnet', 'Sonnet'], ['opus', 'Opus (smartest, slower)'], ['haiku', 'Haiku']]))
+        ] : c.brain === 'codex' ? [
+          row('Model', 'Codex takes about 20 seconds per answer, so Jarvis is slower with it. Auto uses Codex’s default.', modelSelect('codex'))
+        ] : [
+          row('Model', c.brain === 'openrouter' ? 'Free models first. A paid model is used only if you pick one here.' : 'Groq’s models are free on its free plan. Auto picks the best one today.', modelSelect(c.brain))
+        ])
       ]),
       c.brain === 'api' ? group('Anthropic API', [row('API key', '', key('anthropicApiKey', 'anthropic'))]) : '',
       group('Free brains', [
         row('Groq key <span class="tag cy">free</span>', 'The same key also gives Jarvis good hearing. Answers in under a second.', key('groqApiKey', 'groq')),
-        row('Groq model', 'Leave empty: Jarvis picks the best model Groq offers today.', text('groqModel', 'auto')),
+        ...(c.brain !== 'groq' ? [row('Groq model', 'Used when Groq stands in. Auto picks the best model Groq offers today.', modelSelect('groq'))] : []),
         row('OpenRouter key <span class="tag cy">free models</span>', 'Jarvis picks the best free model OpenRouter offers today.', key('openrouterApiKey', 'openrouter')),
-        row('OpenRouter model', 'Leave empty to choose automatically.', text('openrouterModel', 'auto (free)'))
+        ...(c.brain !== 'openrouter' ? [row('OpenRouter model', 'Used when OpenRouter stands in. Auto picks the best free model.', modelSelect('openrouter'))] : [])
       ]),
       group('Conversation', [row('Fresh start', `Forget the last ${C.history} lines of conversation (facts in Memory stay).`, `<button data-do="clearHistory">Clear conversation</button>`)])
     ].join('');
@@ -651,6 +670,7 @@
       catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; }
     });
     if (v === 'hermes') hermesHero(main);
+    if (v === 'brain') fillModels(main);
     if (v === 'hearing') micSection(main);
     if (v === 'voices') voiceSection(main);
     q('[data-fu-add]').forEach(b => b.onclick = async () => {

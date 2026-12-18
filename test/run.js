@@ -240,7 +240,7 @@ test('#8 hears his name in what Whisper wrote: any spelling or script, with or w
 });
 test('#8 stays inside Groq\'s free limits, and Windows takes over when Groq keeps failing', () => {
   const { createBudget, createFallback, createArm } = require('../src/wakeword');
-  const b = createBudget({ perMinute: 3, perDay: 5 }); const t0 = Date.parse('2026-12-10T10:00:00Z');
+  const b = createBudget({ perMinute: 3, perHour: 100, perDay: 5 }); const t0 = Date.parse('2026-12-10T10:00:00Z');
   assert.deepEqual([b.take(t0), b.take(t0 + 1), b.take(t0 + 2), b.take(t0 + 3)], [true, true, true, false], 'per minute');
   assert.equal(b.take(t0 + 61000), true); assert.equal(b.take(t0 + 62000), true); assert.equal(b.take(t0 + 125000), false, 'per day');
   assert.equal(b.take(t0 + 86400000), true, 'a new day starts again');
@@ -570,6 +570,30 @@ atest('Hermes not installed: a clear message, no crash', async () => {
   } finally { Object.assign(process.env, env); }
 });
 
+atest('Hermes start: settings go where Hermes reads them, and a gateway that stops says why (not a silent 30 s)', async () => {
+  const { EventEmitter } = require('events');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hermes-start-'));
+  const local = path.join(home, 'AppData', 'Local'), installDir = path.join(local, 'hermes');
+  fs.mkdirSync(installDir, { recursive: true }); fs.writeFileSync(path.join(installDir, 'config.yaml'), 'model: x\n');
+  fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(home, '.local', 'bin', process.platform === 'win32' ? 'hermes.exe' : 'hermes'), '');
+  let spawned = null;
+  const spawnImpl = (cmd, args, opts) => {
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {};
+    spawned = { cmd, args, env: opts.env };
+    setTimeout(() => { c.stderr.emit('data', 'Gateway already running (pid 4242)\n'); c.emit('exit', 1); }, 20);
+    return c;
+  };
+  const h = createHermes({ getConfig: () => ({ hermesApiKey: 'jv-k', hermesUrl: 'http://127.0.0.1:9' }), home, env: { LOCALAPPDATA: local }, spawnImpl, waitMs: 3000, fetchImpl: async () => { throw new Error('refused'); } });
+  assert.deepEqual(h.homes(), [path.join(home, '.hermes'), installDir]);
+  await assert.rejects(h.start(), /gateway stopped \(exit code 1\): Gateway already running \(pid 4242\)\. If Hermes is already running on its own, close it/);
+  assert.deepEqual(spawned.args, ['gateway']);
+  assert.equal(spawned.env.API_SERVER_ENABLED, 'true'); assert.equal(spawned.env.API_SERVER_KEY, 'jv-k'); assert.equal(spawned.env.API_SERVER_PORT, '9'); assert.equal(spawned.env.API_SERVER_HOST, '127.0.0.1');
+  for (const dir of [path.join(home, '.hermes'), installDir]) assert.match(fs.readFileSync(path.join(dir, '.env'), 'utf8'), /API_SERVER_ENABLED=true\nAPI_SERVER_KEY=jv-k/);
+  // /v1/health counts as healthy too.
+  const h2 = createHermes({ getConfig: () => ({ hermesUrl: 'http://x' }), home, env: {}, fetchImpl: async u => ({ ok: /\/v1\/health$/.test(u) }) });
+  assert.equal(await h2.health(), true);
+});
+
 // ---- reply lag (#1)
 const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
 test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {
@@ -742,6 +766,165 @@ atest('a fixed language in Settings is always sent, with no re-check', async () 
     await sp.transcribe(Buffer.from('a'));
     assert.deepEqual(langs, ['en']);
   } finally { global.fetch = realFetch; }
+});
+
+// ---- Hearing when Groq is rate-limited (429)
+atest('hearing: a 429 on whisper-large-v3 is heard again by whisper-large-v3-turbo, which rests v3', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, models = [];
+  global.fetch = async (url, opts) => {
+    const m = opts.body.get('model'); models.push(m);
+    if (m === 'whisper-large-v3') return { ok: false, status: 429, headers: { get: k => (k === 'retry-after' ? '120' : null) } };
+    return { ok: true, json: async () => ({ text: 'Open YouTube', language: 'english' }) };
+  };
+  try {
+    const logs = [];
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, l => logs.push(l), null);
+    assert.equal(await sp.transcribe(Buffer.from('a')), 'Open YouTube');
+    assert.deepEqual(models, ['whisper-large-v3', 'whisper-large-v3-turbo']);
+    assert.equal(sp.lastEngine(), 'groq whisper-large-v3-turbo');
+    assert.ok(logs.some(l => /whisper-large-v3 is rate-limited \(429\); resting it for 120 s/.test(l)));
+    await sp.transcribe(Buffer.from('a'));
+    assert.deepEqual(models.slice(2), ['whisper-large-v3-turbo'], 'v3 is skipped while it rests');
+    assert.ok(sp.hasWhisper() && !sp.isResting());
+  } finally { global.fetch = realFetch; }
+});
+atest('hearing: both Groq models rate-limited -> OpenAI when there is a key; without one, online hearing rests', async () => {
+  const { createSpeech } = require('../src/speech');
+  const realFetch = global.fetch, urls = [];
+  global.fetch = async (url, opts) => {
+    urls.push(opts.body.get('model'));
+    if (/groq/.test(url)) return { ok: false, status: 429, headers: { get: () => null } };
+    return { ok: true, json: async () => ({ text: 'Check my mail', language: 'english' }) };
+  };
+  try {
+    const withOpenAI = createSpeech('/x', () => ({ groqApiKey: 'g', openaiApiKey: 'o', language: 'en' }), () => false, () => {}, null);
+    assert.equal(await withOpenAI.transcribe(Buffer.from('a')), 'Check my mail');
+    assert.deepEqual(urls, ['whisper-large-v3', 'whisper-large-v3-turbo', 'whisper-1']);
+    assert.equal(withOpenAI.lastEngine(), 'openai whisper-1');
+    urls.length = 0;
+    await assert.rejects(withOpenAI.transcribe(Buffer.from('a'), { purpose: 'wake' }), e => e.code === 'RESTING', 'wake clips never spend OpenAI');
+    assert.deepEqual(urls, [], 'rested engines are not called again');
+    assert.ok(withOpenAI.isResting('wake') && !withOpenAI.isResting() && withOpenAI.hasWhisper());
+    const groqOnly = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, () => {}, null);
+    urls.length = 0;
+    await assert.rejects(groqOnly.transcribe(Buffer.from('a')), e => e.code === 'RESTING' && /429/.test(e.message));
+    assert.ok(groqOnly.isResting() && !groqOnly.hasWhisper(), 'Windows offline listener takes over while resting');
+    assert.ok(groqOnly.restUntil() > Date.now() + 50000 && groqOnly.restUntil() < Date.now() + 70000, 'rests 60 s when Groq gives no Retry-After');
+  } finally { global.fetch = realFetch; }
+});
+atest('hearing: a non-429 failure does not rest the engine; a refused key still falls through', async () => {
+  const { createSpeech, restMs, hearingEngines } = require('../src/speech');
+  assert.equal(restMs(500), 0); assert.equal(restMs(429), 60000); assert.equal(restMs(429, 5), 20000); assert.equal(restMs(429, 99999), 3600000);
+  assert.deepEqual(hearingEngines({ groqApiKey: 'g', openaiApiKey: 'o' }).map(e => e.model), ['whisper-large-v3', 'whisper-large-v3-turbo', 'whisper-1']);
+  assert.deepEqual(hearingEngines({ groqApiKey: 'g', openaiApiKey: 'o', transcription: 'openai' }).map(e => e.model), ['whisper-1']);
+  assert.deepEqual(hearingEngines({ groqApiKey: 'g', transcription: 'windows' }), []);
+  const realFetch = global.fetch; let n = 0;
+  global.fetch = async () => { n++; return { ok: false, status: 503 }; };
+  try {
+    const sp = createSpeech('/x', () => ({ groqApiKey: 'g', language: 'en' }), () => false, () => {}, null);
+    await assert.rejects(sp.transcribe(Buffer.from('a')), e => !e.code && /\(503\)/.test(e.message));
+    assert.equal(n, 2); assert.ok(!sp.isResting() && sp.hasWhisper());
+  } finally { global.fetch = realFetch; }
+});
+test('hearing: wake checks spend little — short phrases only, capped per hour — and main logs which engine heard', () => {
+  const { worthHearing, createBudget } = require('../src/wakeword');
+  assert.equal(worthHearing({ voicedMs: 1500 }), true); assert.equal(worthHearing({ voicedMs: 9000 }), false, 'long talk or TV is not sent');
+  assert.equal(worthHearing({ voicedMs: 9000 }, { armed: true }), true, 'the request after "Hey Jarvis" may be long');
+  assert.equal(worthHearing({}), true);
+  const b = createBudget({ perMinute: 100, perHour: 3, perDay: 100 }), t0 = Date.parse('2026-12-18T10:00:00Z');
+  assert.deepEqual([b.take(t0), b.take(t0 + 1), b.take(t0 + 2), b.take(t0 + 3)], [true, true, true, false]);
+  assert.equal(b.take(t0 + 3600001), true, 'a new hour'); assert.equal(b.dayFull(), false);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /worthHearing\(s, \{ armed \}\)/); assert.match(m, /purpose: 'wake'/);
+  assert.match(m, /heard by \$\{speech\.lastEngine\(\)\}/); assert.match(m, /heard by windows offline/);
+  assert.match(m, /e\.code === 'RESTING'\) return hearOffline\(\)/); assert.match(m, /Online hearing is resting for a bit/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8'), /voicedMs: speech \* 50/);
+});
+
+test('follow-ups: only an explicit ask lists them; "follow-up" inside a sentence is talk', () => {
+  const I = require('../src/intents');
+  const q = t => ((I.match(t) || { actions: [null] }).actions[0] || {}).type || null;
+  for (const ask of ['show my follow-ups', 'list follow-ups', 'any follow-ups due', 'Any follow ups due today?', 'Jarvis, show me my follow-ups', 'what follow-ups do I have today', 'my follow-ups', 'pending follow-ups', 'follow-ups due today', 'check my follow-ups'])
+    assert.equal(q(ask), 'followup_list', ask);
+  for (const talk of ['He took my follow-up without hearing his name again', 'the follow-up meeting is at 3, which room is it', 'I need to write a follow-up email to the bank today', 'what did the follow-up email say', 'did Ravi reply to my follow-up'])
+    assert.notEqual(q(talk), 'followup_list', talk);
+});
+
+atest('calendar: a check that finds nothing says so, and a missing calendar says how to add it — never silence', async () => {
+  const C = require('../src/calendar');
+  const empty = 'BEGIN:VCALENDAR\nEND:VCALENDAR';
+  const cal = C.createCalendar({ getUrl: () => 'https://cal.example/x.ics', fetchImpl: async () => ({ ok: true, status: 200, text: async () => empty }) });
+  assert.equal((await cal.check('today', 'sir')).text, 'Nothing on your calendar today, sir.');
+  const none = C.createCalendar({ getUrl: () => '' });
+  assert.equal((await none.check('today', 'sir')).text, "Your calendar isn't connected yet; add it in Settings.");
+  // The executor speaks what check() returns.
+  const ex = require('../src/actions').createExecutor({ calendar: { day: w => none.check(w, 'sir') } });
+  assert.equal(await ex({ type: 'calendar_check', day: 'today' }), "Your calendar isn't connected yet; add it in Settings.");
+  // "Checking your calendar" with no calendar action planned gets one.
+  assert.deepEqual(C.ensureCheck('Checking your calendar, sir.', []), [{ type: 'calendar_check', day: 'today' }]);
+  assert.deepEqual(C.ensureCheck('Let me check your calendar for tomorrow.', [{ type: 'open_app', name: 'x' }]).map(a => a.type), ['open_app', 'calendar_check']);
+  assert.equal(C.ensureCheck('Let me check your calendar for tomorrow.', []).at(-1).day, 'tomorrow');
+  assert.deepEqual(C.ensureCheck('Checking your calendar.', [{ type: 'calendar_check', day: 'week' }]), [{ type: 'calendar_check', day: 'week' }]);
+  assert.deepEqual(C.ensureCheck('Opening Chrome.', []), []);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /calendarLib\.ensureCheck\(plan\.say, plan\.actions\)/); assert.match(m, /calendar\.check\(which, cfg\.name/);
+});
+
+test('"too faint to be you" starts at peak 0.012, so a normal voice a little away from the mic is heard', () => {
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /meta\.peak < \(cfg\.minSpeechPeak \|\| 0\.012\)/); assert.doesNotMatch(m, /0\.035/);
+});
+
+test('unprompted speech: only when someone is at the PC; 11 PM-7 AM urgent only; kept and said when he is back', () => {
+  const A = require('../src/attention');
+  const day = new Date(2026, 11, 18, 15, 0), night = new Date(2026, 11, 18, 23, 30), early = new Date(2026, 11, 19, 6, 59), seven = new Date(2026, 11, 19, 7, 0);
+  assert.deepEqual(A.decide({ watching: true, present: true, now: day }), { speak: true });
+  assert.deepEqual(A.decide({ watching: true, present: false, now: day }), { speak: false, why: 'away' });
+  assert.deepEqual(A.decide({ watching: false, present: false, now: day }), { speak: true }, 'camera off in Settings: today\'s behaviour');
+  assert.deepEqual(A.decide({ watching: true, present: true, now: night }), { speak: false, why: 'night' });
+  assert.equal(A.decide({ watching: false, now: early }).speak, false); assert.equal(A.decide({ watching: false, now: seven }).speak, true);
+  assert.equal(A.decide({ watching: true, present: true, urgent: true, now: night }).speak, true, 'urgent at night, when he is there');
+  assert.equal(A.decide({ watching: true, present: false, urgent: true, now: night }).speak, false, 'urgent still waits for someone at the PC');
+  assert.equal(A.decide({ watching: true, present: false, danger: true, now: night }).speak, true, 'home danger is always said');
+  const h = A.createHold({ max: 3 }), t0 = Date.now();
+  h.add({ text: 'Ravi messaged you about the quote', private: true }, t0);
+  h.add({ text: 'Radar: plot prices up', until: t0 + 1000 }, t0);
+  h.add({ text: 'Ravi messaged you about the quote' }, t0);
+  assert.equal(h.size(t0), 2, 'the same thing is kept once');
+  const ex = A.createHold(); ex.add({ text: 'a', until: t0 + 1000 }, t0); ex.add({ text: 'b' }, t0); assert.equal(ex.size(t0 + 2000), 1, 'expired items drop');
+  h.add({ text: 'Security: a new login', urgent: true }, t0);
+  assert.deepEqual(h.take(i => i.urgent, t0).map(i => i.text), ['Security: a new login']); assert.equal(h.size(t0), 2);
+  assert.equal(A.combine(h.take(() => true, t0)), 'While you were away: Ravi messaged you about the quote. Radar: plot prices up.');
+  assert.equal(A.combine([{ text: 'One thing.' }]), 'One thing.');
+  assert.match(A.combine([1, 2, 3, 4, 5].map(n => ({ text: 'x' + n }))), /x3\. And 2 more\.$/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  for (const site of [/sayUnprompted\(`Online, \$\{cfg\.name\}\.`/, /sayUnprompted\(`\$\{cfg\.name\}, radar:/, /sayUnprompted\(line, \{ urgent: true, kind: 'security' \}\)/, /sayUnprompted\(line, \{ urgent: true, kind: 'meeting'/, /danger: al\.level === 'red'/, /mayTalk\(\{ urgent: noteBrief\.level === 'urgent', private: true \}\)/])
+    assert.match(m, site);
+  assert.match(m, /\.then\(sayHeld\)/); assert.match(m, /setInterval\(\(\) => sayHeld\(\)/);
+});
+
+atest('model picker follows the brain: Codex gets -m, Groq/OpenRouter list live models with free first; paid only when picked', async () => {
+  const B = require('../src/brain');
+  assert.deepEqual(B.codexArgs('p.txt', { model: 'gpt-5.5' }).slice(0, 4), ['exec', '--skip-git-repo-check', '-m', 'gpt-5.5']);
+  assert.ok(!B.codexArgs('p.txt', {}).includes('-m'), 'Auto: no -m, Codex uses its default');
+  assert.ok(!B.codexArgs('p.txt', { model: 'x" & del *' }).includes('-m'), 'odd text never reaches the command line');
+  const or = B.rankChoices('openrouter', { data: [
+    { id: 'openai/gpt-5', name: 'GPT-5', pricing: { prompt: '0.00001', completion: '0.00003' } },
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B', pricing: { prompt: '0', completion: '0' } },
+    { id: 'openai/gpt-oss-120b:free', name: 'gpt-oss-120b', pricing: { prompt: '0', completion: '0' } },
+    { id: 'openai/whisper-1', pricing: { prompt: '0', completion: '0' } }] });
+  assert.deepEqual(or.map(m => m.id), ['', 'openai/gpt-oss-120b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openai/gpt-5']);
+  assert.match(or[0].label, /^Auto/); assert.match(or[1].label, /free$/); assert.match(or[3].label, /paid$/);
+  const gq = B.rankChoices('groq', { data: [{ id: 'llama-3.1-8b-instant' }, { id: 'whisper-large-v3' }, { id: 'openai/gpt-oss-120b' }] });
+  assert.deepEqual(gq.map(m => m.id), ['', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant']); assert.ok(gq.slice(1).every(m => m.free));
+  const cx = await B.modelChoices('codex', {}, { runImpl: async (cmd, args) => { assert.deepEqual([cmd, ...args], ['codex', 'debug', 'models']); return JSON.stringify({ models: [{ slug: 'gpt-5.5', display_name: 'GPT-5.5', visibility: 'list' }, { slug: 'codex-auto-review', visibility: 'hide' }] }); } });
+  assert.deepEqual(cx.map(m => m.id), ['', 'gpt-5.5']);
+  assert.deepEqual((await B.modelChoices('codex', {}, { runImpl: async () => { throw new Error('no codex'); } })).map(m => m.id), [''], 'no Codex: just Auto');
+  const panel = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
+  assert.match(panel, /Codex takes about 20 seconds per answer/); assert.match(panel, /call\('brainModels'/); assert.match(panel, /\['claude-code', 'api'\]\.includes\(c\.brain\)/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /codexModel: 'str'/); assert.match(m, /h\('brainModels'/);
 });
 
 // ---- #56 microphone choice
