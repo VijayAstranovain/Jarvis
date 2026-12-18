@@ -2985,6 +2985,111 @@ const mkPdf = lines => {
   });
 }
 
+// ---- GitHub: search every account, what's new in a repo, jobs that run in the background
+test('github search: what he said becomes the words to find; repo names match even as Whisper mishears them', () => {
+  const G = require('../src/gitfind');
+  assert.deepEqual(G.keywords('Hey Javis, can you list me what are the can you list me find Astronomer website a core git where it is exist?'), ['astronomer', 'website', 'core']);
+  const R = [{ full: 'VijayAstranovain/astranova-website', name: 'astranova-website', pushed: '2026-12-15T12:00:00Z', account: 'Astranova Git' },
+    { full: 'VijayAstranovain/jarvis', name: 'jarvis', pushed: '2026-12-18T00:00:00Z' }, { full: 'x/astronomy-notes', name: 'astronomy-notes' },
+    { full: 'AstranovaDM/brand', name: 'brand', description: 'Astranova website assets' }];
+  assert.deepEqual(G.matchRepos(R, 'find Astronomer website code where it is').map(r => r.full), ['VijayAstranovain/astranova-website']);
+  assert.deepEqual(G.matchRepos(R, 'astranova website assets').map(r => r.full), ['VijayAstranovain/astranova-website', 'AstranovaDM/brand'], 'descriptions count too');
+  assert.deepEqual(G.matchRepos(R, 'where is the jarvis code').map(r => r.full), ['VijayAstranovain/jarvis']);
+  assert.deepEqual(G.matchRepos(R, 'the payroll app'), []);
+  const now = Date.parse('2026-12-18T12:00:00Z');
+  assert.equal(G.spokenSearch('astranova website', R.slice(0, 1), [], { now }), 'It is in VijayAstranovain/astranova-website (Astranova Git, changed 3 days ago).');
+  assert.equal(G.spokenSearch('login', [], [{ repo: 'a/b', path: 'src/login.js' }, { repo: 'a/b', path: 'src/auth.js' }], { now }), 'No repository is named that, but files mention it: a/b: src/login.js and src/auth.js.');
+  assert.equal(G.spokenSearch('payroll', [], [], { failed: ['jarvis'] }), 'I couldn\'t find "payroll" in any of your GitHub accounts. jarvis couldn\'t be searched.');
+  assert.equal(G.spokenNews('v/astraconnect', { commits: [{ message: 'Fix login\n\nmore', author: 'Vijay', date: '2026-12-18T10:00:00Z' }], pulls: [{ number: 12, title: 'Dark mode' }], release: { tag: 'v1.2', date: '2026-12-10T12:00:00Z' }, run: { status: 'completed', conclusion: 'failure', branch: 'main' } }, { now }),
+    'v/astraconnect: last change 2 hours ago by Vijay: "Fix login". One open pull request: #12 Dark mode. Latest release v1.2, 8 days ago. Last test run on main FAILED.');
+});
+atest('github search: every account is searched, repos and file matches, each said with its account', async () => {
+  const { createHub } = require('../src/hub');
+  const accs = [{ id: 'g1', type: 'github', label: 'Astranova Git', meta: { login: 'VijayAstranovain' } }, { id: 'g2', type: 'github', label: 'Old', meta: { login: 'olduser' } }];
+  const store = { find: t => accs.filter(a => a.type === t), list: t => accs.filter(a => a.type === t), secret: id => 'tok-' + id };
+  const realFetch = global.fetch, seen = [];
+  global.fetch = async (url, opts) => {
+    seen.push([url, opts.headers.Authorization]);
+    const j = d => ({ ok: true, status: 200, json: async () => d });
+    if (/tok-g2/.test(opts.headers.Authorization)) return { ok: false, status: 401, json: async () => ({ message: 'Bad credentials' }) };
+    if (/\/user\/repos/.test(url)) return j([{ full_name: 'VijayAstranovain/astranova-website', name: 'astranova-website', pushed_at: new Date().toISOString(), html_url: 'u' }, { full_name: 'VijayAstranovain/jarvis', name: 'jarvis' }]);
+    if (/\/search\/code/.test(url)) return j({ items: [{ repository: { full_name: 'VijayAstranovain/jarvis' }, path: 'src/login.js', html_url: 'f1' }] });
+    if (/\/commits/.test(url)) return j([{ commit: { message: 'Fix', author: { name: 'Vijay', date: new Date().toISOString() } } }]);
+    if (/\/pulls/.test(url)) return j([]);
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  try {
+    const hub = createHub({ store, summarize: async () => '' });
+    assert.equal(await hub.githubSearch({ query: 'where is the Astronomer website code' }), 'It is in VijayAstranovain/astranova-website (Astranova Git, changed just now). Files that mention it: VijayAstranovain/jarvis: src/login.js. Old couldn\'t be searched.');
+    assert.ok(seen.some(([u]) => /search\/code\?.*user%3AVijayAstranovain/.test(u)), 'code search stays in his own repositories');
+    assert.match(await hub.githubNews({ repo: 'jarvis' }), /^VijayAstranovain\/jarvis: last change just now by Vijay: "Fix"\. No open pull requests\.$/);
+    await assert.rejects(hub.githubNews({ repo: 'payroll' }), /couldn't find a repository called payroll/);
+    await assert.rejects(hub.githubSearch({ query: 'where is the code' }), /What should I look for/);
+  } finally { global.fetch = realFetch; }
+});
+atest('background jobs: "On it" at once, the result told when done, "what\'s the update" any time, a restart is said plainly', async () => {
+  const { createBackground } = require('../src/background');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-jobs-')), file = path.join(dir, 'jobs.json');
+  let t = Date.parse('2026-12-18T10:00:00Z'); const told = [];
+  let finish; const work = new Promise(r => { finish = r; });
+  const B = createBackground({ file, now: () => t, onDone: j => told.push(j) });
+  assert.equal(B.start('astraconnect: update the login page', () => work), "On it, sir. J1: astraconnect: update the login page. I'll work on it in the background and tell you when it's done.");
+  t += 12 * 60000;
+  assert.equal(B.status(), 'Still working on J1, astraconnect: update the login page (12 minutes so far).');
+  finish('W1 is ready in astraconnect: changed 2 files, and its tests pass.'); await new Promise(r => setTimeout(r, 10));
+  assert.equal(told.length, 1); assert.equal(B.doneLine(told[0]), 'J1 is done (took 12 minutes): astraconnect: update the login page. W1 is ready in astraconnect: changed 2 files, and its tests pass.');
+  B.start('shop: risky', async () => { throw new Error('Claude Code is signed out'); }); await new Promise(r => setTimeout(r, 10));
+  assert.match(B.doneLine(told[1]), /^J2 didn't finish \(took 1 minute\): shop: risky\. Claude Code is signed out$/);
+  assert.match(B.status(), /^J2 didn't finish.*J1 is done/);
+  B.start('long one', () => new Promise(() => {}));
+  const after = createBackground({ file, now: () => t });   // Jarvis restarted
+  assert.equal(after.list().find(j => j.id === 'J3').status, 'stopped'); assert.match(after.doneLine(after.list().find(j => j.id === 'J3')), /Jarvis restarted before it finished/);
+  // The executor: a code change goes to the background; the others answer straight away.
+  const calls = [];
+  const ex = require('../src/actions').createExecutor({ background: B, coder: { change: async a => { calls.push(a); return 'W9 ready'; } }, hub: { githubSearch: async a => 'search ' + a.query, githubNews: async a => 'news ' + a.repo } });
+  assert.match(await ex({ type: 'code_change', project: 'astraconnect', task: 'update the login page' }), /^On it, sir\. J4: astraconnect: update the login page\./);
+  await new Promise(r => setTimeout(r, 10)); assert.equal(calls.length, 1);
+  assert.equal(await ex({ type: 'github_search', query: 'x' }), 'search x'); assert.equal(await ex({ type: 'github_news', repo: 'y' }), 'news y');
+  assert.match(await ex({ type: 'job_status' }), /J4 is done/);
+  const A = require('../src/actions');
+  assert.deepEqual(A.normalize([{ type: 'github_search', query: 'a' }, { type: 'github_news', repo: 'b' }, { type: 'job_status' }, { type: 'code_change', risky: false }]).map(a => [a.type, a.risky]), [['github_search', false], ['github_news', false], ['job_status', false], ['code_change', true]]);
+});
+atest('coder: a project only on his GitHub is downloaded with his token (never stored), then changed as usual', async () => {
+  const K = require('../src/coder');
+  const { execFileSync } = require('child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-clone-'));
+  const src = path.join(home, 'gh', 'site'); fs.mkdirSync(src, { recursive: true });
+  const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' });
+  fs.writeFileSync(path.join(src, 'index.html'), '<h1>hi</h1>\n'); g(src, 'init', '-q', '-b', 'main'); g(src, 'add', '-A'); g(src, 'commit', '-q', '-m', 'first');
+  const runs = [];
+  const run = (cmd, args, opts = {}) => { runs.push([args[0], opts.env && opts.env.GIT_CONFIG_VALUE_0 ? 'header' : '']); return K.runProgram(cmd, args[0] === 'clone' ? ['clone', '--quiet', src, args[3]] : args, opts); };
+  const C = K.createCoder({ roots: () => [path.join(home, 'repos')], cloneRoot: path.join(home, 'repos'), run,
+    remote: async name => /astranova/i.test(name) ? { full: 'VijayAstranovain/astranova-website', name: 'astranova-website', token: 'ghp_tok9' } : null,
+    stateFile: path.join(home, 'state.json'), workRoot: path.join(home, 'work'),
+    claude: async (_p, dir) => { fs.writeFileSync(path.join(dir, 'index.html'), '<h1>Welcome</h1>\n'); return 'I changed the heading.'; } });
+  assert.match(await C.change({ project: 'astranova website', task: 'change the heading to Welcome' }), /^W1 is ready in astranova-website: changed index\.html, and there are no tests I could run\. I changed the heading\./);
+  assert.deepEqual(runs.find(r => r[0] === 'clone'), ['clone', 'header'], 'his token goes as a header');
+  const local = path.join(home, 'repos', 'astranova-website');
+  assert.ok(fs.existsSync(path.join(local, '.git')) && !fs.readFileSync(path.join(local, '.git', 'config'), 'utf8').includes('ghp_tok9'));
+  assert.equal(K.findProjects([path.join(home, 'repos')])[0].name, 'astranova-website', 'next time it is found on the PC');
+  await assert.rejects(C.change({ project: 'payroll', task: 'x' }), /couldn't find a project called payroll/);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+test('GitHub jobs: quick commands, and the app wires search, news, background jobs and the result when he is back', () => {
+  const I = require('../src/intents');
+  const q = t => (I.match(t) || { actions: [{}] }).actions[0];
+  assert.equal(q('Hey Javis, can you list me what are the can you list me find Astronomer website a core git where it is exist?').type, 'github_search');
+  assert.equal(q('which repo has the login page code').type, 'github_search');
+  assert.deepEqual(q("what's new in astraconnect"), { type: 'github_news', repo: 'astraconnect' });
+  assert.deepEqual(q('any updates on jarvis repo'), { type: 'github_news', repo: 'jarvis' });
+  for (const s of ["what's the update", 'is it done yet', 'how is my task going', 'any update on my job']) assert.equal(q(s).type, 'job_status', s);
+  for (const s of ['find the invoice email', "what's new in the world", 'check my github']) assert.ok(!['github_search', 'github_news', 'job_status'].includes(q(s).type), s);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /createBackground\(\{/); assert.match(m, /sayUnprompted\(`\$\{cfg\.name\}, \$\{line\}`, \{ kind: 'job', private: true/);
+  assert.match(m, /cloneRoot: cloneRoot\(\)/); assert.match(m, /hub\.githubRepos\(\{\}\)/);
+  assert.match(m, /held for later \(busy\)/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

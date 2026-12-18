@@ -114,9 +114,17 @@ const taskContext = () => taskStore.open().slice(0, 15).map(t => `${t.id} · ${t
 // and a pull request goes out with his own GitHub account only after his OK.
 const coderLib = require('./src/coder');
 const codeHome = () => process.env.JARVIS_FILES_HOME || os.homedir();
+const cloneRoot = () => path.join(codeHome(), 'Documents', 'Jarvis', 'repos');
 const coder = coderLib.createCoder({
   roots: () => String(cfg.codeFolders || '').split(/[;,\n]/).map(s => s.trim()).filter(Boolean).map(s => s.replace(/^~(?=$|[\\/])/, codeHome()))
-    .concat(coderLib.DEFAULT_ROOTS.map(r => path.join(codeHome(), r))),
+    .concat(coderLib.DEFAULT_ROOTS.map(r => path.join(codeHome(), r)), [cloneRoot()]),
+  // A project only on his GitHub: found by name across his accounts and downloaded to Documents › Jarvis › repos.
+  cloneRoot: cloneRoot(),
+  remote: async name => {
+    const { repos } = await hub.githubRepos({});
+    const r = require('./src/gitfind').matchRepos(repos, name, { max: 1 })[0];
+    return r ? { full: r.full, name: r.name, token: accounts.secret(r.accountId) } : null;
+  },
   stateFile: path.join(store.dir, 'code-changes.json'),
   workRoot: path.join(codeHome(), 'Documents', 'Jarvis', 'code'),
   claude: (prompt, dir) => {
@@ -398,6 +406,7 @@ const mayTalk = (opts = {}) => attention.decide({ watching: watching(), present:
 async function sayUnprompted(text, { urgent = false, danger = false, kind = '', ttlMs = 12 * 3600000, private: mine = false } = {}) {
   if (!text) return;
   const g = mayTalk({ urgent, danger, private: mine });
+  if (g.speak && !danger && (busy || voiceAsk)) { held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs }); log(`held for later (busy): ${kind}`); return; }   // said once he's free
   if (g.speak) return say(text);
   held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs });
   log(`held for later (${g.why}): ${kind} ${JSON.stringify(String(text).slice(0, 80))}`);
@@ -436,7 +445,19 @@ async function wake(source, confidence) {
   catch (e) { setState('idle'); send('error', 'I could not hear you. Check the microphone, or type instead.'); log(e.message); }
 }
 
+// Background jobs: a code change runs while he does something else; the result is told when it's done (or when he's back).
+const backgroundLib = require('./src/background');
+const background = backgroundLib.createBackground({
+  file: path.join(store.dir, 'jobs.json'), log,
+  onDone: j => {
+    if (!j) return;
+    const line = background.doneLine(j);
+    send('alert', { title: j.status === 'done' ? `${j.id} done` : `${j.id} stopped`, detail: line, level: j.status === 'done' ? 'green' : 'amber' });
+    sayUnprompted(`${cfg.name}, ${line}`, { kind: 'job', private: true, ttlMs: 24 * 3600000 }).catch(e => log('job: ' + e.message));
+  }
+});
 const execute = actions.createExecutor({
+  background,
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),

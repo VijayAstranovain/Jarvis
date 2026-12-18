@@ -94,7 +94,7 @@ const CATALOG = {
   design_open:  { risky: false, fields: '{"ref": "G2, or that"} opens an image he had made and puts it on the clipboard' },
   design_list:  { risky: false, fields: '{} says the images made lately' },
   code_list:    { risky: false, fields: '{} his own code projects (folders with git on this PC) and the changes waiting (refs W1, W2 …)' },
-  code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; always asks first' },
+  code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; a project only on his GitHub is downloaded first; runs in the background and he hears the result when done; always asks first' },
   code_show:    { risky: false, fields: '{"ref": "W1, or the project, or that"} opens the changed copy in VS Code and says which files changed' },
   code_pr:      { risky: true,  fields: '{"ref": "W1, or the project, or that"} pushes the change with his GitHub account and opens a pull request; always asks first' },
   code_discard: { risky: true,  fields: '{"ref": "W1, or the project, or that"} throws the change away (removes the copy and its branch); always asks first' },
@@ -121,6 +121,9 @@ const CATALOG = {
   email_send:    { risky: true,  fields: '{"account": "mailbox label or address to send FROM", "to": "", "subject": "", "body": "the full email"} always asks first' },
   email_reply:   { risky: true,  fields: '{"ref": "E3", "body": "the full reply"} replies to an email Jarvis read out; always asks first' },
   github_overview: { risky: false, fields: '{"account": "all | label"} review requests, open PRs, assigned issues, notifications' },
+  github_search: { risky: false, fields: '{"query": "what to find, in his words, like Astranova website"} finds which repository (and which of his GitHub accounts) has it, and files that mention it' },
+  github_news:   { risky: false, fields: '{"repo": "a repository name like astraconnect, or owner/name"} what is new: last change, open pull requests, latest release, whether its tests pass' },
+  job_status:    { risky: false, fields: '{} "what\'s the update?": background jobs still running and what finished, with what was done' },
   github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""} always asks first' },
   azure_overview: { risky: false, fields: '{"account": "all | label"} VMs, web apps and resources per subscription' },
   azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""} always asks first' },
@@ -255,6 +258,9 @@ function describe(a) {
     case 'email_send': return `Send email from ${a.account || '?'} to ${a.to}\nSubject: ${a.subject || '(none)'}\n\n${String(a.body || '').slice(0, 400)}`;
     case 'email_reply': return `Reply to ${a.ref}\n\n${String(a.body || '').slice(0, 400)}`;
     case 'github_overview': return 'Check GitHub';
+    case 'github_search': return `Search your GitHub for “${String(a.query || '').slice(0, 80)}”`;
+    case 'github_news': return `What's new in ${a.repo || 'the repository'}`;
+    case 'job_status': return 'Check your background jobs';
     case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
     case 'azure_overview': return 'Check Azure';
     case 'azure_do': return `Azure: ${String(a.kind || '').replace('_', ' ')} ${a.name} (${a.group})${a.account ? ` in ${a.account}` : ''}`;
@@ -303,7 +309,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -317,6 +323,9 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'email_reply': return needHub().reply(a);
       case 'github_overview': return needHub().githubOverview(a);
       case 'github_do': return needHub().githubDo(a);
+      case 'github_search': return needHub().githubSearch(a);
+      case 'github_news': return needHub().githubNews(a);
+      case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
       case 'azure_overview': return needHub().azureOverview(a);
       case 'azure_do': return needHub().azureDo(a);
       case 'hosting_overview': return needHub().hostingOverview(a);
@@ -405,6 +414,8 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       }
       case 'code_list': case 'code_change': case 'code_show': case 'code_pr': case 'code_discard': {
         if (!coder) throw new Error('The coder is not available here.');
+        // A change takes minutes: it runs in the background and he hears the result when it's done.
+        if (a.type === 'code_change' && background) return background.start(`${a.project ? a.project + ': ' : ''}${String(a.task || '').slice(0, 120)}`, () => coder.change(a));
         return coder[{ code_list: 'list', code_change: 'change', code_show: 'show', code_pr: 'pr', code_discard: 'discard' }[a.type]](a);
       }
       case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();

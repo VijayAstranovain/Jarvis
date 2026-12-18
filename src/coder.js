@@ -101,7 +101,9 @@ function codePrompt(project, branch, task) {
 // deps: roots() -> folders to look in; stateFile; workRoot (where the copies go); claude(prompt, dir) -> summary;
 // run(cmd, args, opts) -> { code, out }; githubToken(owner) -> his token or ''; api(token, method, path, body);
 // pushUrl(job) -> where to push (GitHub normally); openEditor(dir); openExternal(url); now()
-function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runProgram, githubToken = () => '', api = null, pushUrl = job => `https://github.com/${job.repo}.git`, openEditor = async () => false, openExternal = async () => {}, now = () => Date.now() }) {
+// remote(name) -> { full: 'owner/name', name, token } for a repository on his GitHub that isn't on this PC yet;
+// cloneRoot: where such a repository is downloaded (once; later asks find it there).
+function createCoder({ remote = async () => null, cloneRoot = '', roots = () => [], stateFile, workRoot, claude, run = runProgram, githubToken = () => '', api = null, pushUrl = job => `https://github.com/${job.repo}.git`, openEditor = async () => false, openExternal = async () => {}, now = () => Date.now() }) {
   const load = () => { try { const l = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
   const save = l => { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(l.slice(-40), null, 1)); };
   const projects = () => findProjects(roots());
@@ -119,6 +121,21 @@ function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runP
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch {}
     if (r.code !== 0) await run('git', ['worktree', 'prune'], { cwd: projectDir });
     if (branch) await run('git', ['branch', '-D', branch], { cwd: projectDir });
+  }
+  // A repository from his GitHub, downloaded with his own token (sent as a header, never kept in the folder's settings).
+  async function fetchRepo(r) {
+    if (!cloneRoot) return null;
+    const dir = path.join(cloneRoot, r.name.replace(/[^\w.-]+/g, '-'));
+    const env = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: 'AUTHORIZATION: basic ' + Buffer.from('x-access-token:' + r.token).toString('base64') };
+    if (fs.existsSync(path.join(dir, '.git'))) {
+      await run('git', ['pull', '--ff-only', '--quiet'], { cwd: dir, timeoutMs: 180000, env });   // up to date if it can be; fine if not
+    } else {
+      fs.mkdirSync(cloneRoot, { recursive: true });
+      const c = await run('git', ['clone', '--quiet', `https://github.com/${r.full}.git`, dir], { timeoutMs: 600000, env });
+      if (c.missing) throw new Error('I need Git for this. Install Git for Windows (git-scm.com), then ask me again.');
+      if (c.code !== 0) throw new Error(`I couldn't download ${r.full} from GitHub: ${clip((c.out.split('\n').filter(Boolean).pop() || '').split(r.token).join('…'), 160)}`);
+    }
+    return { name: path.basename(dir), dir, repo: r.full, cloned: true };
   }
   const find = (list, ref) => {
     const r = String(ref || '').trim().toLowerCase();
@@ -154,7 +171,9 @@ function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runP
       task = clip(task, 600);
       if (!task) throw new Error('Tell me what to change, sir.');
       const list = projects();
-      const p = matchProject(list, project) || (list.length === 1 && !project ? list[0] : null);
+      let p = matchProject(list, project) || (list.length === 1 && !project ? list[0] : null);
+      // Not on this PC: find it on his GitHub and download it first.
+      if (!p && project) { const r = await remote(project).catch(() => null); if (r) p = await fetchRepo(r); }
       if (!p) throw new Error(list.length ? `I couldn't find a project called ${project || 'that'}. Your projects: ${joinAnd(list.slice(0, 6).map(x => x.name))}.` : 'I found no code projects. Add your code folder in Settings › Projects.');
       if (!claude) throw new Error('Claude Code is not connected. Connect the brain in Settings › Brain first.');
       const base = (await git(['rev-parse', '--abbrev-ref', 'HEAD'], p.dir)).trim();
@@ -171,7 +190,8 @@ function createCoder({ roots = () => [], stateFile, workRoot, claude, run = runP
       let summary;
       try { summary = clip(await claude(codePrompt(p.name, branch, task), dir), 400); }
       catch (e) { await drop(); throw new Error(`Claude Code couldn't finish that: ${clip(e.message, 200)}`); }
-      const changed = (await git(['status', '--porcelain', '--untracked-files=all'], dir)).split('\n').map(l => l.slice(3).trim().replace(/^"|"$/g, '')).filter(f => f && !/^node_modules(\/|$)/.test(f));
+      // The output is trimmed, so the first line may have lost its leading space: the status letters are matched, not cut by position.
+      const changed = (await git(['status', '--porcelain', '--untracked-files=all'], dir)).split('\n').map(l => l.replace(/^\s*[MADRCU?!]{1,2}\s+/, '').trim().replace(/^"|"$/g, '')).filter(f => f && !/^node_modules(\/|$)/.test(f));
       if (!changed.length) { await drop(); return `Claude Code looked at ${p.name} but changed nothing${summary ? ': ' + summary : '.'}`; }
       // Staged before the tests, so nothing they leave behind is sent. The link to his packages is never added
       // (git refuses an exclude for a path it already ignores, so the exclude is only given when needed).
