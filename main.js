@@ -1236,7 +1236,9 @@ function startWakeWord() {
 }
 let wakeIdleTimer = null;
 async function onWakeClip(s) {
-  if (!smartWakeOn() || meeting || quiet() || learner.active()) return;
+  if (!smartWakeOn() || meeting) return;
+  if (quiet()) { log('wake clip ignored: quiet mode is on'); return; }
+  if (learner.active()) return;
   const armed = wakeArm.armed();
   // He's already listening, thinking or talking: those clips belong to the conversation, not to his name.
   if (!armed && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
@@ -1252,7 +1254,8 @@ async function onWakeClip(s) {
     if (wakeArm.armed()) { wakeArm.disarm(); setState('idle'); }
     return;
   }
-  if (!text || isEcho(text, spokeLately.text)) return;   // nothing, or his own voice coming back
+  if (!text) { log('wake clip ignored: no words heard'); return; }
+  if (isEcho(text, spokeLately.text)) return;   // his own voice coming back
   const ask = async request => {
     const who = await whoClip(s.pcm);
     if (!who.known) { log('wake: not an approved voice, ignored'); if (wakeArm.armed()) { wakeArm.disarm(); setState('idle'); } return; }
@@ -1263,7 +1266,8 @@ async function onWakeClip(s) {
   // The request after a plain "Hey Jarvis".
   if (wakeArm.armed() && curState === 'listening' && !busy) { log('wake: request ' + JSON.stringify(text.slice(0, 160))); return ask(text); }
   const called = wakeword.calledIn(text, cfg.wakeName);
-  if (!called || busy || curState !== 'idle') return;
+  if (!called) { log('wake clip ignored: not his name ' + JSON.stringify(text.slice(0, 80))); return; }
+  if (busy || curState !== 'idle') return;
   log('wake: heard his name: ' + JSON.stringify(text.slice(0, 160)));
   if (sleeping) { sleeping = false; send('wake-up'); log('woke via his name'); }
   lag.start('wake');
