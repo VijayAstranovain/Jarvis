@@ -43,10 +43,19 @@ function mergeEnv(existing, want) {
   return out.join('\n') + '\n';
 }
 
-function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home = os.homedir(), fetchImpl = (...a) => fetch(...a) }) {
+function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home = os.homedir(), fetchImpl = (...a) => fetch(...a), env = process.env, spawnImpl = spawn, waitMs = 60000 }) {
   let child = null;
   const url = () => String(getConfig().hermesUrl || DEFAULT_URL).replace(/\/+$/, '');
   const hermesDir = () => path.join(home, '.hermes');
+  // Every folder Hermes may read its .env from: HERMES_HOME when set, ~/.hermes, and on Windows the folder the
+  // installer uses (%LOCALAPPDATA%\hermes) when it has its own .env or config.yaml. Writing only ~/.hermes left the
+  // API server off when Hermes reads its settings from the other one.
+  function homes() {
+    const local = path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'hermes');
+    const list = [env.HERMES_HOME, hermesDir()];
+    if (['.env', 'config.yaml'].some(f => fs.existsSync(path.join(local, f)))) list.push(local);
+    return [...new Set(list.filter(Boolean).map(d => path.resolve(d)))];
+  }
 
   function key() {
     const cfg = getConfig();
@@ -84,21 +93,29 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
   // Turns on Hermes's local API server with our key, and shares the free brain keys Jarvis already has.
   function configure() {
     const cfg = getConfig();
-    fs.mkdirSync(hermesDir(), { recursive: true });
-    const file = path.join(hermesDir(), '.env');
-    const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     const want = { API_SERVER_ENABLED: 'true', API_SERVER_KEY: key(), API_SERVER_HOST: '127.0.0.1' };
     if (cfg.openrouterApiKey) want.OPENROUTER_API_KEY = cfg.openrouterApiKey;
     if (cfg.groqApiKey) want.GROQ_API_KEY = cfg.groqApiKey;
-    const after = mergeEnv(before, want);
-    if (after !== before) fs.writeFileSync(file, after, { mode: 0o600 });
-    return file;
+    const files = homes().map(dir => {
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, '.env');
+      const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+      const after = mergeEnv(before, want);
+      if (after !== before) fs.writeFileSync(file, after, { mode: 0o600 });
+      return file;
+    });
+    return files[0];
   }
+  // The port Jarvis talks to, so Hermes listens on the same one.
+  const port = () => { try { return new URL(url()).port || '8642'; } catch { return '8642'; } };
 
   async function health(timeoutMs = 3000) {
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
-    try { const r = await fetchImpl(url() + '/health', { signal: ctrl.signal }); return r.ok; }
-    catch { return false; } finally { clearTimeout(t); }
+    try {
+      // /health, or /v1/health on builds that only serve the OpenAI-style prefix.
+      for (const p of ['/health', '/v1/health']) { try { const r = await fetchImpl(url() + p, { signal: ctrl.signal }); if (r.ok) return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+      return false;
+    } finally { clearTimeout(t); }
   }
 
   async function status() {
@@ -111,12 +128,26 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
     if (await health()) return true;
     const cmd = command();
     if (!cmd) throw new Error("Hermes isn't installed yet. Open Settings › Hermes and choose Install.");
-    configure();
-    child = spawn(cmd, ['gateway'], { windowsHide: true, detached: false, stdio: 'ignore', env: { ...process.env, API_SERVER_ENABLED: 'true', API_SERVER_KEY: key() } });
-    child.on('error', e => log('hermes failed to start: ' + e.message));
-    child.on('exit', code => { log(`hermes stopped (${code})`); child = null; });
-    for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 1000)); if (await health(1500)) { log('hermes ready'); return true; } }
-    throw new Error('Hermes started but its API server did not answer. Run "hermes doctor" in a terminal.');
+    const files = configure();
+    log(`hermes: starting "${cmd} gateway" (settings in ${homes().join(', ') || files})`);
+    // Hermes's own output is kept (last lines), so a gateway that stops at once says why instead of a 30 s silence.
+    const tail = [];
+    const keep = d => { for (const l of String(d).split(/\r?\n/)) if (l.trim()) { tail.push(l.trim().slice(0, 300)); if (tail.length > 8) tail.shift(); } };
+    let exited = null;
+    const me = child = spawnImpl(cmd, ['gateway'], { windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...env, API_SERVER_ENABLED: 'true', API_SERVER_KEY: key(), API_SERVER_HOST: '127.0.0.1', API_SERVER_PORT: port() } });
+    if (me.stdout) me.stdout.on('data', keep);
+    if (me.stderr) me.stderr.on('data', keep);
+    me.on('error', e => { exited = e.message; log('hermes failed to start: ' + e.message); });
+    me.on('exit', code => { if (exited === null) exited = `exit code ${code}`; log(`hermes stopped (${code})${tail.length ? ': ' + tail[tail.length - 1] : ''}`); if (child === me) child = null; });
+    for (let waited = 0; waited < waitMs; waited += 1000) {
+      await new Promise(r => setTimeout(r, Math.min(1000, waitMs)));
+      if (await health(1500)) { log('hermes ready'); return true; }
+      if (exited !== null) break;
+    }
+    if (tail.length) log('hermes said: ' + tail.join(' | '));
+    if (exited !== null) throw new Error(`Hermes's gateway stopped (${exited})${tail.length ? ': ' + tail[tail.length - 1] : ''}. If Hermes is already running on its own, close it and choose Start again so its API server comes on.`);
+    throw new Error(`Hermes started but its API server did not answer at ${url()}. If Hermes's gateway was already running before, close it and choose Start again. "hermes doctor" checks Hermes itself, not its API server.`);
   }
   function stop() { if (child) { try { child.kill(); } catch {} child = null; } }
 
@@ -153,7 +184,7 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
     } finally { clearTimeout(t); }
   }
 
-  return { ask, health, status, start, stop, install, configure, installed, url };
+  return { ask, health, status, start, stop, install, configure, installed, url, homes };
 }
 
 module.exports = { createHermes, mergeEnv, changesSomething, DEFAULT_URL, INSTALL_PS };

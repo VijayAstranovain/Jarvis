@@ -570,6 +570,30 @@ atest('Hermes not installed: a clear message, no crash', async () => {
   } finally { Object.assign(process.env, env); }
 });
 
+atest('Hermes start: settings go where Hermes reads them, and a gateway that stops says why (not a silent 30 s)', async () => {
+  const { EventEmitter } = require('events');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hermes-start-'));
+  const local = path.join(home, 'AppData', 'Local'), installDir = path.join(local, 'hermes');
+  fs.mkdirSync(installDir, { recursive: true }); fs.writeFileSync(path.join(installDir, 'config.yaml'), 'model: x\n');
+  fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(home, '.local', 'bin', process.platform === 'win32' ? 'hermes.exe' : 'hermes'), '');
+  let spawned = null;
+  const spawnImpl = (cmd, args, opts) => {
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {};
+    spawned = { cmd, args, env: opts.env };
+    setTimeout(() => { c.stderr.emit('data', 'Gateway already running (pid 4242)\n'); c.emit('exit', 1); }, 20);
+    return c;
+  };
+  const h = createHermes({ getConfig: () => ({ hermesApiKey: 'jv-k', hermesUrl: 'http://127.0.0.1:9' }), home, env: { LOCALAPPDATA: local }, spawnImpl, waitMs: 3000, fetchImpl: async () => { throw new Error('refused'); } });
+  assert.deepEqual(h.homes(), [path.join(home, '.hermes'), installDir]);
+  await assert.rejects(h.start(), /gateway stopped \(exit code 1\): Gateway already running \(pid 4242\)\. If Hermes is already running on its own, close it/);
+  assert.deepEqual(spawned.args, ['gateway']);
+  assert.equal(spawned.env.API_SERVER_ENABLED, 'true'); assert.equal(spawned.env.API_SERVER_KEY, 'jv-k'); assert.equal(spawned.env.API_SERVER_PORT, '9'); assert.equal(spawned.env.API_SERVER_HOST, '127.0.0.1');
+  for (const dir of [path.join(home, '.hermes'), installDir]) assert.match(fs.readFileSync(path.join(dir, '.env'), 'utf8'), /API_SERVER_ENABLED=true\nAPI_SERVER_KEY=jv-k/);
+  // /v1/health counts as healthy too.
+  const h2 = createHermes({ getConfig: () => ({ hermesUrl: 'http://x' }), home, env: {}, fetchImpl: async u => ({ ok: /\/v1\/health$/.test(u) }) });
+  assert.equal(await h2.health(), true);
+});
+
 // ---- reply lag (#1)
 const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
 test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {
