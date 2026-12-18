@@ -2,6 +2,18 @@
 // Returns a plan like the brain's, or null to let the brain decide.
 const plan = (say, actions) => ({ say, addressed: true, actions, remember: '' });
 
+// "show my follow-ups", "list follow-ups", "any follow-ups due", "what follow-ups do I have today", "my follow-ups".
+const FU = "follow[ -]?ups?";
+const WHEN = "(?: (?:due|pending|for today|today|this week|list))*";
+const FOLLOWUP_ASKS = [
+  `^(?:please |can you |could you )?(?:show|list|read|tell|give|check|open)(?: me)?(?: out)?(?: all)?(?: (?:my|the|today'?s|pending|due|open))* ${FU}${WHEN}$`,
+  `^(?:are there |do i have |is there )?any(?: more| new)? ${FU}${WHEN}$`,
+  `^(?:what|which|how many) ${FU}(?: do i have| are (?:there|due|pending)| have i got)?${WHEN}$`,
+  `^(?:my|pending|today'?s|due|open)(?: (?:my|pending|today'?s|due|open))* ${FU}${WHEN}$`,
+  `^${FU}(?: list| due| pending| for today| today)+$`
+].map(x => new RegExp(x, 'i'));
+const askFollowups = t => FOLLOWUP_ASKS.some(rx => rx.test(String(t).trim().replace(/[?.!]+$/, '')));
+
 function match(raw, name = 'Jarvis') {
   const who = String(name || 'Jarvis').replace(/[^\p{L} ]/gu, '') || 'Jarvis';
   const t = String(raw || '').trim().replace(new RegExp(`^(hey |ok |okay |hi )?(jarvis|${who})[,.!]?\\s*`, 'i'), '').replace(/[.!?]+$/, '');
@@ -96,7 +108,8 @@ function match(raw, name = 'Jarvis') {
   }
   // Follow-ups (#15): "send the follow-ups", "who do I need to follow up with", "follow up with Ravi on Friday about the quote".
   if (/^(?:please )?send (?:all |out )?(?:the |my |today'?s )?follow[ -]?ups?(?: now| for today)?$/i.test(t)) return plan('', [{ type: 'followup_send', ref: 'due' }]);
-  if (/\bfollow[ -]?ups?\b/i.test(t) && /\b(any|who|which|what|due|pending|list|check|today)\b/i.test(t) && !/\b(send|with)\b/i.test(t)) return plan('', [{ type: 'followup_list' }]);
+  // Only an explicit ask lists them; "follow-up" inside an ordinary sentence ("he took my follow-up…") is talk.
+  if (askFollowups(t)) return plan('', [{ type: 'followup_list' }]);
   if (/^who (?:do|should) i (?:need to )?follow[ -]?up with( today)?$/i.test(t)) return plan('', [{ type: 'followup_list' }]);
   {
     const DAY = '(today|tomorrow|(?:on |next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in \\d+ days?|in a week|next week)';
@@ -148,4 +161,4 @@ function match(raw, name = 'Jarvis') {
   return null;
 }
 
-module.exports = { match };
+module.exports = { askFollowups, match };

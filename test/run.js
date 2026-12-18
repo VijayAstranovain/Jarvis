@@ -818,6 +818,15 @@ test('hearing: wake checks spend little — short phrases only, capped per hour 
   assert.match(fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8'), /voicedMs: speech \* 50/);
 });
 
+test('follow-ups: only an explicit ask lists them; "follow-up" inside a sentence is talk', () => {
+  const I = require('../src/intents');
+  const q = t => ((I.match(t) || { actions: [null] }).actions[0] || {}).type || null;
+  for (const ask of ['show my follow-ups', 'list follow-ups', 'any follow-ups due', 'Any follow ups due today?', 'Jarvis, show me my follow-ups', 'what follow-ups do I have today', 'my follow-ups', 'pending follow-ups', 'follow-ups due today', 'check my follow-ups'])
+    assert.equal(q(ask), 'followup_list', ask);
+  for (const talk of ['He took my follow-up without hearing his name again', 'the follow-up meeting is at 3, which room is it', 'I need to write a follow-up email to the bank today', 'what did the follow-up email say', 'did Ravi reply to my follow-up'])
+    assert.notEqual(q(talk), 'followup_list', talk);
+});
+
 // ---- #56 microphone choice
 const Mic = require('../renderer/mic');
 const DEVS = [
