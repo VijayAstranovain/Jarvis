@@ -25,7 +25,7 @@ function create(dir) {
   }
 
   function saveMemory(m) {
-    const trimmed = { facts: m.facts.slice(-60), history: m.history.slice(-12) };
+    const trimmed = { facts: m.facts.slice(-60), history: m.history.slice(-40) };
     fs.writeFileSync(memoryPath, JSON.stringify(trimmed, null, 2));
   }
 

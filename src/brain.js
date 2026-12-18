@@ -261,7 +261,7 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
 
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
-  const history = memory.history.slice(-8).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
+  const history = memory.history.slice(-24).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
   const stream = createSentenceStream(s => onSay && onSay(s));
   const other = which === 'groq' ? 'openrouter' : 'groq';
   const ask = (w, opts) => askChat(w, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], opts);
@@ -350,7 +350,7 @@ async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {
 async function thinkClaude(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
   if (live && cfg.brain === 'claude-code' && cfg.fastBrain !== false) {
     try {
-      const history = memory.history.slice(-8).map(h => `${h.role === 'user' ? cfg.name : 'Jarvis'}: ${h.text}`).join('\n');
+      const history = memory.history.slice(-24).map(h => `${h.role === 'user' ? cfg.name : 'Jarvis'}: ${h.text}`).join('\n');
       const raw = await live.ask(liveMessage(text, cfg, memory, ctx), { onSay, history });
       const r = parseReply(raw);
       if (r.say !== null || r.json) return plan(r.say, r.json?.actions, r.toMe !== false, r.json?.remember);

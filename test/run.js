@@ -410,6 +410,12 @@ test('the learning list never gets the same skill twice, and self-added ones are
   assert.equal(allowAuto([1, 2, 3, 4, 5].map(i => now - i * 1000), now), false);
   assert.equal(allowAuto([1, 2, 3, 4, 5].map(i => now - 2 * 864e5), now), true);
 });
+test('he keeps enough of the conversation to follow it (40 lines kept, 24 sent to the brain)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'config.js'), 'utf8');
+  assert.match(src, /history: m\.history\.slice\(-40\)/);
+  const b = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'brain.js'), 'utf8');
+  assert.equal((b.match(/memory\.history\.slice\(-24\)/g) || []).length, 2);
+});
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
   assert.equal(normalize([{ type: 'quit' }])[0].risky, false);

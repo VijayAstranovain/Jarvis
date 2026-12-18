@@ -447,7 +447,7 @@
     const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     const start = performance.now(); let spoke = false, quietSince = start, last = start;
-    const waitFor = followUp ? 6000 : 10000;
+    const waitFor = followUp ? 10000 : 10000;   // a conversation: he has as long to answer as to start
     const check = setInterval(() => {
       const now = performance.now(), dt = now - last; last = now;
       const rms = levelOf(analyser, buf).rms;
