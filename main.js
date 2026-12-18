@@ -1419,8 +1419,8 @@ function openAccounts(view) {
   if (typeof view !== 'string') view = '';
   if (accountsWin && !accountsWin.isDestroyed()) { if (view) accSend('acc:goto', view); accountsWin.show(); accountsWin.focus(); return; }
   accountsWin = new BrowserWindow({
-    width: 1040, height: 740, minWidth: 720, minHeight: 520, show: false, backgroundColor: '#0a0f18', title: 'Jarvis',
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0a0f18', symbolColor: '#c9d8ea', height: 44 },
+    width: 1040, height: 740, minWidth: 720, minHeight: 520, show: false, backgroundColor: '#f7f7f5', title: 'Jarvis',
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#ffffff', symbolColor: '#1a1c1e', height: 44 },
     icon: path.join(__dirname, 'assets', 'icon-256.png'),
     webPreferences: { preload: path.join(__dirname, 'accounts-preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
