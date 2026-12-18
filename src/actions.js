@@ -121,6 +121,7 @@ const CATALOG = {
   email_send:    { risky: true,  fields: '{"account": "mailbox label or address to send FROM", "to": "", "subject": "", "body": "the full email"} always asks first' },
   email_reply:   { risky: true,  fields: '{"ref": "E3", "body": "the full reply"} replies to an email Jarvis read out; always asks first' },
   github_overview: { risky: false, fields: '{"account": "all | label"} review requests, open PRs, assigned issues, notifications' },
+  agent_task:    { risky: false, fields: '{"goal": "the whole task in his words, with every detail he gave"} for anything that takes several steps or apps: Jarvis works on it by himself in the background (any app, his own Chrome, GitHub, mail, code), asks only before sending, paying or deleting, and tells him the result' },
   github_search: { risky: false, fields: '{"query": "what to find, in his words, like Astranova website"} finds which repository (and which of his GitHub accounts) has it, and files that mention it' },
   github_news:   { risky: false, fields: '{"repo": "a repository name like astraconnect, or owner/name"} what is new: last change, open pull requests, latest release, whether its tests pass' },
   job_status:    { risky: false, fields: '{} "what\'s the update?": background jobs still running and what finished, with what was done' },
@@ -258,6 +259,7 @@ function describe(a) {
     case 'email_send': return `Send email from ${a.account || '?'} to ${a.to}\nSubject: ${a.subject || '(none)'}\n\n${String(a.body || '').slice(0, 400)}`;
     case 'email_reply': return `Reply to ${a.ref}\n\n${String(a.body || '').slice(0, 400)}`;
     case 'github_overview': return 'Check GitHub';
+    case 'agent_task': return `Work on it: ${String(a.goal || '').slice(0, 200)}`;
     case 'github_search': return `Search your GitHub for “${String(a.query || '').slice(0, 80)}”`;
     case 'github_news': return `What's new in ${a.repo || 'the repository'}`;
     case 'job_status': return 'Check your background jobs';
@@ -309,7 +311,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -323,6 +325,7 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'email_reply': return needHub().reply(a);
       case 'github_overview': return needHub().githubOverview(a);
       case 'github_do': return needHub().githubDo(a);
+      case 'agent_task': if (!agentTask) throw new Error('Working on tasks by myself is not available here.'); return agentTask(String(a.goal || ''));
       case 'github_search': return needHub().githubSearch(a);
       case 'github_news': return needHub().githubNews(a);
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';

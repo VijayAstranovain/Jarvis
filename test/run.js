@@ -2068,7 +2068,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"operate_screen"/);
     assert.equal(require('../config.example.json').screenAskEach, true);
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(main, /askEach: cfg\.screenAskEach !== false/); assert.match(main, /screenAskEach: 'bool'/);
+    assert.match(main, /askEach: askEach \?\? cfg\.screenAskEach !== false/); assert.match(main, /screenAskEach: 'bool'/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('screenAskEach'\)/);
   });
   atest('screen: the executor runs the screen operator', async () => {
@@ -3088,6 +3088,79 @@ test('GitHub jobs: quick commands, and the app wires search, news, background jo
   assert.match(m, /createBackground\(\{/); assert.match(m, /sayUnprompted\(`\$\{cfg\.name\}, \$\{line\}`, \{ kind: 'job', private: true/);
   assert.match(m, /cloneRoot: cloneRoot\(\)/); assert.match(m, /hub\.githubRepos\(\{\}\)/);
   assert.match(m, /held for later \(busy\)/);
+});
+
+// ---- The assistant core (docs/ASSISTANT.md): trust policy, event stream, agent loop
+test('trust: reading is just done; speaking for him asks unless his rule allows it; paying, deleting and commands always ask', () => {
+  const T = require('../src/trust'), A = require('../src/actions');
+  const rules = T.parseRules('# mine\nnotify_reply: Marketing group\nemail_reply: ravi@astranovain.com\nrun_command\n\ncode_change');
+  assert.deepEqual(rules.map(r => [r.action, r.where]), [['notify_reply', 'marketing group'], ['email_reply', 'ravi@astranovain.com'], ['run_command', ''], ['code_change', '']]);
+  const n = a => A.normalize([a])[0];
+  assert.deepEqual(T.decide(n({ type: 'github_search', query: 'x' }), rules), { ask: false, why: 'reads or looks' });
+  assert.equal(T.decide(n({ type: 'notify_reply', ref: 'N3', chat: 'Marketing group', text: 'Yes' }), rules).ask, false);
+  assert.match(T.decide(n({ type: 'notify_reply', ref: 'N3', chat: 'Marketing group', text: 'Yes' }), rules).why, /your rule "notify_reply: marketing group"/);
+  assert.equal(T.decide(n({ type: 'notify_reply', ref: 'N4', chat: 'Family', text: 'Yes' }), rules).ask, true, 'other chats still ask');
+  assert.equal(T.decide(n({ type: 'run_command', command: 'dir' }), rules).ask, true, 'commands never widen');
+  assert.equal(T.decide(n({ type: 'code_change', project: 'x', task: 'y' }), rules).ask, false);
+  assert.equal(T.decide(n({ type: 'notify_reply', chat: 'Marketing group', text: 'I made the payment' }), rules).ask, true, 'money always asks');
+});
+test('events: one stream, duplicates dropped, a chat read as a conversation; group notifications split into who and what', () => {
+  const E = require('../src/events');
+  let t = Date.parse('2026-12-18T12:00:00Z'); const seen = [];
+  const ev = E.createEvents({ now: () => t }); ev.on(e => seen.push(e.text));
+  const n = E.fromNotification({ app: 'WhatsApp', title: 'Marketing group', body: 'Ravi: are the GTM tags updated?' });
+  assert.deepEqual([n.kind, n.chat, n.from, n.text], ['message', 'Marketing group', 'Ravi', 'are the GTM tags updated?']);
+  assert.deepEqual(E.fromNotification({ app: 'WhatsApp', title: 'Raj', body: 'hi' }).from, 'Raj');
+  assert.equal(E.fromNotification({ app: 'Outlook', title: 'Invoice', body: 'x' }).kind, 'mail');
+  ev.emit(n); ev.emit(n); t += 1000; ev.emit({ ...n, from: 'Sita', text: 'for astranova.com' }); ev.emit({ kind: 'message', app: 'WhatsApp', chat: 'Family', from: 'Janu', text: 'lunch?' });
+  assert.deepEqual(seen, ['are the GTM tags updated?', 'for astranova.com', 'lunch?']);
+  assert.deepEqual(ev.conversation('WhatsApp', 'Marketing group').map(e => E.fmt(e)), ['12:00 Ravi: are the GTM tags updated?', '12:00 Sita: for astranova.com']);
+});
+atest('agent: one goal, any tool, step by step; reads freely, asks before speaking for him, summary at the end', async () => {
+  const { createAgent, agentPrompt } = require('../src/agent');
+  const A = require('../src/actions');
+  const replies = [
+    '{"thought":"find the site repo","action":{"type":"github_search","query":"astranova website"}}',
+    'Sure: {"thought":"check the live site","action":{"type":"operate_screen","app":"chrome","goal":"open astranova.com and look for GTM-"}}',
+    '{"thought":"answer Ravi","action":{"type":"notify_reply","ref":"N3","text":"Yes, GTM-ABC is live since yesterday."}}',
+    '{"action":{"type":"format_disk"}}',
+    '{"done":true,"summary":"Ravi asked about the GTM tags. They are live on astranova.com; I replied after your OK.","tell":true}'
+  ];
+  const prompts = [], ran = [], asked = [];
+  const ag = createAgent({
+    think: async p => { prompts.push(p); return replies[prompts.length - 1]; },
+    execute: async a => { ran.push(a.type); return a.type === 'github_search' ? 'It is in VijayAstranovain/astranova-website.' : 'GTM-ABC found in the page.'; },
+    normalize: A.normalize, describe: A.describe, approve: async (a, text, why) => { asked.push([a.type, why]); return true; },
+    catalog: () => A.catalogForPrompt(), name: () => 'sir'
+  });
+  const r = await ag.run({ goal: 'Ravi asked in Marketing group: are the GTM tags updated?' });
+  assert.equal(r.done, true); assert.match(r.summary, /They are live on astranova\.com/);
+  assert.deepEqual(ran, ['github_search', 'operate_screen', 'notify_reply']);
+  assert.deepEqual(asked.map(x => x[0]), ['notify_reply'], 'only the reply asked');
+  assert.match(prompts[1], /1\. Search your GitHub for “astranova website” → done: It is in VijayAstranovain\/astranova-website\./);
+  assert.match(prompts[4], /unusable step/);
+  assert.match(agentPrompt({ goal: 'g', catalog: 'x', steps: [], stepsLeft: 5 }), /operate_screen with app "chrome" \(his own browser\)/);
+  // He says no: it's recorded, nothing runs; a dead brain or too many steps still ends with something to say.
+  const no = createAgent({ think: async () => '{"action":{"type":"email_send","account":"a","to":"b","subject":"s","body":"b"}}', execute: async () => { throw new Error('must not run'); }, normalize: A.normalize, describe: A.describe, approve: async () => false, catalog: () => '', maxSteps: 2 });
+  const r2 = await no.run({ goal: 'mail Ravi' });
+  assert.equal(r2.done, false); assert.deepEqual(r2.steps.map(s => s.status), ['he said no', 'he said no']); assert.match(r2.summary, /^I stopped after 2 steps/);
+  const dead = createAgent({ think: async () => { throw new Error('offline'); }, execute: async () => '', normalize: A.normalize, describe: A.describe, approve: async () => true, catalog: () => '' });
+  assert.match((await dead.run({ goal: 'x' })).summary, /my brain didn't answer \(offline\)/);
+  // His rule lets the reply go without asking.
+  const ruled = createAgent({ think: async p => /Done so far/.test(p) ? '{"done":true,"summary":"Replied."}' : '{"action":{"type":"notify_reply","ref":"N3","chat":"Marketing group","text":"Yes"}}', execute: async () => 'sent', normalize: A.normalize, describe: A.describe, approve: async () => { throw new Error('should not ask'); }, rules: () => require('../src/trust').parseRules('notify_reply: Marketing group'), catalog: () => '' });
+  assert.equal((await ruled.run({ goal: 'reply' })).summary, 'Replied.');
+});
+test('assistant core: hand over a task by voice, the brain knows agent_task, Settings has his trust rules, notifications feed the stream', () => {
+  const A = require('../src/actions');
+  assert.equal(A.normalize([{ type: 'agent_task', goal: 'x' }])[0].risky, false);
+  assert.match(A.describe({ type: 'agent_task', goal: 'reply to Ravi about GTM' }), /^Work on it: reply to Ravi about GTM/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /operateScreen\(String\(a\.goal \|\| ''\), String\(a\.app \|\| ''\), \{ askEach: false \}\)/);
+  assert.match(m, /trust\.parseRules\(cfg\.trustRules\)/); assert.match(m, /trustRules: 'text'/); assert.match(m, /AGENT_SKIP = new Set\(\['agent_task'/);
+  assert.match(m, /events\.emit\(require\('\.\/src\/events'\)\.fromNotification/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /data-k="trustRules"/);
+  assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }), /is one agent_task with his full words/);
+  assert.ok(fs.existsSync(path.join(__dirname, '../docs/ASSISTANT.md')));
 });
 
 (async () => {
