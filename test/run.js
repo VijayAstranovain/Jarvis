@@ -788,6 +788,45 @@ test('pentest: a plan keeps the allowed steps and explains each refusal, running
   assert.ok(refused.length === 2 && refused.every(r => /not a private\/lab address/.test(r.reason)));   // both on the public one
 });
 
+// ---- Kali scanner: the command builder and parsers (scanner/runner.js)
+test('scanner: a target is validated to a safe shape; injection is rejected', () => {
+  const { validTarget, toUrl } = require('../scanner/runner');
+  assert.equal(validTarget('acme.in'), 'acme.in');
+  assert.equal(validTarget('10.0.0.5/24'), '10.0.0.5/24');
+  assert.equal(validTarget('acme.in:8443'), 'acme.in:8443');
+  for (const bad of ['acme.in; rm -rf /', 'a b', '$(whoami)', 'acme.in && curl x', 'http://acme.in', '`id`', 'acme.in|nc'])
+    assert.equal(validTarget(bad), null, bad + ' must be rejected');
+  assert.equal(toUrl('acme.in'), 'https://acme.in/');
+  assert.equal(toUrl('acme.in:8080'), 'http://acme.in:8080/');
+});
+test('scanner: each step builds the right non-destructive command, as an argv array (no shell)', () => {
+  const { build } = require('../scanner/runner');
+  const ps = build('port_scan', 'acme.in');
+  assert.equal(ps.cmd, 'nmap');
+  assert.ok(ps.args.includes('-sT') && ps.args.includes('acme.in') && ps.args[ps.args.length - 1] === 'acme.in');
+  const vs = build('vuln_scan', 'acme.in', { rps: 10 });
+  assert.equal(vs.cmd, 'nuclei');
+  assert.ok(vs.args.includes('-etags') && vs.args[vs.args.indexOf('-etags') + 1].includes('dos'));   // intrusive/DoS excluded
+  assert.ok(vs.args.includes('-rl') && vs.args[vs.args.indexOf('-rl') + 1] === '10');                 // rate-limited
+  assert.equal(build('exploit_verify', 'acme.in').args.join(' ').includes('--risk 1'), true);          // sqlmap stays safe
+  assert.throws(() => build('port_scan', 'acme.in; rm -rf /'), /Unsafe or malformed/);
+  assert.throws(() => build('nope', 'acme.in'), /No command for step/);
+});
+test('scanner: parsers turn real tool output into findings', () => {
+  const r = require('../scanner/runner');
+  const xml = '<port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/><service name="ssh" product="OpenSSH" version="9.2"/></port><port protocol="tcp" portid="81"><state state="closed"/></port>';
+  const np = r.parseNmapXml(xml);
+  assert.equal(np.findings.length, 1);
+  assert.match(np.findings[0].title, /Open port 22\/tcp \(ssh\)/);
+  const nuclei = JSON.stringify({ 'template-id': 'tech-detect', info: { name: 'Exposed .git', severity: 'high' }, 'matched-at': 'https://acme.in/.git/' });
+  const vp = r.parseNucleiJsonl(nuclei + '\n');
+  assert.equal(vp.findings[0].severity, 'high');
+  assert.match(vp.summary, /1 finding/);
+  const ww = r.parseWhatweb(JSON.stringify([{ plugins: { WordPress: { version: ['6.1'] }, nginx: {} } }]));
+  assert.ok(ww.findings.some(f => /WordPress 6\.1 in use/.test(f.title)));
+  assert.match(r.parseSqlmap('the parameter id is vulnerable').findings[0].title, /SQL injection confirmed/);
+});
+
 // ---- reply lag (#1)
 const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
 test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {

@@ -320,10 +320,24 @@ const pentestAudit = pentestLib.createAudit({ append: line => { try { fs.appendF
 const ownedAssets = () => ({ domains: cfg.guardDomains || '', servers: cfg.guardServers || '' });
 // The runner only reaches here for steps the gate ALLOWED. Until the Kali scanner is wired (phase 2), it reports
 // what it would run rather than scanning from the PC. It never runs an un-allowed step.
-const pentestRunner = pentestLib.createRunner({
-  getEngagement: () => engagements.current(), owned: ownedAssets, audit: pentestAudit,
-  exec: async ({ step, target }) => `Authorized: ${step.say} on ${target}. This runs on your cloud scanner (not from this PC); connect it in Settings to get live results.`
-});
+// The exec runs a step on the Kali scanner (scanner/, on the VPS over Tailscale), but ONLY after the gate here has
+// allowed it; the scanner then re-checks the gate itself. Without a scanner configured, it says how to connect one.
+async function scannerRun({ stepId, target, engagement }) {
+  const url = String(cfg.scannerUrl || '').replace(/\/+$/, ''), key = cfg.scannerKey || '';
+  if (!url || !key) return `Authorized: ${pentestLib.STEPS[stepId].say} on ${target}. Connect your Kali scanner in Settings › Security to run it for real.`;
+  const post = await fetch(url + '/scan', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ engagement, step: stepId, target, owned: ownedAssets() }) }).then(r => r.json());
+  if (post.allowed === false) throw new Error(post.reason || 'The scanner refused it.');
+  if (!post.jobId) throw new Error(post.error || 'The scanner did not start the scan.');
+  const until = Date.now() + 12 * 60000;
+  while (Date.now() < until) {
+    await wait(4000);
+    const j = await fetch(url + '/job/' + post.jobId, { headers: { authorization: `Bearer ${key}` } }).then(r => r.json()).catch(() => ({}));
+    if (j.status === 'done') { const r = j.result || {}; const top = (r.findings || []).slice(0, 4).map(f => `${f.severity}: ${f.title}`).join('; '); return `${pentestLib.STEPS[stepId].say} on ${target} — ${r.summary || 'done'}${top ? '. ' + top : ''}`; }
+    if (j.status === 'error') throw new Error(j.error || 'The scan failed.');
+  }
+  return `${pentestLib.STEPS[stepId].say} on ${target} is still running on the scanner; I'll have the result shortly.`;
+}
+const pentestRunner = pentestLib.createRunner({ getEngagement: () => engagements.current(), owned: ownedAssets, audit: pentestAudit, exec: scannerRun });
 const pentest = {
   scope(a = {}) {
     const action = String(a.action || (a.mode && a.targets ? 'define' : 'show'));
@@ -1686,12 +1700,12 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
-  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
+  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'

@@ -35,6 +35,8 @@ Everything happens on this PC. Video is never sent anywhere or saved. A **green 
 
 ## Security testing, only where you're allowed
 
+The scans run inside a **Kali Linux container** (full headless tool set) on your own server, reached only over your private Tailscale network. Jarvis never runs tools on your PC: it asks the scanner, which re-checks the authorization gate itself before running anything, runs the tool as a background job with strict CPU and memory limits, and returns parsed findings. Connect it in Settings › Security (the scanner's address and key).
+
 Jarvis can run real security scans (nmap, Nuclei, OWASP ZAP — all free and open-source), but every scan goes through one gate first: **is this target authorized?** Nothing runs unless the answer is yes. A target becomes authorized in exactly three ways:
 
 - **Your own assets** — every target must be one of the domains and servers you list in Settings › Cyber guard. If it isn't yours, Jarvis won't treat it as yours.
