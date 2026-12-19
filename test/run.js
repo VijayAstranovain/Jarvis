@@ -594,6 +594,51 @@ atest('Hermes start: settings go where Hermes reads them, and a gateway that sto
   assert.equal(await h2.health(), true);
 });
 
+// ---- cloud brain: Hermes on a server over Tailscale
+atest('cloud brain: a Hermes address off this PC is only talked to, never installed, started or rewritten', async () => {
+  const { isRemote } = require('../src/hermes');
+  assert.equal(isRemote('http://127.0.0.1:8642'), false); assert.equal(isRemote('http://localhost:8642'), false); assert.equal(isRemote('http://[::1]:8642'), false);
+  assert.equal(isRemote('http://100.101.102.103:8642'), true); assert.equal(isRemote('http://jarvis-brain:8642'), true);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cloud-'));
+  const calls = []; let up = true; let spawned = false;
+  const fetchImpl = async (u, o = {}) => {
+    calls.push({ u, auth: o.headers && o.headers.Authorization });
+    if (/health$/.test(u)) return { ok: up };
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Your 9 AM is with Ravi.' } }] }) };
+  };
+  let cfg = { name: 'sir', hermesUrl: 'http://100.101.102.103:8642/', hermesApiKey: 'jv-cloud-key-0123456789' };
+  const h = createHermes({ getConfig: () => cfg, home, fetchImpl, spawnImpl: () => { spawned = true; }, saveSecret: () => { throw new Error('must not make a key'); } });
+  assert.equal(await h.ask("what's on today?"), 'Your 9 AM is with Ravi.');
+  assert.equal(calls.pop().auth, 'Bearer jv-cloud-key-0123456789');
+  assert.equal(h.configure(), null); assert.equal(fs.existsSync(path.join(home, '.hermes', '.env')), false);
+  const st = await h.status(); assert.equal(st.remote, true); assert.equal(st.installed, true);
+  assert.throws(() => h.install(), /cloud server/);
+  up = false;
+  await assert.rejects(h.ask('hi'), /Can't reach your cloud brain at http:\/\/100\.101\.102\.103:8642\. Check that Tailscale is on/);
+  assert.equal(spawned, false);
+  cfg = { ...cfg, hermesApiKey: '' }; up = true;
+  await assert.rejects(h.ask('hi'), /Paste your cloud brain's key/);
+});
+
+// ---- model lists: OpenRouter shows its list before a key is added; Groq says where its key goes
+atest('model lists: OpenRouter lists without a key, free first; Groq without a key says where to add it', async () => {
+  const { modelChoices } = require('../src/brain');
+  const real = global.fetch; let sent = null;
+  global.fetch = async (u, o) => { sent = { u, o }; return { ok: true, json: async () => ({ data: [
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B (free)', pricing: { prompt: '0', completion: '0' } },
+    { id: 'cognitivecomputations/dolphin-mistral-24b-venice-edition', name: 'Venice: Uncensored', pricing: { prompt: '0.0000002', completion: '0.0000009' } },
+    { id: 'openai/whisper-1', name: 'Whisper', pricing: { prompt: '0', completion: '0' } }] }) }; };
+  try {
+    const list = await modelChoices('openrouter', {});
+    assert.equal(sent.u, 'https://openrouter.ai/api/v1/models'); assert.equal(sent.o.headers, undefined);
+    assert.deepEqual(list.map(m => m.id), ['', 'meta-llama/llama-3.3-70b-instruct:free', 'cognitivecomputations/dolphin-mistral-24b-venice-edition']);
+    assert.match(list[2].label, /paid$/);
+    await modelChoices('openrouter', { openrouterApiKey: 'sk-or-1' });
+    assert.equal(sent.o.headers.Authorization, 'Bearer sk-or-1');
+    await assert.rejects(modelChoices('groq', {}), /Add your Groq key \(Settings › Brain › Free brains\)/);
+  } finally { global.fetch = real; }
+});
+
 // ---- reply lag (#1)
 const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
 test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {

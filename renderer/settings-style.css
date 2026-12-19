@@ -156,3 +156,7 @@ nav .ng:first-child{padding-top:2px}
 .hero.warn{border-color:#8a5a1255;background:#fffcf5}
 @media (max-width:860px){.srow{flex-wrap:wrap}.sctl{width:100%}.sctl .txt,.sctl .sel,.keybox .txt{width:100%}.keybox{width:100%;flex-wrap:wrap}nav .ng{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Model lists: search box above, a short note below (why it can't load, or how many free and paid). */
+.sctl:has(select[data-models]){flex-direction:column;align-items:stretch;gap:6px}
+.sctl .model-find{width:240px}
+.sctl .model-note{max-width:240px;font-size:12px;opacity:.75}

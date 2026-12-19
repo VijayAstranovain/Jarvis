@@ -42,13 +42,25 @@
   // A model list for one brain: shows the saved choice now, filled from the service's live list once it answers.
   const MODEL_KEY = { groq: 'groqModel', openrouter: 'openrouterModel', codex: 'codexModel' };
   const modelSelect = b => { const k = MODEL_KEY[b], cur = String(C.cfg[k] || ''); return `<select class="f sel" data-k="${k}" data-models="${b}"><option value="" ${cur ? '' : 'selected'}>Auto</option>${cur ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}</select>`; };
+  // Long lists (OpenRouter has hundreds) get a search box; a list that can't load says why under the box, not in a tooltip.
   async function fillModels(main) {
     for (const sel of main.querySelectorAll('select[data-models]')) {
-      let list; try { list = await call('brainModels', { brain: sel.dataset.models }); } catch (e) { sel.title = e.message; continue; }
+      const box = sel.parentElement;
+      const note = t => { let n = box.querySelector('.model-note'); if (!n) { n = document.createElement('div'); n.className = 'hint model-note'; box.appendChild(n); } n.textContent = t; };
+      let list; try { list = await call('brainModels', { brain: sel.dataset.models }); } catch (e) { note(e.message); continue; }
       if (!sel.isConnected || !Array.isArray(list) || !list.length) continue;
       const cur = sel.value;
       if (cur && !list.some(m => m.id === cur)) list.push({ id: cur, label: cur + ' (saved)' });
-      sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+      const opts = q => list.filter(m => !q || m.id === sel.value || (m.id + ' ' + m.label).toLowerCase().includes(q)).map(m => `<option value="${esc(m.id)}" ${m.id === sel.value ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+      sel.innerHTML = opts('');
+      const free = list.filter(m => m.free).length, paid = list.filter(m => m.free === false).length;
+      if (list.length > 25 && !box.querySelector('.model-find')) {
+        const find = document.createElement('input');
+        find.className = 'f txt model-find'; find.placeholder = `Search ${list.length - 1} models`;
+        find.oninput = () => { sel.innerHTML = opts(find.value.trim().toLowerCase()); };
+        box.insertBefore(find, sel);
+      }
+      if (sel.dataset.models === 'openrouter') note(`${free} free, ${paid} paid.${C.has.openrouterApiKey ? '' : ' Add your OpenRouter key below to use them.'}`);
     }
   }
   const select = (k, opts) => `<select class="f sel" data-k="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(C.cfg[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
@@ -540,6 +552,10 @@
         row('Use Hermes', 'Jarvis hands it requests about routines, reminders, phone messages, the home and long-term memory.', toggle('hermes')),
         row('Start with Jarvis', 'Runs quietly in the background on this PC only.', toggle('hermesAutoStart')),
         row('Set up', 'Installs Hermes with its official Windows installer, in a window you can watch.', `<div class="btns"><button data-hermes="hermesInstall">Install</button><button data-hermes="hermesStart">Start</button><button data-hermes="hermesTest">Test</button></div>`)
+      ]),
+      group('Cloud brain', [
+        row('Hermes address', 'Leave as http://127.0.0.1:8642 for Hermes on this PC. For your cloud server, paste the address its setup printed (a Tailscale address, http://100.x.x.x:8642). Then Hermes keeps working with this PC off.', text('hermesUrl', 'http://127.0.0.1:8642')),
+        row('Cloud brain key', 'The key the server’s setup printed. Kept encrypted on this PC. Not needed for Hermes on this PC.', key('hermesApiKey'))
       ]),
       group('Smart home', [
         row('Home Assistant address', 'Your Home Assistant on the Wi-Fi, for example http://homeassistant.local:8123. Then “Jarvis, turn on the living room lights” just works.', text('homeAssistantUrl', 'http://homeassistant.local:8123')),
