@@ -1,0 +1,43 @@
+# Jarvis Kali scanner on the VPS, reachable ONLY over Tailscale (no published ports), with firm resource caps so a
+# scan can never starve the other apps on this server. Set SCANNER_KEY and TS_AUTHKEY in the project environment.
+name: jarvis-scanner
+services:
+  scanner:
+    build: { context: .., dockerfile: scanner/Dockerfile }
+    image: jarvis-kali-scanner:1
+    container_name: jarvis-scanner
+    hostname: jarvis-scanner
+    restart: unless-stopped
+    depends_on: [init]
+    environment:
+      SCANNER_KEY: ${SCANNER_KEY}
+      SCANNER_PORT: "8643"
+    volumes: [scan_data:/data]
+    networks: [scan]
+    # Caps: at most 2 CPUs and 3 GB, so the 15 live apps keep their share.
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 3g }
+  init:
+    image: busybox:1.36
+    restart: "no"
+    volumes: [ts_state:/var/lib/tailscale]
+    command: ["sh","-c","printf '{\"TCP\":{\"8643\":{\"TCPForward\":\"jarvis-scanner:8643\"}}}' > /var/lib/tailscale/serve.json; echo init done"]
+    networks: [scan]
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: jarvis-scanner-tailscale
+    hostname: jarvis-scanner
+    restart: unless-stopped
+    depends_on: [scanner]
+    environment:
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_HOSTNAME: jarvis-scanner
+      TS_ACCEPT_DNS: "false"
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_SERVE_CONFIG: /var/lib/tailscale/serve.json
+    volumes: [ts_state:/var/lib/tailscale]
+    networks: [scan]
+networks: { scan: {} }
+volumes: { scan_data: {}, ts_state: {} }

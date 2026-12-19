@@ -33,6 +33,18 @@ With **Watch for me** on (tray menu, or `"presence": true`), Jarvis uses your we
 
 Everything happens on this PC. Video is never sent anywhere or saved. A **green dot** on his badge means the camera is on. It uses the face detector built into Windows; on a PC without one he follows movement instead, and waits longer before deciding you've left. Turn it off from the tray, or with `"camera": false` to disable the camera completely.
 
+## Security testing, only where you're allowed
+
+The scans run inside a **Kali Linux container** (full headless tool set) on your own server, reached only over your private Tailscale network. Jarvis never runs tools on your PC: it asks the scanner, which re-checks the authorization gate itself before running anything, runs the tool as a background job with strict CPU and memory limits, and returns parsed findings. Connect it in Settings › Security (the scanner's address and key).
+
+Jarvis can run real security scans (nmap, Nuclei, OWASP ZAP — all free and open-source), but every scan goes through one gate first: **is this target authorized?** Nothing runs unless the answer is yes. A target becomes authorized in exactly three ways:
+
+- **Your own assets** — every target must be one of the domains and servers you list in Settings › Cyber guard. If it isn't yours, Jarvis won't treat it as yours.
+- **A client job** — needs a written-authorization record (who authorized it, contact, the signed document, the date) before any scan, and exploit-level steps only if the authorization grants them.
+- **A practice lab** — only private machines on your own network (10.x, 192.168.x, `*.lab`…). No public address is ever a lab target, so this mode can never reach the open internet.
+
+Every decision — allowed or refused — is written to an audit log. Out-of-scope targets are refused with a plain reason. The scans themselves run on an authorized scanner (your cloud brain or a Kali container), never from this PC. This is the honest version of a security agent: strong, auditable, and scoped to what you're permitted to test.
+
 ## Video chat: he sees you like a colleague
 
 Say **"Jarvis, video chat"**. The camera turns on in a small tile and stays on while you talk (it ends when you say *"end the video chat"*).

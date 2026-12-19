@@ -311,6 +311,66 @@ const guard = guardLib.createGuard({
   }
 });
 if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), guard };
+// Authorized security testing (19 Dec): Jarvis runs real scans, but ONLY against targets an engagement authorizes
+// (src/pentest.js). The gate decides; the tools run on the authorized scanner (the cloud brain / a Kali container),
+// never on this Windows PC. Owned assets come from Settings › Cyber guard (the same domains and servers).
+const pentestLib = require('./src/pentest');
+const engagements = pentestLib.createEngagements({ file: path.join(store.dir, 'engagements.json'), log });
+const pentestAudit = pentestLib.createAudit({ append: line => { try { fs.appendFileSync(path.join(store.dir, 'pentest-audit.log'), line); } catch {} } });
+const ownedAssets = () => ({ domains: cfg.guardDomains || '', servers: cfg.guardServers || '' });
+// The runner only reaches here for steps the gate ALLOWED. Until the Kali scanner is wired (phase 2), it reports
+// what it would run rather than scanning from the PC. It never runs an un-allowed step.
+// The exec runs a step on the Kali scanner (scanner/, on the VPS over Tailscale), but ONLY after the gate here has
+// allowed it; the scanner then re-checks the gate itself. Without a scanner configured, it says how to connect one.
+async function scannerRun({ stepId, target, engagement }) {
+  const url = String(cfg.scannerUrl || '').replace(/\/+$/, ''), key = cfg.scannerKey || '';
+  if (!url || !key) return `Authorized: ${pentestLib.STEPS[stepId].say} on ${target}. Connect your Kali scanner in Settings › Security to run it for real.`;
+  const post = await fetch(url + '/scan', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ engagement, step: stepId, target, owned: ownedAssets() }) }).then(r => r.json());
+  if (post.allowed === false) throw new Error(post.reason || 'The scanner refused it.');
+  if (!post.jobId) throw new Error(post.error || 'The scanner did not start the scan.');
+  const until = Date.now() + 12 * 60000;
+  while (Date.now() < until) {
+    await wait(4000);
+    const j = await fetch(url + '/job/' + post.jobId, { headers: { authorization: `Bearer ${key}` } }).then(r => r.json()).catch(() => ({}));
+    if (j.status === 'done') { const r = j.result || {}; const top = (r.findings || []).slice(0, 4).map(f => `${f.severity}: ${f.title}`).join('; '); return `${pentestLib.STEPS[stepId].say} on ${target} — ${r.summary || 'done'}${top ? '. ' + top : ''}`; }
+    if (j.status === 'error') throw new Error(j.error || 'The scan failed.');
+  }
+  return `${pentestLib.STEPS[stepId].say} on ${target} is still running on the scanner; I'll have the result shortly.`;
+}
+const pentestRunner = pentestLib.createRunner({ getEngagement: () => engagements.current(), owned: ownedAssets, audit: pentestAudit, exec: scannerRun });
+const pentest = {
+  scope(a = {}) {
+    const action = String(a.action || (a.mode && a.targets ? 'define' : 'show'));
+    if (action === 'show') { const c = engagements.current(); const all = engagements.list();
+      return c ? `Active engagement: "${c.name}" (${c.mode}), ${c.targets.length} target(s), up to ${c.intensity}. ${all.length} saved.` : (all.length ? `No active engagement. Saved: ${all.map(e => e.name).join(', ')}. Say which to use.` : 'No security engagements yet. Set one up: own assets, a client job (with written authorization), or a practice lab.'); }
+    if (action === 'use') { const e = engagements.use(String(a.id || '')); return `Now using "${e.name}" (${e.mode}).`; }
+    if (action === 'remove') { engagements.remove(String(a.id || '')); return 'Removed.'; }
+    if (action === 'define') {
+      const auth = a.mode === 'client' ? { authorized_by: a.authorized_by || '', contact: a.contact || '', document: a.document || '', signed_date: a.signed_date || '', allow_active: a.allow_active === true || a.allow_active === 'true' } : null;
+      const e = engagements.define({ id: a.id, name: a.id, mode: a.mode, targets: a.targets || [], intensity: a.intensity, authorization: auth });
+      const miss = e.mode === 'client' ? ['authorized_by', 'contact', 'document', 'signed_date'].filter(k => !String((e.authorization || {})[k] || '').trim()) : [];
+      return `Set up "${e.name}" (${e.mode}), ${e.targets.length} target(s), up to ${e.intensity}.` + (miss.length ? ` Before I can scan a client I need the written authorization details: ${miss.join(', ')}.` : ' Say "run a security scan" to start.');
+    }
+    throw new Error('Say show, use, define or remove.');
+  },
+  async run(a = {}) {
+    const eng = engagements.current();
+    if (!eng) throw new Error('Set up an engagement first (own assets, a client job, or a lab), so I only scan what you\'re authorized to.');
+    const stepIds = String(a.steps || 'recon_dns,recon_surface,vuln_scan').split(/[\s,;]+/).filter(Boolean);
+    const targets = a.target ? [String(a.target)] : eng.targets;
+    const done = [], refused = [];
+    for (const target of targets) for (const stepId of stepIds) {
+      try { done.push(await pentestRunner.run(stepId, target)); }
+      catch (e) { refused.push(`${stepId} on ${target}: ${e.message}`); }
+    }
+    let out = done.length ? done.join(' ') : '';
+    if (refused.length) out += (out ? ' ' : '') + `Refused ${refused.length}: ${refused.slice(0, 3).join('; ')}${refused.length > 3 ? '…' : ''}`;
+    return out || 'Nothing to run.';
+  },
+  audit: pentestAudit, engagements, runner: pentestRunner
+};
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), pentest, engagements };
+
 // File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
 // Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
 const filesLib = require('./src/files');
@@ -520,7 +580,7 @@ const execute = actions.createExecutor({
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
   homeScan: () => homeScan(),
-  guard,
+  guard, pentest,
   cameraView: (camera, question) => cameraView(camera, question), scene: a => runScene(a),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
@@ -1640,12 +1700,12 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
-  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
+  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'

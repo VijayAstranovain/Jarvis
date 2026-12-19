@@ -693,6 +693,140 @@ test('scene: the brain hears what is in view only in a video chat', () => {
   assert.doesNotMatch(buildPrompt('what do you think?', cfg, { facts: [], history: [] }, {}), /In view right now/);
 });
 
+// ---- authorized security testing: the scope/authorization gate (src/pentest.js)
+test('pentest gate: scope matching covers hosts, wildcards, bare domains and CIDRs', () => {
+  const { targetMatches, inScope, inCidr } = require('../src/pentest');
+  assert.ok(targetMatches('acme.in', 'acme.in'));
+  assert.ok(targetMatches('www.acme.in', 'acme.in'));            // bare domain covers subdomains
+  assert.ok(targetMatches('api.acme.in', '*.acme.in'));
+  assert.ok(!targetMatches('acme.in.evil.com', 'acme.in'));      // not a subdomain, must not match
+  assert.ok(!targetMatches('notacme.in', 'acme.in'));
+  assert.ok(targetMatches('194.238.17.38', '194.238.17.38'));
+  assert.ok(inCidr('10.10.0.9', '10.10.0.0/24') && !inCidr('10.10.1.9', '10.10.0.0/24'));
+  assert.ok(targetMatches('10.10.0.9', '10.10.0.0/24'));
+  assert.ok(inScope('b.acme.in', ['x.com', '*.acme.in']) && !inScope('b.other.in', ['*.acme.in']));
+});
+test('pentest gate: a public address is never a lab target; private ones are', () => {
+  const { isPrivateTarget } = require('../src/pentest');
+  for (const t of ['10.0.0.5', '192.168.1.10', '172.16.4.4', '127.0.0.1', 'dvwa.lab', 'target.local', 'localhost'])
+    assert.ok(isPrivateTarget(t), t + ' should be private');
+  for (const t of ['194.238.17.38', 'acme.in', '8.8.8.8', 'example.com'])
+    assert.ok(!isPrivateTarget(t), t + ' must not count as lab');
+});
+test('pentest gate: nothing is authorized without an engagement, scope or known step', () => {
+  const { decide } = require('../src/pentest');
+  assert.ok(!decide(null, 'port_scan', 'acme.in').allowed);
+  assert.match(decide(null, 'port_scan', 'acme.in').reason, /No engagement/);
+  const eng = { id: 'e1', mode: 'own', targets: [] };
+  assert.match(decide(eng, 'port_scan', 'acme.in').reason, /no targets/i);
+  assert.match(decide({ id: 'e1', mode: 'own', targets: ['acme.in'] }, 'nope', 'acme.in').reason, /Unknown scan step/);
+  assert.match(decide({ id: 'e1', mode: 'own', targets: ['acme.in'] }, 'port_scan', 'other.in').reason, /not in this engagement's scope/);
+});
+test('pentest gate: own mode needs the target to be in his listed owned assets', () => {
+  const { decide } = require('../src/pentest');
+  const eng = { id: 'own1', mode: 'own', targets: ['acme.in', '194.238.17.38'] };
+  const owned = { domains: 'acme.in, astranovain.com', servers: '194.238.17.38' };
+  assert.ok(decide(eng, 'vuln_scan', 'acme.in', { owned }).allowed);
+  assert.ok(decide(eng, 'port_scan', '194.238.17.38', { owned }).allowed);
+  // In scope but NOT owned -> refused.
+  const eng2 = { id: 'own2', mode: 'own', targets: ['someoneelse.in'] };
+  assert.match(decide(eng2, 'port_scan', 'someoneelse.in', { owned }).reason, /not in your listed owned assets/);
+  assert.match(decide(eng, 'port_scan', 'acme.in', { owned: {} }).reason, /No owned assets are listed/);
+});
+test('pentest gate: client mode demands complete written authorization, and gates exploit steps', () => {
+  const { decide } = require('../src/pentest');
+  const base = { id: 'c1', mode: 'client', targets: ['client.example'], intensity: 'active' };
+  assert.match(decide(base, 'vuln_scan', 'client.example').reason, /authorization is incomplete.*authorized_by/s);
+  const auth = { authorized_by: 'Jane Rao', contact: 'jane@client.example', document: 'MSA-2026-11.pdf', signed_date: '2026-12-01' };
+  assert.ok(decide({ ...base, authorization: auth }, 'vuln_scan', 'client.example').allowed);
+  // Exploit step refused unless the authorization explicitly allows it.
+  assert.match(decide({ ...base, authorization: auth }, 'exploit_verify', 'client.example').reason, /does not permit exploit-level/);
+  assert.ok(decide({ ...base, authorization: { ...auth, allow_active: true } }, 'exploit_verify', 'client.example').allowed);
+  // Expired authorization.
+  assert.match(decide({ ...base, authorization: { ...auth, expires: '2026-01-01' } }, 'vuln_scan', 'client.example', { now: Date.parse('2026-12-19') }).reason, /authorization has expired/);
+});
+test('pentest gate: lab mode refuses any public target, allows private ones at active intensity', () => {
+  const { decide } = require('../src/pentest');
+  const eng = { id: 'lab1', mode: 'lab', targets: ['10.10.0.0/24', 'dvwa.lab', 'acme.in'] };
+  assert.ok(decide(eng, 'exploit_verify', '10.10.0.5', {}).allowed);     // his own lab box, full intensity
+  assert.ok(decide(eng, 'web_scan', 'dvwa.lab', {}).allowed);
+  // acme.in is listed in scope by mistake, but it is public -> lab mode refuses it.
+  assert.match(decide(eng, 'port_scan', 'acme.in', {}).reason, /not a private\/lab address/);
+});
+test('pentest gate: a step may never exceed the engagement intensity ceiling', () => {
+  const { decide } = require('../src/pentest');
+  const eng = { id: 'own3', mode: 'own', targets: ['acme.in'], intensity: 'safe' };
+  const owned = { domains: 'acme.in' };
+  assert.ok(decide(eng, 'vuln_scan', 'acme.in', { owned }).allowed);        // safe is fine
+  assert.match(decide(eng, 'exploit_verify', 'acme.in', { owned }).reason, /active step, above this engagement's safe limit/);
+  const passive = { ...eng, intensity: 'passive' };
+  assert.match(decide(passive, 'port_scan', 'acme.in', { owned }).reason, /above this engagement's passive limit/);
+  assert.ok(decide(passive, 'recon_dns', 'acme.in', { owned }).allowed);
+});
+test('pentest runner: runs only allowed steps, refuses the rest, and audits every decision', async () => {
+  const { createRunner, createAudit } = require('../src/pentest');
+  const lines = []; const audit = createAudit({ append: l => lines.push(l) });
+  let ran = null;
+  const eng = { id: 'own4', mode: 'own', targets: ['acme.in'], intensity: 'safe' };
+  const runner = createRunner({ getEngagement: () => eng, owned: () => ({ domains: 'acme.in' }), exec: async a => { ran = a.stepId + ' ' + a.target; return 'scanned'; }, audit });
+  assert.equal(await runner.run('vuln_scan', 'acme.in'), 'scanned');
+  assert.equal(ran, 'vuln_scan acme.in');
+  await assert.rejects(runner.run('port_scan', 'notmine.in'), /not in this engagement's scope/);
+  await assert.rejects(runner.run('exploit_verify', 'acme.in'), /above this engagement's safe limit/);
+  // The out-of-scope attempt never reached exec.
+  assert.equal(ran, 'vuln_scan acme.in');
+  // Every decision — allowed and refused — is in the audit log.
+  assert.equal(audit.recent().length, 3);
+  assert.deepEqual(audit.recent().map(x => x.allowed), [true, false, false]);
+  assert.ok(lines.length === 3 && JSON.parse(lines[0]).step === 'vuln_scan');
+});
+test('pentest: a plan keeps the allowed steps and explains each refusal, running nothing', () => {
+  const { planScan } = require('../src/pentest');
+  const eng = { id: 'lab2', mode: 'lab', targets: ['10.10.0.5', '8.8.8.8'] };
+  const { allowed, refused } = planScan(eng, ['recon_dns', 'exploit_verify'], {});
+  assert.deepEqual(allowed.map(a => a.target), ['10.10.0.5', '10.10.0.5']);   // both steps on the private box
+  assert.ok(refused.length === 2 && refused.every(r => /not a private\/lab address/.test(r.reason)));   // both on the public one
+});
+
+// ---- Kali scanner: the command builder and parsers (scanner/runner.js)
+test('scanner: a target is validated to a safe shape; injection is rejected', () => {
+  const { validTarget, toUrl } = require('../scanner/runner');
+  assert.equal(validTarget('acme.in'), 'acme.in');
+  assert.equal(validTarget('10.0.0.5/24'), '10.0.0.5/24');
+  assert.equal(validTarget('acme.in:8443'), 'acme.in:8443');
+  for (const bad of ['acme.in; rm -rf /', 'a b', '$(whoami)', 'acme.in && curl x', 'http://acme.in', '`id`', 'acme.in|nc'])
+    assert.equal(validTarget(bad), null, bad + ' must be rejected');
+  assert.equal(toUrl('acme.in'), 'https://acme.in/');
+  assert.equal(toUrl('acme.in:8080'), 'http://acme.in:8080/');
+});
+test('scanner: each step builds the right non-destructive command, as an argv array (no shell)', () => {
+  const { build } = require('../scanner/runner');
+  const ps = build('port_scan', 'acme.in');
+  assert.equal(ps.cmd, 'nmap');
+  assert.ok(ps.args.includes('-sT') && ps.args.includes('acme.in') && ps.args[ps.args.length - 1] === 'acme.in');
+  const vs = build('vuln_scan', 'acme.in', { rps: 10 });
+  assert.equal(vs.cmd, 'nuclei');
+  assert.ok(vs.args.includes('-etags') && vs.args[vs.args.indexOf('-etags') + 1].includes('dos'));   // intrusive/DoS excluded
+  assert.ok(vs.args.includes('-rl') && vs.args[vs.args.indexOf('-rl') + 1] === '10');                 // rate-limited
+  assert.equal(build('exploit_verify', 'acme.in').args.join(' ').includes('--risk 1'), true);          // sqlmap stays safe
+  assert.throws(() => build('port_scan', 'acme.in; rm -rf /'), /Unsafe or malformed/);
+  assert.throws(() => build('nope', 'acme.in'), /No command for step/);
+});
+test('scanner: parsers turn real tool output into findings', () => {
+  const r = require('../scanner/runner');
+  const xml = '<port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/><service name="ssh" product="OpenSSH" version="9.2"/></port><port protocol="tcp" portid="81"><state state="closed"/></port>';
+  const np = r.parseNmapXml(xml);
+  assert.equal(np.findings.length, 1);
+  assert.match(np.findings[0].title, /Open port 22\/tcp \(ssh\)/);
+  const nuclei = JSON.stringify({ 'template-id': 'tech-detect', info: { name: 'Exposed .git', severity: 'high' }, 'matched-at': 'https://acme.in/.git/' });
+  const vp = r.parseNucleiJsonl(nuclei + '\n');
+  assert.equal(vp.findings[0].severity, 'high');
+  assert.match(vp.summary, /1 finding/);
+  const ww = r.parseWhatweb(JSON.stringify([{ plugins: { WordPress: { version: ['6.1'] }, nginx: {} } }]));
+  assert.ok(ww.findings.some(f => /WordPress 6\.1 in use/.test(f.title)));
+  assert.match(r.parseSqlmap('the parameter id is vulnerable').findings[0].title, /SQL injection confirmed/);
+});
+
 // ---- reply lag (#1)
 const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
 test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {

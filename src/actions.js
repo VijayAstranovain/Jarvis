@@ -44,6 +44,8 @@ const CATALOG = {
   file_delete: { risky: true,  fields: '{"ref": "D2, or D1, D3, or that"} moves files to the Recycle Bin; always asks first' },
   file_undo:   { risky: false, fields: '{} undoes the last rename, move or sort' },
   guard_check: { risky: false, fields: '{"what": "all | pc | domains | servers | leaks"} his own security: this PC (virus protection, firewall, updates, failed sign-ins), his own domains (certificate and domain expiry), his own servers (risky open doors), his email addresses in known leaks' },
+  pentest_scope: { risky: false, fields: '{"action":"show | use | define | remove", "id":"engagement name", "mode":"own | client | lab", "targets":"comma list of hosts/IPs/CIDRs", "intensity":"passive | safe | active", "authorized_by":"", "contact":"", "document":"", "signed_date":"", "allow_active": false} set up or show an authorized-testing scope; own = his own assets, client = needs written authorization, lab = private machines only' },
+  pentest_run: { risky: false, fields: '{"steps":"comma list: recon_dns, recon_surface, port_scan, tls_check, vuln_scan, web_scan, dir_brute, exploit_verify", "target":"one target, or blank for all in scope"} runs security scans, but ONLY on targets the active engagement authorizes; refuses anything out of scope and says why' },
   guard_fix:   { risky: true,  fields: '{"fix": "defender_update | defender_scan | windows_update | firewall"} fixes something the security check found on this PC; always asks first' },
   followup_add:  { risky: false, fields: '{"name": "who", "phone": "their number if he said it", "about": "what it is about", "when": "today | tomorrow | friday | in 3 days | 2026-12-14", "kind": "lead | client"} puts someone on his WhatsApp follow-up list (on this PC)' },
   followup_list: { risky: false, fields: '{} says which follow-ups are due' },
@@ -227,6 +229,8 @@ function describe(a) {
     case 'file_sort': return a.plan || `Sort the files in ${a.folder || 'Downloads'}${/month/i.test(String(a.by || '')) ? ' by month' : ' by type'}`;
     case 'file_delete': { const n = a.names || [a.ref || 'the file']; return `Move ${n.length === 1 ? n[0] : n.length + ' files'} to the Recycle Bin${n.length > 1 ? '\n\n' + n.slice(0, 8).join('\n') : ''}`; }
     case 'file_undo': return 'Undo the last file change';
+    case 'pentest_scope': return a.action === 'define' ? `Set up a ${a.mode || ''} security engagement` : 'Security engagements';
+    case 'pentest_run': return `Run authorized security scans${a.target ? ' on ' + a.target : ''}`;
     case 'guard_check': return 'Check your security';
     case 'guard_fix': return { defender_update: 'Update virus definitions', defender_scan: 'Run a quick virus scan', windows_update: 'Open Windows Update', firewall: 'Open the firewall settings' }[a.fix] || 'Fix a security problem';
     case 'followup_add': return `Follow up with ${a.name || 'them'}${a.when ? ' ' + a.when : ''}`;
@@ -315,7 +319,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -372,6 +376,8 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
         if (r.open) await openExternal(r.open);
         return r.said;
       }
+      case 'pentest_scope': if (!pentest) throw new Error('Authorized security testing is not available here.'); return pentest.scope(a);
+      case 'pentest_run': if (!pentest) throw new Error('Authorized security testing is not available here.'); return pentest.run(a);
       case 'followup_add': case 'followup_list': case 'followup_send': case 'followup_done': {
         if (!followups) throw new Error('Follow-ups are not available here.');
         if (a.type === 'followup_add') return followups.add(a);

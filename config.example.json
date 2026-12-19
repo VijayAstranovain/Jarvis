@@ -60,6 +60,7 @@
   "captureCallAudio": true,
   "updateToken": "",
   "guardDaily": true,
+  "scannerUrl": "",
   "hermes": true,
   "hermesAutoStart": true,
   "hermesUrl": "http://127.0.0.1:8642",
