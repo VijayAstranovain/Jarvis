@@ -311,6 +311,52 @@ const guard = guardLib.createGuard({
   }
 });
 if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), guard };
+// Authorized security testing (19 Dec): Jarvis runs real scans, but ONLY against targets an engagement authorizes
+// (src/pentest.js). The gate decides; the tools run on the authorized scanner (the cloud brain / a Kali container),
+// never on this Windows PC. Owned assets come from Settings › Cyber guard (the same domains and servers).
+const pentestLib = require('./src/pentest');
+const engagements = pentestLib.createEngagements({ file: path.join(store.dir, 'engagements.json'), log });
+const pentestAudit = pentestLib.createAudit({ append: line => { try { fs.appendFileSync(path.join(store.dir, 'pentest-audit.log'), line); } catch {} } });
+const ownedAssets = () => ({ domains: cfg.guardDomains || '', servers: cfg.guardServers || '' });
+// The runner only reaches here for steps the gate ALLOWED. Until the Kali scanner is wired (phase 2), it reports
+// what it would run rather than scanning from the PC. It never runs an un-allowed step.
+const pentestRunner = pentestLib.createRunner({
+  getEngagement: () => engagements.current(), owned: ownedAssets, audit: pentestAudit,
+  exec: async ({ step, target }) => `Authorized: ${step.say} on ${target}. This runs on your cloud scanner (not from this PC); connect it in Settings to get live results.`
+});
+const pentest = {
+  scope(a = {}) {
+    const action = String(a.action || (a.mode && a.targets ? 'define' : 'show'));
+    if (action === 'show') { const c = engagements.current(); const all = engagements.list();
+      return c ? `Active engagement: "${c.name}" (${c.mode}), ${c.targets.length} target(s), up to ${c.intensity}. ${all.length} saved.` : (all.length ? `No active engagement. Saved: ${all.map(e => e.name).join(', ')}. Say which to use.` : 'No security engagements yet. Set one up: own assets, a client job (with written authorization), or a practice lab.'); }
+    if (action === 'use') { const e = engagements.use(String(a.id || '')); return `Now using "${e.name}" (${e.mode}).`; }
+    if (action === 'remove') { engagements.remove(String(a.id || '')); return 'Removed.'; }
+    if (action === 'define') {
+      const auth = a.mode === 'client' ? { authorized_by: a.authorized_by || '', contact: a.contact || '', document: a.document || '', signed_date: a.signed_date || '', allow_active: a.allow_active === true || a.allow_active === 'true' } : null;
+      const e = engagements.define({ id: a.id, name: a.id, mode: a.mode, targets: a.targets || [], intensity: a.intensity, authorization: auth });
+      const miss = e.mode === 'client' ? ['authorized_by', 'contact', 'document', 'signed_date'].filter(k => !String((e.authorization || {})[k] || '').trim()) : [];
+      return `Set up "${e.name}" (${e.mode}), ${e.targets.length} target(s), up to ${e.intensity}.` + (miss.length ? ` Before I can scan a client I need the written authorization details: ${miss.join(', ')}.` : ' Say "run a security scan" to start.');
+    }
+    throw new Error('Say show, use, define or remove.');
+  },
+  async run(a = {}) {
+    const eng = engagements.current();
+    if (!eng) throw new Error('Set up an engagement first (own assets, a client job, or a lab), so I only scan what you\'re authorized to.');
+    const stepIds = String(a.steps || 'recon_dns,recon_surface,vuln_scan').split(/[\s,;]+/).filter(Boolean);
+    const targets = a.target ? [String(a.target)] : eng.targets;
+    const done = [], refused = [];
+    for (const target of targets) for (const stepId of stepIds) {
+      try { done.push(await pentestRunner.run(stepId, target)); }
+      catch (e) { refused.push(`${stepId} on ${target}: ${e.message}`); }
+    }
+    let out = done.length ? done.join(' ') : '';
+    if (refused.length) out += (out ? ' ' : '') + `Refused ${refused.length}: ${refused.slice(0, 3).join('; ')}${refused.length > 3 ? '…' : ''}`;
+    return out || 'Nothing to run.';
+  },
+  audit: pentestAudit, engagements, runner: pentestRunner
+};
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), pentest, engagements };
+
 // File clerk (#16): finds, renames, moves and sorts his files; every change can be undone; deleting goes to the
 // Recycle Bin and always asks first. Only his own folders (the smoke test uses a folder of its own).
 const filesLib = require('./src/files');
@@ -520,7 +566,7 @@ const execute = actions.createExecutor({
   briefing: () => briefingText(),
   openExternal: url => shell.openExternal(url),
   homeScan: () => homeScan(),
-  guard,
+  guard, pentest,
   cameraView: (camera, question) => cameraView(camera, question), scene: a => runScene(a),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
