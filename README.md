@@ -33,6 +33,15 @@ With **Watch for me** on (tray menu, or `"presence": true`), Jarvis uses your we
 
 Everything happens on this PC. Video is never sent anywhere or saved. A **green dot** on his badge means the camera is on. It uses the face detector built into Windows; on a PC without one he follows movement instead, and waits longer before deciding you've left. Turn it off from the tray, or with `"camera": false` to disable the camera completely.
 
+## Video chat: he sees you like a colleague
+
+Say **"Jarvis, video chat"**. The camera turns on in a small tile and stays on while you talk (it ends when you say *"end the video chat"*).
+
+- **He keeps looking, on this PC.** About once a second a free vision model (YOLOX-S from OpenCV Zoo, Apache-2.0, a 36 MB download the first time) sees who and what is in view: people, a cup, your phone, a book … 80 everyday things. With faces added, he knows it's you or Janu.
+- **He speaks up only for what matters:** when someone else comes into view, or when you hold something up to the camera (*"That's a phone."*). Never while you or he are talking, on a call or taking notes. Turn it off in Settings › Privacy & calls › *Speak up in a video chat*.
+- **His answers know what's in view**, so he talks like someone sitting beside you. For details (reading a page, colours, how you look) he takes one photo and looks properly, as before.
+- Video never leaves the PC and is never saved. Only a photo you ask him to look at goes to his brain.
+
 ## Wake it
 
 | How | What happens |

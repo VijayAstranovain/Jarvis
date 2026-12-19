@@ -80,6 +80,9 @@ const { createVoiceprints } = require('./src/voiceprint');
 const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
 // Faces (#7): offline, encrypted like voiceprints, never uploaded. Who is at the PC decides what Jarvis says unprompted.
 const faces = require('./src/faces').createFaces({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
+// What the camera sees in a video chat (19 Dec): people and everyday things, offline (src/scene.js).
+const sceneLib = require('./src/scene');
+const scene = sceneLib.createScene({ dir: store.dir, log });
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log, onMail: list => list.forEach(m => m.unread && typeof leadReplied === 'function' && leadReplied(m.fromAddress, 'mail')) });
 let accountsWin = null, voiceAsk = null;
 // Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
@@ -421,9 +424,9 @@ async function whoIsHere() {
   return whoCheck.who;
 }
 // One frame from the "Watch for me" camera (already on), as RGBA, or null.
-function grabFrame() {
+function grabFrame(maxW = 0) {
   const id = nextId++;
-  send('grab', { id });
+  send('grab', { id, maxW });
   return new Promise(resolve => {
     const timer = setTimeout(() => { pending.delete(id); resolve(null); }, 5000);
     pending.set(id, f => { clearTimeout(timer); resolve(f && f.rgba ? f : null); });
@@ -969,7 +972,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1047,8 +1050,45 @@ function setVideoChat(on) {
   clearTimeout(videoChatTimer);
   send('videochat', { on: videoChat });
   log(`video chat ${videoChat ? 'on' : 'off'}`);
-  if (videoChat) { videoChatTimer = setTimeout(() => { if (videoChat) setVideoChat(false); }, 15 * 60000); return `I can see you now, ${cfg.name}. Ask me about anything you show me. Say "end the video chat" when you're done.`; }
+  if (videoChat) { setTimeout(() => sceneLoop(), 1500); videoChatTimer = setTimeout(() => { if (videoChat) setVideoChat(false); }, 15 * 60000); return `I can see you now, ${cfg.name}. Ask me about anything you show me. Say "end the video chat" when you're done.`; }
   return 'Camera off.';
+}
+// While the video chat is on, Jarvis keeps looking, offline, about once a second: who is there and what's in view.
+// He speaks up only for what matters (someone else comes in, you hold something up: src/scene.js), never while
+// you or he are talking, and the brain knows what's in view, so he answers like a colleague sitting beside you.
+let sceneWatch = sceneLib.createSceneWatch(), sceneNames = [], sceneLooping = false;
+async function sceneLoop() {
+  if (sceneLooping || !videoChat || cfg.camera === false) return;
+  sceneLooping = true; sceneWatch.reset(); sceneNames = [];
+  let facesAt = 0, fails = 0;
+  try {
+    await scene.ready();
+    while (videoChat) {
+      const t0 = Date.now();
+      const f = await grabFrame(640);
+      if (!f) { if (++fails >= 5) { log('scene: no camera frames'); break; } }
+      else {
+        fails = 0;
+        const rgba = new Uint8Array(f.rgba);
+        const things = await scene.see(rgba, f.w, f.h, { minScore: 0.5 });
+        if (faces.count() && Date.now() - facesAt > 5000) {
+          facesAt = Date.now();
+          try { const r = await faces.whoIsThere(rgba, f.w, f.h); sceneNames = r.faces.filter(x => x.known).map(x => x.name); } catch (e) { log('scene faces: ' + e.message); }
+        }
+        const ev = sceneWatch.update(things, f.w, f.h);
+        if (ev && cfg.sceneTalk !== false && videoChat && !busy && curState === 'idle' && !onCall.length && !meeting) { log('scene: ' + ev.text); say(ev.text).catch(() => {}); }
+      }
+      await wait(Math.max(300, 1200 - (Date.now() - t0)));
+    }
+  } catch (e) { log('scene: ' + e.message); }
+  finally { sceneLooping = false; }
+}
+// What's in view right now, for the brain (only in a video chat, and only if the last look is fresh).
+function sceneContext() {
+  if (!videoChat) return '';
+  const l = sceneWatch.last();
+  if (!l || Date.now() - l.at > 10000) return '';
+  return sceneLib.describe(l.things, { names: sceneNames });
 }
 // ---------------------------------------------------------------- vision
 function captureCamera() {
@@ -1605,7 +1645,7 @@ const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
-  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
+  camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
