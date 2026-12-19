@@ -43,9 +43,19 @@ function mergeEnv(existing, want) {
   return out.join('\n') + '\n';
 }
 
+// True when the address points anywhere but this PC.
+function isRemote(u) {
+  let host = '';
+  try { host = new URL(u).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch { return false; }
+  return !['127.0.0.1', 'localhost', '::1', '0.0.0.0'].includes(host);
+}
+
 function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home = os.homedir(), fetchImpl = (...a) => fetch(...a), env = process.env, spawnImpl = spawn, waitMs = 60000 }) {
   let child = null;
   const url = () => String(getConfig().hermesUrl || DEFAULT_URL).replace(/\/+$/, '');
+  // A Hermes address that isn't this PC is the cloud brain (a server reached over Tailscale): Jarvis only talks to it,
+  // never installs, starts or rewrites settings for it, and uses the key that server printed during its setup.
+  const remote = () => isRemote(url());
   const hermesDir = () => path.join(home, '.hermes');
   // Every folder Hermes may read its .env from: HERMES_HOME when set, ~/.hermes, and on Windows the folder the
   // installer uses (%LOCALAPPDATA%\hermes) when it has its own .env or config.yaml. Writing only ~/.hermes left the
@@ -60,6 +70,7 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
   function key() {
     const cfg = getConfig();
     if (cfg.hermesApiKey) return cfg.hermesApiKey;
+    if (remote()) throw new Error("Paste your cloud brain's key in Settings › Hermes › Cloud brain (its setup printed it).");
     const k = 'jv-' + crypto.randomBytes(24).toString('hex');
     saveSecret(k);
     return k;
@@ -92,6 +103,7 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
 
   // Turns on Hermes's local API server with our key, and shares the free brain keys Jarvis already has.
   function configure() {
+    if (remote()) return null;
     const cfg = getConfig();
     const want = { API_SERVER_ENABLED: 'true', API_SERVER_KEY: key(), API_SERVER_HOST: '127.0.0.1' };
     if (cfg.openrouterApiKey) want.OPENROUTER_API_KEY = cfg.openrouterApiKey;
@@ -120,12 +132,13 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
 
   async function status() {
     const running = await health();
-    return { installed: running || installed(), running, enabled: getConfig().hermes !== false, url: url() };
+    return { installed: running || remote() || installed(), running, enabled: getConfig().hermes !== false, url: url(), remote: remote() };
   }
 
   // Starts "hermes gateway" in the background (no window), if it isn't already running.
   async function start() {
     if (await health()) return true;
+    if (remote()) throw new Error(`Can't reach your cloud brain at ${url()}. Check that Tailscale is on, on this PC and on the server.`);
     const cmd = command();
     if (!cmd) throw new Error("Hermes isn't installed yet. Open Settings › Hermes and choose Install.");
     const files = configure();
@@ -153,6 +166,7 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
 
   // Opens a PowerShell window running Hermes's official Windows installer (the user watches it, and can close it).
   function install() {
+    if (remote()) throw new Error('Hermes runs on your cloud server. Set it up there with cloud/setup-brain.sh.');
     if (process.platform !== 'win32') throw new Error('The Hermes installer here is for Windows.');
     configure();
     spawn('cmd.exe', ['/c', 'start', '""', 'powershell', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', INSTALL_PS + "; Write-Host ''; Write-Host 'Done. Run: hermes model   to pick its brain (OpenRouter or Nous Portal), then close this window.'"],
@@ -187,4 +201,4 @@ function createHermes({ getConfig, saveSecret = () => {}, log = () => {}, home =
   return { ask, health, status, start, stop, install, configure, installed, url, homes };
 }
 
-module.exports = { createHermes, mergeEnv, changesSomething, DEFAULT_URL, INSTALL_PS };
+module.exports = { createHermes, isRemote, mergeEnv, changesSomething, DEFAULT_URL, INSTALL_PS };

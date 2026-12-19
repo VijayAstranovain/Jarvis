@@ -216,8 +216,9 @@ async function modelChoices(which, cfg, { runImpl = run } = {}) {
   }
   if (!CLOUD[which]) return [];
   const key = CLOUD[which].key(cfg);
-  if (!key) throw new Error(`Add your ${which === 'groq' ? 'Groq' : 'OpenRouter'} key first.`);
-  const res = await fetch(CLOUD[which].models, { headers: { Authorization: `Bearer ${key}` } });
+  // OpenRouter shows its model list to anyone, so the list appears before a key is added. Groq needs the key.
+  if (!key && which !== 'openrouter') throw new Error('Add your Groq key (Settings › Brain › Free brains) to see its models.');
+  const res = await fetch(CLOUD[which].models, key ? { headers: { Authorization: `Bearer ${key}` } } : {});
   if (!res.ok) throw new Error(`${which} models ${res.status}`);
   return rankChoices(which, await res.json());
 }
