@@ -85,6 +85,9 @@ jobs:
       - name: Knows who is at the PC (real face models, a real photo)
         if: always()
         run: node test/faces-live.js
+      - name: Sees what's in view (real vision model, a real photo)
+        if: always()
+        run: node test/scene-live.js
       - name: Talk to Jarvis (a full conversation on the free models)
         if: always()
         env:

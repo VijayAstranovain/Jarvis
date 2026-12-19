@@ -18,6 +18,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.speaker ? `This was said by ${ctx.speaker}, an approved voice, not ${cfg.name}. Call them ${ctx.speaker}, never "${cfg.name}". Help with everyday things; anything risky still waits for ${cfg.name}'s own OK.` : '',
     ctx.onCall ? `The user is on a ${ctx.onCall} call right now. Your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : '',
+    ctx.camera ? cameraLine(cfg, ctx.camera) : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',
@@ -329,6 +330,11 @@ async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
 }
 
 // What the fast brain gets with each command (its instructions are set once, when it starts).
+// Video chat (19 Dec): what the camera sees right now, from the offline look (src/scene.js), so he talks like a
+// colleague sitting beside him. Details ("read this", "what colour is it") still need a real look with the camera.
+function cameraLine(cfg, seen) {
+  return `You are on a video chat with ${cfg.name}: you see him through the camera, like a colleague sitting beside him. In view right now: ${seen}. Bring it up only when it fits naturally; never list it. For details you can't know from that (reading text, colours, faces, expressions), look with the camera.`;
+}
 function liveMessage(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
   const facts = memory.facts.length ? memory.facts.map(f => '- ' + f).join('\n') : '- (nothing yet)';
@@ -336,6 +342,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.speaker ? `This was said by ${ctx.speaker}, an approved voice, not ${cfg.name}. Call them ${ctx.speaker}, never "${cfg.name}". Help with everyday things; anything risky still waits for ${cfg.name}'s own OK.` : '',
     ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : '',
+    ctx.camera ? cameraLine(cfg, ctx.camera) : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
     ctx.messages ? `Notifications that came in on the PC (reply with notify_reply and the ref, only when asked):\n${ctx.messages}` : '',

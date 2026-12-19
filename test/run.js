@@ -639,6 +639,60 @@ atest('model lists: OpenRouter lists without a key, free first; Groq without a k
   } finally { global.fetch = real; }
 });
 
+// ---- video chat: what the camera sees, offline (src/scene.js)
+test('scene: YOLOX output becomes things in the picture, overlaps merged, weak ones dropped', () => {
+  const { decode, LABELS } = require('../src/scene');
+  const raw = new Float32Array(8400 * 85);
+  const put = (i, cx, cy, lw, lh, obj, label, p) => { const o = i * 85; raw[o] = cx; raw[o + 1] = cy; raw[o + 2] = lw; raw[o + 3] = lh; raw[o + 4] = obj; raw[o + 5 + LABELS.indexOf(label)] = p; };
+  put(80 * 10 + 20, 0.5, 0.5, Math.log(4), Math.log(6), 0.95, 'person', 0.97);       // stride 8, grid (20, 10)
+  put(80 * 10 + 21, 0.4, 0.5, Math.log(4), Math.log(6), 0.9, 'person', 0.9);         // the same person, one cell over
+  put(6400 + 40 * 5 + 30, 0.5, 0.5, Math.log(2), Math.log(2), 0.9, 'cup', 0.8);      // stride 16
+  put(6400 + 40 * 5 + 31, 0.5, 0.5, Math.log(2), Math.log(2), 0.3, 'book', 0.9);     // too weak
+  const found = decode(raw, 0.5);
+  assert.deepEqual(found.map(f => f.label), ['person', 'cup']);
+  assert.equal(Math.round(found[0].x), Math.round((20.5 * 8 - 16) / 0.5)); assert.equal(Math.round(found[0].w), 64);
+});
+test('scene: what he sees, said the way a person says it', () => {
+  const { describe } = require('../src/scene');
+  const t = l => ({ label: l });
+  assert.equal(describe([t('person'), t('cup'), t('book'), t('book'), t('cell phone')], { names: ['Vijay'] }), 'Vijay, a cup, two books and a phone');
+  assert.equal(describe([t('person'), t('person')], { names: ['Vijay'] }), 'Vijay and one other person');
+  assert.equal(describe([t('person'), t('person'), t('apple')]), 'two people and an apple');
+  assert.equal(describe([]), 'nobody and nothing I recognise');
+});
+test('scene: speaks up only for what matters, like a colleague', () => {
+  const { createSceneWatch } = require('../src/scene');
+  let now = 0; const w = createSceneWatch({ now: () => now });
+  const me = { label: 'person', x: 200, y: 100, w: 240, h: 380 }, other = { label: 'person', x: 500, y: 80, w: 100, h: 300 };
+  const cupOnDesk = { label: 'cup', x: 20, y: 400, w: 40, h: 50 }, heldPhone = { label: 'cell phone', x: 250, y: 150, w: 150, h: 200 };
+  const step = (things, ms = 1200) => { now += ms; return w.update(things, 640, 480); };
+  assert.equal(step([me, cupOnDesk]), null);                 // the start only settles who is there
+  assert.equal(step([me, cupOnDesk]), null);
+  assert.equal(step([me, other]), null);                     // one glimpse is not enough
+  assert.deepEqual(step([me, other]), { kind: 'someone', text: 'Someone just came into view behind you.' });
+  assert.equal(step([me, other]), null);                     // said once
+  now += 25000;
+  assert.equal(step([me, heldPhone]), null);
+  assert.equal(step([me, heldPhone]).text, "That's a phone.");
+  now += 25000; step([me]); step([me]); step([me]); step([me]);
+  assert.equal(step([me, heldPhone]), null); assert.equal(step([me, heldPhone]), null);   // the same thing again so soon: quiet
+  const w2 = createSceneWatch({ now: () => now });
+  const bigLaptop = { label: 'laptop', x: 150, y: 120, w: 340, h: 240 };
+  for (let i = 0; i < 4; i++) assert.equal((now += 1200, w2.update([me, bigLaptop], 640, 480)), null);   // the room stays quiet
+  const w3 = createSceneWatch({ now: () => now });
+  const two = [me, other];
+  for (let i = 0; i < 4; i++) assert.equal((now += 1200, w3.update(two, 640, 480)), null);   // two people from the start: nobody is new
+  const mug = { label: 'cup', x: 260, y: 160, w: 140, h: 160 };
+  for (let i = 0; i < 16; i++) { now += 1200; w3.update([me, mug], 640, 480); }   // seen it all along
+  assert.equal(w3.last().things.length, 2);
+});
+test('scene: the brain hears what is in view only in a video chat', () => {
+  const { buildPrompt } = require('../src/brain');
+  const cfg = { name: 'sir' };
+  assert.match(buildPrompt('what do you think?', cfg, { facts: [], history: [] }, { camera: 'Vijay and a cup' }), /video chat with sir.*In view right now: Vijay and a cup/s);
+  assert.doesNotMatch(buildPrompt('what do you think?', cfg, { facts: [], history: [] }, {}), /In view right now/);
+});
+
 // ---- reply lag (#1)
 const { splitSentences, partialSay, createSentenceStream, createLagTimer } = require('../src/lag');
 test('replies are spoken sentence by sentence; tiny pieces stay with the next one', () => {

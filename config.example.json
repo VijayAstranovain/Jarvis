@@ -53,6 +53,7 @@
   "camera": true,
   "presence": true,
   "greetOnReturn": true,
+  "sceneTalk": true,
   "detectCalls": true,
   "quietOnCalls": true,
   "offerNotesOnCalls": true,

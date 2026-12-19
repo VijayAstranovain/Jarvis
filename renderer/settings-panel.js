@@ -214,7 +214,8 @@
       group('Camera', [
         row('Camera', 'Only when you ask him to look: one photo, then off.', toggle('camera')),
         row('Watch for me', 'Keeps the camera on to notice when you sit down or leave. Nothing leaves this PC.', toggle('presence')),
-        row('Greet me when I’m back', 'After 10 minutes or more away.', toggle('greetOnReturn'))
+        row('Greet me when I’m back', 'After 10 minutes or more away.', toggle('greetOnReturn')),
+        row('Speak up in a video chat', 'He sees you like a colleague beside you and says so when someone else comes into view or you hold something up. Off: he only answers. Video stays on this PC.', toggle('sceneTalk'))
       ]),
       group('Calls', [
         row('Notice calls', 'Sees when WhatsApp, Zoom, Teams or Meet is using the mic.', toggle('detectCalls')),

@@ -234,7 +234,18 @@
     }
   });
   // Who is there (#7): main asks for one frame from the camera that's already on; it's checked on this PC only.
-  J.on('grab', ({ id }) => { const f = cfg.presence ? watcher.grab() : null; J.send('frame', f ? { id, rgba: f.rgba, w: f.w, h: f.h } : { id, error: 'camera off' }); });
+  // One frame for checks on this PC (who is there; in a video chat, what's in view). The video chat's camera first,
+  // else the "Watch for me" camera. maxW: scaled down to that width (a 640-wide frame is all the checks need).
+  J.on('grab', ({ id, maxW }) => {
+    let f = null;
+    if (vc && vc.video.readyState >= 2) {
+      const vw = vc.video.videoWidth || 640, vh = vc.video.videoHeight || 480, k = maxW && vw > maxW ? maxW / vw : 1;
+      const w = Math.round(vw * k), h = Math.round(vh * k), c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(vc.video, 0, 0, w, h);
+      f = { rgba: x.getImageData(0, 0, w, h).data, w, h };
+    } else if (cfg.presence) f = watcher.grab();
+    J.send('frame', f ? { id, rgba: f.rgba, w: f.w, h: f.h } : { id, error: 'camera off' });
+  });
   function personHere() { return cfg.presence && Date.now() - seen.t < 20000; }
   setInterval(() => {
     if (!present) return;
