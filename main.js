@@ -901,7 +901,8 @@ function realScreen() {
   return {
     focus: async app => {
       if (process.platform !== 'win32') throw new Error('The screen operator works on Windows.');
-      const r = String(await ps(screenOp.SCREEN_PS.focus(app), 45000)).trim();
+      // The first use on a PC builds the small window-reading library (Add-Type), which a slow PC needs time for.
+      const r = String(await ps(screenOp.SCREEN_PS.focus(app), 120000)).trim();
       if (!r.startsWith('OK|')) throw new Error(app ? `I couldn't find ${app} open.` : 'Bring the app you want to the front first.');
       target = app || r.split('|')[1] || '';   // the app he named, else the program that was in front
     },
