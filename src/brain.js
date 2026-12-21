@@ -420,13 +420,14 @@ ${String(data).slice(0, 24000)}`;
 }
 
 // Vision: answer a question about one image (a webcam frame or a screenshot).
-async function see(question, jpeg, cfg, what = 'camera') {
+async function see(question, jpeg, cfg, what = 'camera', { raw = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-look-'));
   const file = path.join(dir, 'look.jpg');
   fs.writeFileSync(file, jpeg);
-  const ask = `This image is ${what === 'screen' ? "a screenshot of the user's screen" : what === 'picture' ? 'a picture the user shared with you (often a screenshot)' : "a photo from the user's webcam, so the user is probably in it"}.
+  const spoken = `This image is ${what === 'screen' ? "a screenshot of the user's screen" : what === 'picture' ? 'a picture the user shared with you (often a screenshot)' : "a photo from the user's webcam, so the user is probably in it"}.
 Answer ${cfg.name}'s question in one to three short spoken sentences, no markdown. If text is visible and relevant, read it out accurately.
 Question: ${question || 'What do you see?'}`;
+  const ask = raw ? `This image is a screenshot of the user's screen.\n\n${question}` : spoken;
   try {
     const cloudSeeOne = which => askChat(which, cfg, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') } }] }], { vision: true, maxTokens: 400, timeoutMs: 60000 }).then(t => t.trim());
     // A free service may have no vision model today: try the other one before giving up.

@@ -3493,6 +3493,87 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
   assert.match(r, /VIDEO CHAT · CAMERA ON/); assert.match(r, /if \(vc && vc\.video\.readyState >= 2\)/);
 });
 
+// Ideas from Opensky (MIT): hearing on this PC, pointing where an app shows no buttons, and an emergency stop.
+{
+  const L = require('../src/localhear');
+  test('local hearing: wake checks and "this PC first" go local first; online first otherwise; local is the backup', () => {
+    const ready = { onlineUsable: true, localReady: true };
+    assert.deepEqual(L.order({}, 'wake', ready), ['local', 'online']);
+    assert.deepEqual(L.order({}, 'command', ready), ['online', 'local']);
+    assert.deepEqual(L.order({ transcription: 'local' }, 'command', ready), ['local', 'online']);
+    assert.deepEqual(L.order({}, 'command', { onlineUsable: false, localReady: true }), ['local']);
+    assert.deepEqual(L.order({ localHearing: false }, 'wake', ready), ['online']);
+    assert.deepEqual(L.order({}, 'command', { onlineUsable: true, localReady: false }), ['online']);
+    assert.match(L.URL, /parakeet-tdt-0\.6b-v3-int8\.tar\.bz2$/);
+  });
+  atest('local hearing: downloads once, unpacks, then hears a clip on this PC', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jlh-'));
+    let gets = 0, made = null;
+    const fakeSherpa = { OfflineRecognizer: { createAsync: async c => { made = c; return { createStream: () => ({ acceptWaveform: w => { assert.equal(w.sampleRate, 16000); } }), decodeAsync: async () => ({ text: ' open notepad ' }) }; } } };
+    const h = L.createLocalHearing({ dir, minBytes: 3, log: () => {}, fetchImpl: async () => { gets++; return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer }; },
+      sherpa: () => fakeSherpa, untar: async (archive, into) => { const d = path.join(into, L.NAME); fs.mkdirSync(d, { recursive: true }); for (const f of ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']) fs.writeFileSync(path.join(d, f), 'x'); } });
+    assert.equal(h.isReady(), false);
+    await assert.rejects(h.transcribe(new Float32Array(1600)), /not downloaded/);
+    assert.equal(await h.install(), true); assert.equal(await h.install(), true); assert.equal(gets, 1, 'downloaded once');
+    assert.equal(await h.transcribe(new Float32Array(1600)), 'open notepad');
+    assert.equal(made.modelConfig.modelType, 'nemo_transducer');
+    const cut = L.createLocalHearing({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'jlh-')), minBytes: 100, log: () => {}, fetchImpl: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }), untar: async () => {} });
+    assert.equal(await cut.install(), false); assert.match(cut.lastError(), /cut off/);
+  });
+  atest('hearing: when Groq says 429 the clip is heard on this PC; wake checks never touch Groq once it is ready', async () => {
+    const { createSpeech } = require('../src/speech');
+    const realFetch = global.fetch; let calls = 0;
+    global.fetch = async () => { calls++; return { ok: false, status: 429, headers: { get: () => '60' } }; };
+    const local = { isReady: () => true, transcribe: async pcm => { assert.ok(pcm.length); return 'what is on my calendar'; } };
+    try {
+      const sp = createSpeech('/x', () => ({ groqApiKey: 'gsk_1', transcription: 'auto', language: 'en' }), () => false, () => {}, null, () => {}, local);
+      assert.equal(await sp.transcribe(Buffer.from('a'), { pcm: new Float32Array(160) }), 'what is on my calendar');
+      assert.equal(sp.lastEngine(), 'this PC (parakeet)');
+      assert.ok(calls >= 1); assert.ok(sp.hasWhisper(), 'still hears'); assert.ok(!sp.isResting(), 'not resting: this PC hears');
+      const before = calls;
+      assert.equal(await sp.transcribe(Buffer.from('a'), { purpose: 'wake', pcm: new Float32Array(160) }), 'what is on my calendar');
+      assert.equal(calls, before, 'wake check stayed on this PC');
+      const noPcm = createSpeech('/x', () => ({ groqApiKey: 'gsk_1', language: 'en' }), () => false, () => {}, null, () => {}, local);
+      await assert.rejects(noPcm.transcribe(Buffer.from('a')), /429|resting/i);
+    } finally { global.fetch = realFetch; }
+    const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(m, /speech\.transcribe\(Buffer\.from\(bytes\), \{ pcm: clip \}\)/); assert.match(m, /if \(!wakeFree && !wakeBudget\.take\(\)\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('localHearing'\)/);
+    assert.equal(require('../config.example.json').localHearing, true);
+  });
+  const S = require('../src/screen');
+  const win = { title: 'Game', app: 'game', items: [] };
+  const pointScreen = () => { const did = []; return { did, focus: async () => {}, snapshot: async () => win, settle: async () => {}, show: () => {},
+    see: async () => '', clickAt: async (x, y) => did.push(`at ${x},${y}`), keys: async c => did.push('keys ' + c), text: async t => did.push('text ' + t) }; };
+  atest('screen: no readable buttons, so he points at the spot on a gridded screenshot; risky spots still ask', async () => {
+    const scr = pointScreen(), steps = ['{"do":"point","x":512,"y":300,"what":"Start button"}', '{"do":"point","x":900,"y":950,"what":"Save"}', '{"do":"done","answer":"Started."}'];
+    let prompt = ''; scr.see = async p => { prompt = p; return steps.shift(); };
+    const asked = [];
+    const out = await S.operate({ goal: 'start the game' }, { screen: scr, think: async () => { throw new Error('text brain not used'); }, approve: async (t, short) => { asked.push(short); return true; }, askEach: false });
+    assert.equal(out, 'Started.'); assert.deepEqual(scr.did, ['at 512,300', 'at 900,950']); assert.deepEqual(asked, ['click “Save”']);
+    assert.match(prompt, /grid lines are drawn every 100 units/); assert.match(prompt, /"do":"point"/);
+    const bad = pointScreen(); const b = ['{"do":"point","x":1400,"y":20,"what":"x"}', '{"do":"done","answer":"ok"}']; bad.see = async () => b.shift();
+    assert.equal(await S.operate({ goal: 'x' }, { screen: bad, think: async () => '', approve: async () => true, askEach: false }), 'ok'); assert.deepEqual(bad.did, [], 'off-screen point ignored');
+    assert.equal(S.riskOf({ do: 'point', what: 'Delete account' }), 'press “Delete account”');
+  });
+  atest('screen: pointer in a corner is an emergency stop; using the mouse pauses and asks', async () => {
+    const items = [{ ref: 1, kind: 'button', label: 'Bold' }];
+    const scr = { did: [], focus: async () => {}, snapshot: async () => ({ title: 'Doc', app: 'word', items }), settle: async () => {}, show: () => {}, click: async it => scr.did.push(it.label) };
+    let state = '';
+    const guard = { check: () => state, reset: () => { if (state === 'moved') state = ''; }, acting: () => {} };
+    let n = 0;
+    const think = async () => { n++; if (n === 2) state = 'stop'; return '{"do":"click","ref":1}'; };
+    const out = await S.operate({ goal: 'bold' }, { screen: scr, guard, think, approve: async () => true, askEach: false });
+    assert.match(out, /Stopped: you moved the pointer into a corner\. One step done\./); assert.deepEqual(scr.did, ['Bold']);
+    state = 'moved'; scr.did.length = 0; const asked = [];
+    const out2 = await S.operate({ goal: 'bold' }, { screen: scr, guard: { ...guard, check: () => state, reset: () => {} }, think: async () => '{"do":"click","ref":1}', approve: async (t, short) => { asked.push(short); return false; }, askEach: false });
+    assert.equal(out2, 'Okay, you have it. I stopped.'); assert.deepEqual(asked, ['carry on']); assert.deepEqual(scr.did, []);
+    const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(m, /function mouseGuard\(\)/); assert.match(m, /screen: scr \|\| realScreen\(\), guard,/); assert.match(m, /function gridded\(jpeg\)/);
+    assert.match(S.SCREEN_PS.clickAt(500, 250), /PrimaryScreen\.Bounds/); assert.match(S.SCREEN_PS.clickAt(5000, -3), /\* 1000 \/ 1000.*\* 0 \/ 1000/s);
+  });
+}
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

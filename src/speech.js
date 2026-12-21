@@ -4,6 +4,7 @@ const path = require('path');
 const { synthesize, genderOf } = require('./voice');
 const { splitSentences } = require('./lag');
 const lang = require('./lang');
+const { order: hearingOrder } = require('./localhear');
 
 function psFile(scriptsDir, name, env) {
   return spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, name)],
@@ -38,7 +39,7 @@ function callAppsFrom(lines) {
 }
 
 // onTalking(kind): 'natural' or 'windows' while his voice plays, null when it stops (the overlay listens for you talking over him).
-function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalking = () => {}) {
+function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalking = () => {}, local = null) {
   let speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null, epoch = 0;
 
   function windowsVoice(text) {
@@ -202,7 +203,28 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     return e;
   }
   // purpose 'wake': a clip checked for his name. Groq only, and heard once (no language re-check): half the calls.
-  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm', purpose = 'command' } = {}) {
+  // pcm (16 kHz samples of the same clip) lets hearing on this PC take it: first for wake checks, and whenever
+  // online hearing is rate-limited, failing or has no key (src/localhear.js).
+  const localReady = pcm => Boolean(local && pcm && pcm.length && local.isReady() && getConfig().localHearing !== false);
+  async function transcribe(buffer, { name = 'speech.webm', type = 'audio/webm', purpose = 'command', pcm = null } = {}) {
+    const cfg = getConfig();
+    const plan = hearingOrder(cfg, purpose, { onlineUsable: hasKey() && available(purpose).length > 0, localReady: localReady(pcm) });
+    if (!plan.includes('local')) return transcribeOnline(buffer, { name, type, purpose });
+    let last = null;
+    for (const step of plan) {
+      try {
+        if (step === 'online') return await transcribeOnline(buffer, { name, type, purpose });
+        const t0 = Date.now();
+        let text = await local.transcribe(pcm);
+        if (notSpeech(text)) { if (text) log('ignored noise: ' + JSON.stringify(text.slice(0, 60))); text = ''; }
+        lastEngine = 'this PC (parakeet)';
+        if (purpose !== 'wake') log(`hearing: heard on this PC in ${Date.now() - t0} ms`);
+        return text;
+      } catch (e) { last = e; log(`hearing: ${step === 'local' ? 'this PC' : 'online'} failed: ${e.message}`); }
+    }
+    throw last || restingError();
+  }
+  async function transcribeOnline(buffer, { name, type, purpose }) {
     const cfg = getConfig();
     const file = { name, type };
     if (cfg.language && cfg.language !== 'auto') return (await whisper(buffer, file, cfg.language, purpose)).text;
@@ -220,9 +242,9 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
   }
   const hasKey = () => { const c = getConfig(); return Boolean(c.groqApiKey || c.openaiApiKey) && c.transcription !== 'windows'; };
   // Online hearing is usable now: a key is set and at least one engine isn't resting after a 429.
-  const hasWhisper = () => hasKey() && available('command').length > 0;
+  const hasWhisper = () => (hasKey() && available('command').length > 0) || localReady([0]);
   // Every online engine is rate-limited: Windows' offline listener hears him until restUntil().
-  const isResting = (purpose = 'command') => hasKey() && hearingEngines(getConfig(), purpose).length > 0 && available(purpose).length === 0;
+  const isResting = (purpose = 'command') => !localReady([0]) && hasKey() && hearingEngines(getConfig(), purpose).length > 0 && available(purpose).length === 0;
   const restUntil = (purpose = 'command') => Math.min(...hearingEngines(getConfig(), purpose).map(e => resting[e.id] || 0));
 
   // Which call apps are holding the microphone right now?

@@ -142,7 +142,10 @@
         group('Speech to text', [
           row('Groq key <span class="tag cy">free · recommended</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
           row('OpenAI key', 'Optional. Used if there’s no Groq key. Also enables the OpenAI voice.', key('openaiApiKey', 'openai')),
-          row('Use', '', select('transcription', [['auto', 'Best available'], ['groq', 'Groq Whisper'], ['openai', 'OpenAI Whisper'], ['windows', 'Windows only (offline)']])),
+          row('Hear on this PC', (C.localHearing && C.localHearing.ready)
+            ? 'Ready. Wake checks are heard here (no Groq quota used), and if Groq or OpenAI stop answering, he still hears you. Nothing leaves the PC. English only.'
+            : C.packaged ? `Downloads a 490 MB speech model once, in the background${C.localHearing && C.localHearing.error ? ` (last try: ${esc(C.localHearing.error)})` : ''}. Then he hears you even without the internet or Groq. English only.` : 'Available in the installed app.', toggle('localHearing')),
+          row('Use', '', select('transcription', [['auto', 'Best available'], ['local', 'This PC first (offline)'], ['groq', 'Groq Whisper'], ['openai', 'OpenAI Whisper'], ['windows', 'Windows only (offline)']])),
           row('Language you speak', 'Auto checks each sentence: English stays English, Telugu and Hindi are kept in their own script. Never translated.', select('language', [['auto', 'Auto-detect'], ['en', 'English'], ['te', 'Telugu'], ['hi', 'Hindi']]))
         ])
       ].join('');

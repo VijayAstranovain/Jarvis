@@ -65,7 +65,10 @@ const player = {
 };
 // While his voice plays, the overlay listens (echo-cancelled) for you talking over him (#10).
 const canInterrupt = () => cfg.interruptByVoice !== false && cfg.speakReplies !== false && !quiet() && !sleeping;
-const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player, kind => send('talking', { kind: kind && canInterrupt() ? kind : null }));
+// Hearing on this PC (Parakeet, offline): wake checks cost no Groq quota, and he still hears you when Groq says 429.
+const { createLocalHearing } = require('./src/localhear');
+const localHearing = createLocalHearing({ dir: store.dir, log });
+const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player, kind => send('talking', { kind: kind && canInterrupt() ? kind : null }), localHearing);
 // What he said lately, so a clip of his own voice coming back through the mic is recognised and ignored.
 let spokeLately = { text: '', at: 0 }, bargeCapturing = false;
 const rememberSpoken = text => { const fresh = Date.now() - spokeLately.at < 60000; spokeLately = { text: ((fresh ? spokeLately.text + ' ' : '') + text).slice(-1200), at: Date.now() }; };
@@ -912,21 +915,58 @@ function realScreen() {
     text: t => ps(screenOp.SCREEN_PS.keys(target, actions.sendKeysEscape(t))),
     settle: () => wait(800),
     look: goal => look('screen', `Describe the app window in front so someone can operate it to: ${goal}. Name the buttons, boxes and menus you can see.`),
+    // No readable buttons: a screenshot with a faint grid, and he points at the spot (0–1000 across and down).
+    see: async prompt => { const jpeg = gridded(await captureScreen()); setState('thinking'); return brain.see(prompt, jpeg, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, 'screen', { raw: true }); },
+    clickAt: (x, y) => ps(screenOp.SCREEN_PS.clickAt(x, y), 30000),
     show: t => send('working', t)
+  };
+}
+// Faint lines every tenth of the screen, so the model can say where things are (Opensky reports it helps aim).
+function gridded(jpeg) {
+  try {
+    const img = nativeImage.createFromBuffer(jpeg), { width: w, height: h } = img.getSize(), px = img.toBitmap();
+    const line = (i) => { px[i] = (px[i] + 255) >> 1; px[i + 1] = px[i + 1] >> 1; px[i + 2] = (px[i + 2] + 255) >> 1; };   // faint magenta
+    for (let k = 1; k < 10; k++) {
+      const x = Math.round(w * k / 10), y = Math.round(h * k / 10);
+      for (let r = 0; r < h; r++) line((r * w + x) * 4);
+      for (let c = 0; c < w; c++) line((y * w + c) * 4);
+    }
+    return nativeImage.createFromBitmap(px, { width: w, height: h }).toJPEG(85);
+  } catch (e) { log('screen grid: ' + e.message); return jpeg; }
+}
+// Emergency stop while he works in an app: pointer into any screen corner stops him; using the mouse yourself pauses him.
+function mouseGuard() {
+  let base = null, corner = false, acting = false, timer = null;
+  const at = () => screen.getCursorScreenPoint();
+  const inCorner = p => screen.getAllDisplays().some(d => { const b = d.bounds, e = 4; const L = p.x <= b.x + e, R = p.x >= b.x + b.width - 1 - e, T = p.y <= b.y + e, B = p.y >= b.y + b.height - 1 - e; return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height && (L || R) && (T || B); });
+  const tick = () => { try { const p = at(); if (inCorner(p)) { if (!corner) log('screen: pointer in a corner, emergency stop'); corner = true; } } catch {} };
+  return {
+    start() { timer = setInterval(tick, 120); this.reset(); },
+    end() { clearInterval(timer); timer = null; },
+    reset() { try { base = at(); } catch { base = null; } },
+    acting(on) { acting = on; },
+    check() {
+      tick();
+      if (corner) return 'stop';
+      if (acting || !base) return '';
+      try { const p = at(); return Math.abs(p.x - base.x) + Math.abs(p.y - base.y) > 40 ? 'moved' : ''; } catch { return ''; }
+    }
   };
 }
 let operating = false;
 async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn, askEach } = {}) {
   if (operating) throw new Error("I'm already working in an app.");
   operating = true;
+  const guard = scr || process.platform !== 'win32' ? null : mouseGuard();
   try {
+    if (guard) guard.start();
     return await screenOp.operate({ goal, app }, {
-      screen: scr || realScreen(), log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach !== false,
+      screen: scr || realScreen(), guard, log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach !== false,
       think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
       approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
       yourTurn: yourTurn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
     });
-  } finally { operating = false; }
+  } finally { operating = false; if (guard) guard.end(); }
 }
 if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), hiring, setHireThink: f => { hireThink = f; }, setHireBook: f => { hireBook = f; }, analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
@@ -1464,12 +1504,13 @@ function registerHotkey() {
 // have a video call" is one request. Without a key, or when Groq keeps failing, Windows' offline listener takes over.
 const wakeBudget = wakeword.createBudget(), wakeFallback = wakeword.createFallback(), wakeArm = wakeword.createArm();
 const groqHearing = () => Boolean(cfg.groqApiKey) && !['openai', 'windows'].includes(cfg.transcription);
-function smartWakeOn() { return Boolean(cfg.wakeWord && !wakeMuted && cfg.smartWake !== false && groqHearing() && !wakeFallback.paused() && !speech.isResting('wake')); }
+const localHearingOn = () => cfg.localHearing !== false && localHearing.isReady();
+function smartWakeOn() { return Boolean(cfg.wakeWord && !wakeMuted && cfg.smartWake !== false && (groqHearing() || localHearingOn()) && !wakeFallback.paused() && !speech.isResting('wake')); }
 function startWakeWord() {
   speech.stopWake();
   if (!cfg.wakeWord) log('wake word is off in Settings');
   else if (wakeMuted) log('wake word muted');
-  else if (smartWakeOn()) log('wake word: accurate (Whisper checks speech for "' + (cfg.wakeName || 'Jarvis') + '")');
+  else if (smartWakeOn()) log(`wake word: accurate (${localHearingOn() ? 'this PC' : 'Whisper'} checks speech for "${cfg.wakeName || 'Jarvis'}")`);
   else speech.startWake(c => wake('wake-word', c), cfg.wakeName || 'Jarvis');
   if (win) pushMode();
 }
@@ -1483,13 +1524,14 @@ async function onWakeClip(s) {
   if (!armed && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
   // Only short phrases are checked for his name; long talk, TV and music would use up the hearing budget.
   if (!wakeword.worthHearing(s, { armed })) { log(`wake clip ignored: ${Math.round(s.voicedMs / 100) / 10} s of speech is too long to be a call`); return; }
-  if (!wakeBudget.take()) {
+  const wakeFree = localHearing.isReady() && cfg.localHearing !== false && s.pcm;   // heard on this PC: no quota to save
+  if (!wakeFree && !wakeBudget.take()) {
     if (wakeBudget.dayFull() && wakeFallback.fail(Date.now(), true)) { log('wake word: today\'s share of Groq for wake checks is used, Windows listens for now'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
     else log(`wake clip skipped: hourly share of hearing for wake checks is used (${wakeBudget.usedThisHour()} this hour)`);
     return;
   }
   let text = '';
-  try { text = String(await speech.transcribe(Buffer.from(s.bytes), { purpose: 'wake' }) || '').trim(); wakeFallback.ok(); }
+  try { text = String(await speech.transcribe(Buffer.from(s.bytes), { purpose: 'wake', pcm: s.pcm ? Float32Array.from(s.pcm) : null }) || '').trim(); wakeFallback.ok(); }
   catch (e) {
     log('wake check failed: ' + e.message);
     if (wakeFallback.fail(Date.now(), /\b(401|403|429)\b|quota|limit|invalid/i.test(e.message))) { log('wake word: Groq is failing, Windows listens for the next 10 minutes'); startWakeWord(); setTimeout(startWakeWord, 10 * 60000 + 1000); }
@@ -1575,7 +1617,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     // Too faint to be him talking to Jarvis (a video in another room, people far away): Whisper only invents words from that.
     const meta = lastMeta; lastMeta = null;
     if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.012)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
-    const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
+    const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes), { pcm: clip })]);
     log(`transcribed (heard by ${speech.lastEngine()}): ` + JSON.stringify(String(text || '').slice(0, 200)));
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.
     if (learner.active()) {
@@ -1629,7 +1671,8 @@ ipcMain.on('barge-audio', async (_e, bytes) => {
   if (!speech.hasWhisper()) return;
   try {
     lag.mark('stopped'); setState('thinking');
-    const [who, raw] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes))]);
+    const bargePcm = lastPcm && Date.now() - lastPcm.t < 8000 ? Float32Array.from(lastPcm.p) : null;
+    const [who, raw] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes), { pcm: bargePcm })]);
     const text = String(raw || '').trim();
     log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
     if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
@@ -1706,7 +1749,7 @@ const SETTING_TYPES = {
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', localHearing: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
 };
@@ -1815,7 +1858,7 @@ function setupAccountsIpc() {
   h('config', () => {
     const safe = {};
     for (const [k, v] of Object.entries(cfg)) if (!SECRET_KEYS.includes(k)) safe[k] = v;
-    return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged,
+    return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged, localHearing: { ready: localHearing.isReady(), error: localHearing.lastError() },
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
       leads: leadStore.list().slice(-60).reverse(),
@@ -1846,7 +1889,7 @@ function setupAccountsIpc() {
       else next[k] = String(v ?? '').slice(0, 200);
     }
     const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel', 'codexModel'].some(k => next[k] !== cfg[k]);
-    const wakeChanged = ['wakeWord', 'smartWake', 'wakeName', 'groqApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
+    const wakeChanged = ['wakeWord', 'smartWake', 'localHearing', 'wakeName', 'groqApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();
     if (brainChanged) { live.stop(); if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); }   // ready again before you speak
@@ -2001,6 +2044,10 @@ app.whenReady().then(() => {
   startWakeWord();
   restartRadar();
   setupUpdates();
+  // Hearing on this PC: fetch the model once in the background (a minute after start, so start-up stays quick).
+  const fetchLocalHearing = () => { if (cfg.localHearing !== false && app.isPackaged && !localHearing.installed()) localHearing.install().then(ok => { if (ok) startWakeWord(); }); };
+  setTimeout(fetchLocalHearing, 60000);
+  setInterval(fetchLocalHearing, 6 * 3600000);
   startNotifications();
   setInterval(pollCalls, 10000);
   if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); setInterval(() => sayHeld().catch(e => log('held: ' + e.message)), 60000); }
