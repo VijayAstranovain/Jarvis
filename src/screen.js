@@ -20,6 +20,7 @@ const OFF_LIMITS = /\b(jarvis|electron|credential|windows security|user account 
 function riskOf(step, item) {
   if (!step) return '';
   if (step.do === 'click' && item && (RISKY_WORDS.test(item.label || '') || /^(ok|yes)$/i.test(String(item.label || '').trim()))) return `press “${clip(item.label, 60)}”`;
+  if (step.do === 'point' && (RISKY_WORDS.test(step.what || '') || /^(ok|yes)$/i.test(String(step.what || '').trim()))) return `press “${clip(step.what, 60)}”`;
   if (step.do === 'keys' && RISKY_KEYS.test(String(step.combo || '').replace(/\s+/g, ''))) return `press ${String(step.combo).replace(/\s+/g, '')}`;
   return '';
 }
@@ -47,6 +48,26 @@ Choose the ONE next step. Reply with only JSON, one of:
 Rules: only use refs from the list. Do not save, send, delete or close unless the goal says so. Never invent details: ask. If the goal is reached, say done.`;
 }
 
+// When the window lists nothing usable (games, canvas apps, some installers), he looks at a screenshot with a faint
+// grid every 100 units and picks a point on it, 0–1000 across and down the whole screen (idea from Opensky, MIT).
+function pointPrompt(goal, snap, history, name = 'sir') {
+  return `You are Jarvis, operating a Windows app for ${name}, one step at a time, by looking at this screenshot of the whole screen.
+Faint grid lines are drawn every 100 units; positions run 0–1000 left to right (x) and 0–1000 top to bottom (y).
+Goal: ${goal}
+Window in front: ${clip(snap.title, 100)} (${clip(snap.app, 40)})
+
+Steps done so far:
+${history.length ? history.map((h, i) => `${i + 1}. ${h}`).join('\n') : '(none yet)'}
+
+Choose the ONE next step. Reply with only JSON, one of:
+{"do":"point","x":N,"y":N,"what":"the visible name of the thing you click, e.g. New file button","say":"a few words"}
+{"do":"keys","combo":"ctrl+n | tab | enter | alt | f2 ...","say":"..."}
+{"do":"text","text":"...","say":"..."}              (types into whatever has focus; never a password)
+{"do":"done","answer":"one or two spoken sentences: what was done, or what you found"}
+{"do":"ask","question":"one short question, when you need a detail only ${name} knows"}
+Rules: point at the centre of the thing. Do not save, send, delete or close unless the goal says so. Never invent details: ask. If the goal is reached, say done.`;
+}
+
 function parseStep(raw) {
   const s = String(raw || '');
   const start = s.indexOf('{');
@@ -66,6 +87,7 @@ function describeStep(s, item) {
   const what = item ? `“${clip(item.label || item.kind, 50)}”` : '';
   switch (s.do) {
     case 'click': return `Click ${what}`;
+    case 'point': return `Click “${clip(s.what || 'that spot', 50)}”`;
     case 'type': return `Type “${clip(s.text, 40)}” into ${what}`;
     case 'keys': return `Press ${String(s.combo || '').replace(/\s+/g, '')}`;
     case 'text': return `Type “${clip(s.text, 40)}”`;
@@ -75,24 +97,44 @@ function describeStep(s, item) {
 const past = t => t.replace(/^Click/, 'Clicked').replace(/^Type/, 'Typed').replace(/^Press/, 'Pressed');
 
 // askEach: his OK before every click or keystroke (the default). Risky steps ask even when it is off.
-async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS }) {
+// guard (optional): watches the mouse while he works. 'stop' = the pointer went into a screen corner (emergency stop);
+// 'moved' = you used the mouse yourself, so he pauses and asks before going on. Never checked while a card waits for you.
+const valid = n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= 1000;
+async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS }) {
   if (!String(goal || '').trim()) throw new Error('What should I do on the screen?');
   if (OFF_LIMITS.test(app)) throw new Error("I don't drive that window.");
   const history = [];
   await screen.focus(app);
   let bad = 0;
+  const stopped = () => { screen.show('Stopped'); return `Stopped: you moved the pointer into a corner.${history.length ? ` ${history.length === 1 ? 'One step' : history.length + ' steps'} done.` : ''}`; };
+  // true = carry on; false = he said stop; 'stop' = emergency stop
+  const watch = async () => {
+    const g = guard ? guard.check() : '';
+    if (g === 'stop') return 'stop';
+    if (g !== 'moved') return true;
+    screen.show('Paused: you used the mouse');
+    const go = await approve('You used the mouse, so I paused. Shall I carry on?', 'carry on');
+    if (guard) guard.reset();
+    return go;
+  };
+  if (guard) guard.reset();
   for (let n = 0; n < maxSteps; n++) {
+    let w = await watch();
+    if (w === 'stop') return stopped();
+    if (!w) { screen.show('Stopped'); return 'Okay, you have it. I stopped.'; }
     const snap = await screen.snapshot();
     if (!snap || OFF_LIMITS.test(`${snap.title} ${snap.app}`)) return `I don't drive ${snap && snap.title ? clip(snap.title, 40) : 'that window'}. Bring the app you want to the front and ask again.`;
-    if (!(snap.items || []).length && screen.look && !snap.seen) snap.seen = await screen.look(goal).catch(() => '');
-    const step = parseStep(await think(stepPrompt(goal, snap, history, name)));
+    const pointing = !(snap.items || []).length && Boolean(screen.see);
+    if (!(snap.items || []).length && !pointing && screen.look && !snap.seen) snap.seen = await screen.look(goal).catch(() => '');
+    const step = parseStep(pointing ? await screen.see(pointPrompt(goal, snap, history, name)) : await think(stepPrompt(goal, snap, history, name)));
     if (!step) { if (++bad >= 2) throw new Error("I couldn't work out that window."); continue; }
     const item = Number.isFinite(step.ref) ? (snap.items || []).find(i => i.ref === step.ref) : null;
     log(`screen step ${n + 1}: ${JSON.stringify(step).slice(0, 200)}`);
     if (step.do === 'done') { screen.show('Done'); return clip(step.answer || 'Done.', 400); }
     if (step.do === 'ask') return clip(step.question || 'What should I fill in?', 300);
     if (['click', 'type'].includes(step.do) && !item) { history.push(`(tried ref ${step.ref}, which is not in the window)`); if (++bad >= 3) throw new Error('The window kept changing under me.'); continue; }
-    if (!['click', 'type', 'keys', 'text'].includes(step.do)) { history.push(`(unknown step "${step.do}")`); if (++bad >= 3) throw new Error("I couldn't work out that window."); continue; }
+    if (step.do === 'point' && (!pointing || !valid(step.x) || !valid(step.y))) { history.push('(pointed outside the screen)'); if (++bad >= 3) throw new Error("I couldn't find it on the screen."); continue; }
+    if (!['click', 'type', 'keys', 'text', 'point'].includes(step.do)) { history.push(`(unknown step "${step.do}")`); if (++bad >= 3) throw new Error("I couldn't work out that window."); continue; }
     if ((step.do === 'type' && item && (item.secret || SECRET.test(item.label))) || (step.do === 'text' && SECRET.test(`${step.say || ''} ${snap.focused || ''}`))) {
       history.push(`(did not type into "${clip(item ? item.label : 'that box', 40)}": ${name} types secrets himself)`);
       const ok = yourTurn ? await yourTurn(`Please type it into “${clip(item ? item.label : 'the box', 40)}” yourself. Tap Done when it's in.`) : false;
@@ -106,16 +148,23 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, l
       const card = `In ${clip(snap.title || snap.app, 60)}: ${label}${risk ? '\n\nThis can change or send something.' : ''}${history.length ? `\n\nDone so far:\n${history.slice(-5).map(h => '• ' + h).join('\n')}` : ''}`;
       const ok = await approve(card, label.charAt(0).toLowerCase() + label.slice(1));
       if (!ok) { screen.show('Stopped'); return history.length ? `Okay, I stopped there. ${history.length === 1 ? 'One step' : history.length + ' steps'} done.` : 'Okay, I left it.'; }
+      if (guard) guard.reset();   // tapping Allow moved the mouse: that's not him taking over
     }
+    w = await watch();
+    if (w === 'stop') return stopped();
+    if (!w) { screen.show('Stopped'); return 'Okay, you have it. I stopped.'; }
     screen.show(clip(step.say, 80) || label);
+    if (guard && guard.acting) guard.acting(true);   // his own clicks move the pointer: not counted as you
     try {
       if (step.do === 'click') await screen.click(item);
+      else if (step.do === 'point') await screen.clickAt(Number(step.x), Number(step.y));
       else if (step.do === 'type') await screen.type(item, String(step.text ?? ''));
       else if (step.do === 'keys') await screen.keys(String(step.combo || ''));
       else await screen.text(String(step.text ?? ''));
       history.push(past(label));
     } catch (e) { history.push(`${label} failed: ${clip(e.message, 80)}`); }
     await screen.settle();
+    if (guard) { if (guard.acting) guard.acting(false); if (guard.check() === 'stop') return stopped(); guard.reset(); }
   }
   screen.show('Paused: too many steps');
   return `I took ${maxSteps} steps and stopped there. Tell me what's next.`;
@@ -225,6 +274,13 @@ function JTarget($want){
 
 const psq = s => `'${String(s).replace(/'/g, "''")}'`;
 const SCREEN_PS = {
+  // A point 0–1000 across and down the primary screen, measured in this same process so the DPI scale matches.
+  clickAt: (x, y) => `${PS_HEAD}
+Add-Type -AssemblyName System.Windows.Forms
+$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$px=[int]($b.X + $b.Width * ${Math.max(0, Math.min(1000, Number(x) || 0))} / 1000); $py=[int]($b.Y + $b.Height * ${Math.max(0, Math.min(1000, Number(y) || 0))} / 1000)
+[void][JW]::SetCursorPos($px,$py); Start-Sleep -Milliseconds 80
+[JW]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [JW]::mouse_event(4,0,0,0,[UIntPtr]::Zero); 'OK'`,
   focus: app => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { if (${psq(app)}) { Start-Process ${psq(app)}; Start-Sleep -Milliseconds 2500; $h=JTarget ${psq(app)} } }
@@ -251,4 +307,4 @@ if ($r -eq 'FOCUS') { Start-Sleep -Milliseconds 150; Add-Type -AssemblyName Syst
 'OK'`
 };
 
-module.exports = { operate, riskOf, parseStep, stepPrompt, windowForPrompt, describeStep, SCREEN_PS, OFF_LIMITS, MAX_STEPS };
+module.exports = { operate, riskOf, parseStep, stepPrompt, pointPrompt, windowForPrompt, describeStep, SCREEN_PS, OFF_LIMITS, MAX_STEPS };

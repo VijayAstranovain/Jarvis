@@ -82,6 +82,9 @@ jobs:
         run: node test/live-cloud.js
       - name: Knows who is speaking (real voice model, two Windows voices)
         run: node test/voiceprint-live.js
+      - name: Hears on this PC (real Parakeet model, two Windows voices, no online service)
+        if: always()
+        run: node test/localhear-live.js
       - name: Knows who is at the PC (real face models, a real photo)
         if: always()
         run: node test/faces-live.js
