@@ -17,6 +17,12 @@ const check = async (name, fn) => {
   for (let attempt = 0; ; attempt++) {
     try { await fn(); console.log('PASS ' + name + (attempt ? ' (after waiting out a per-minute limit)' : '')); return; } catch (e) {
       if (/\b429\b.*(per day|tokens per d|TPD|quota)/i.test(e.message)) { console.log('SKIP ' + name + ': free daily quota used up'); return; }
+      // Groq's free tier caps one request's size per minute below Jarvis's full instructions: in the app Groq's turn
+      // goes to OpenRouter (thinkCloud), so this is a limit of the free plan, not a fault. Reported, not failed.
+      if (/\b413\b.*Request too large.*tokens per minute/i.test(e.message)) { console.log('SKIP ' + name + ': Groq free tier is too small for the full instructions (the app uses OpenRouter for these)'); return; }
+      // A provider's own outage ("temporarily unavailable") is retried once after a pause.
+      if (!attempt && /\b(502|503)\b/.test(e.message)) { console.log(`NOTE ${name}: provider outage, trying again in 20 s`); await new Promise(r => setTimeout(r, 20000)); continue; }
+      if (attempt && /\b(502|503)\b.*temporarily unavailable/i.test(e.message)) { console.log('SKIP ' + name + ': provider outage (temporarily unavailable)'); return; }
       if (!attempt && /\b429\b/.test(e.message) && !e.perDay) { const ms = Math.min(65000, Math.max(20000, Number(e.retryMs) || 0) + 2000); console.log(`NOTE ${name}: per-minute limit, waiting ${Math.round(ms / 1000)} s`); await new Promise(r => setTimeout(r, ms)); continue; }
       failed++; console.log('FAIL ' + name + ': ' + e.message); return;
     }
