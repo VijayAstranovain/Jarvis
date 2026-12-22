@@ -27,25 +27,32 @@ function riskOf(step, item) {
 
 function windowForPrompt(snap) {
   const items = (snap.items || []).map(i => `[${i.ref}] ${i.kind}: ${clip(i.label, 70) || '(no name)'}${i.value ? ` = “${clip(i.value, 40)}”` : ''}${i.enabled === false ? ' (greyed out)' : ''}`);
-  return `Window: ${clip(snap.title, 100)} (${clip(snap.app, 40)})\n${snap.seen ? `What the screen shows: ${clip(snap.seen, 800)}\n` : ''}\nThings you can use:\n${items.join('\n') || '(nothing readable: use keys, or ask)'}`;
+  return `Window: ${clip(snap.title, 100)} (${clip(snap.app, 40)})\n${snap.seen ? `What the screen shows: ${clip(snap.seen, 800)}\n` : ''}\n${snap.ocr ? 'Text read off the screen (this app has no readable buttons):' : 'Things you can use:'}\n${items.join('\n') || '(nothing readable: use keys, or ask)'}`;
 }
 
-function stepPrompt(goal, snap, history, name = 'sir') {
+// Saved logins (Accounts › Logins): he sees the name and user name, never the password. The app types it.
+function loginsForPrompt(logins = []) {
+  if (!logins.length) return '';
+  return `\nSaved logins (you never see passwords; the app types them):\n${logins.map(l => `- ${clip(l.label, 40)}${l.user ? ` (user ${clip(l.user, 40)})` : ''}${l.site ? ` for ${clip(l.site, 50)}` : ''}`).join('\n')}\n`;
+}
+
+function stepPrompt(goal, snap, history, name = 'sir', logins = []) {
   return `You are Jarvis, operating a Windows desktop app for ${name}, one step at a time. Goal: ${goal}
 
 Steps done so far:
 ${history.length ? history.map((h, i) => `${i + 1}. ${h}`).join('\n') : '(none yet)'}
 
 ${windowForPrompt(snap)}
-
+${loginsForPrompt(logins)}
 Choose the ONE next step. Reply with only JSON, one of:
 {"do":"click","ref":N,"say":"what you are doing, a few words"}
 {"do":"type","ref":N,"text":"...","say":"..."}      (fills a box; never a password)
 {"do":"keys","combo":"ctrl+n | tab | enter | alt | f2 ...","say":"..."}
 {"do":"text","text":"...","say":"..."}              (types into whatever has focus)
 {"do":"done","answer":"one or two spoken sentences: what was done, or what you found"}
-{"do":"ask","question":"one short question, when you need a detail only ${name} knows"}
-Rules: only use refs from the list. Do not save, send, delete or close unless the goal says so. Never invent details: ask. If the goal is reached, say done.`;
+{"do":"ask","question":"one short question, when you need a detail only ${name} knows"}${logins.length ? `
+{"do":"login","ref":N,"account":"name of a saved login","part":"username or password","say":"..."}   (the app types it; ${name} is asked first)` : ''}
+Rules: only use refs from the list. "text" items were read from the screen's pixels: click them, then type with "text". Do not save, send, delete or close unless the goal says so. Never invent details: ask. If the goal is reached, say done.`;
 }
 
 // When the window lists nothing usable (games, canvas apps, some installers), he looks at a screenshot with a faint
@@ -100,7 +107,7 @@ const past = t => t.replace(/^Click/, 'Clicked').replace(/^Type/, 'Typed').repla
 // guard (optional): watches the mouse while he works. 'stop' = the pointer went into a screen corner (emergency stop);
 // 'moved' = you used the mouse yourself, so he pauses and asks before going on. Never checked while a card waits for you.
 const valid = n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= 1000;
-async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS }) {
+async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, logins = [], secretFor = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS }) {
   if (!String(goal || '').trim()) throw new Error('What should I do on the screen?');
   if (OFF_LIMITS.test(app)) throw new Error("I don't drive that window.");
   const history = [];
@@ -124,16 +131,43 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
     if (!w) { screen.show('Stopped'); return 'Okay, you have it. I stopped.'; }
     const snap = await screen.snapshot();
     if (!snap || OFF_LIMITS.test(`${snap.title} ${snap.app}`)) return `I don't drive ${snap && snap.title ? clip(snap.title, 40) : 'that window'}. Bring the app you want to the front and ask again.`;
+    // No readable controls: read the words off the screen with Windows' own OCR (offline) and number them, so he
+    // picks an exact word instead of guessing a spot (idea from AutoCua, MIT). Only if that finds nothing, he points.
+    if (!(snap.items || []).length && screen.read) {
+      const words = await screen.read().catch(e => { log('screen ocr: ' + e.message); return []; });
+      if (words.length) { snap.items = words.slice(0, 120).map((w, i) => ({ ref: i + 1, kind: 'text', label: w.text, x: w.x, y: w.y, ocr: true })); snap.ocr = true; }
+    }
     const pointing = !(snap.items || []).length && Boolean(screen.see);
     if (!(snap.items || []).length && !pointing && screen.look && !snap.seen) snap.seen = await screen.look(goal).catch(() => '');
-    const step = parseStep(pointing ? await screen.see(pointPrompt(goal, snap, history, name)) : await think(stepPrompt(goal, snap, history, name)));
+    const step = parseStep(pointing ? await screen.see(pointPrompt(goal, snap, history, name)) : await think(stepPrompt(goal, snap, history, name, logins)));
     if (!step) { if (++bad >= 2) throw new Error("I couldn't work out that window."); continue; }
     const item = Number.isFinite(step.ref) ? (snap.items || []).find(i => i.ref === step.ref) : null;
     log(`screen step ${n + 1}: ${JSON.stringify(step).slice(0, 200)}`);
     if (step.do === 'done') { screen.show('Done'); return clip(step.answer || 'Done.', 400); }
     if (step.do === 'ask') return clip(step.question || 'What should I fill in?', 300);
-    if (['click', 'type'].includes(step.do) && !item) { history.push(`(tried ref ${step.ref}, which is not in the window)`); if (++bad >= 3) throw new Error('The window kept changing under me.'); continue; }
+    if (['click', 'type', 'login'].includes(step.do) && !item) { history.push(`(tried ref ${step.ref}, which is not in the window)`); if (++bad >= 3) throw new Error('The window kept changing under me.'); continue; }
     if (step.do === 'point' && (!pointing || !valid(step.x) || !valid(step.y))) { history.push('(pointed outside the screen)'); if (++bad >= 3) throw new Error("I couldn't find it on the screen."); continue; }
+    // A saved login: always his OK first, naming the window; the value goes from the vault straight to the app.
+    if (step.do === 'login') {
+      const acct = logins.find(l => l.label.toLowerCase() === String(step.account || '').toLowerCase().trim());
+      const part = /pass/i.test(step.part || '') ? 'password' : 'username';
+      if (!acct || !secretFor) { history.push(`(no saved login called "${clip(step.account, 30)}")`); if (++bad >= 3) throw new Error("I don't have that login saved."); continue; }
+      const what = `type your saved ${acct.label} ${part} into “${clip(item.label, 40)}”`;
+      screen.show(`Needs your OK: ${what}`);
+      const ok = await approve(`In ${clip(snap.title || snap.app, 60)}: ${what.charAt(0).toUpperCase() + what.slice(1)}.\n\nCheck this is really ${acct.site || acct.label} before you allow it.`, what);
+      if (!ok) { screen.show('Stopped'); return 'Okay, I left the login to you.'; }
+      if (guard) guard.reset();
+      const value = await secretFor(acct.label, part);
+      if (!value) { history.push(`(the saved ${acct.label} login has no ${part})`); continue; }
+      if (guard && guard.acting) guard.acting(true);
+      try {
+        if (item.ocr) { await screen.clickPx(item.x, item.y); await screen.textSecret(value); } else await screen.typeSecret(item, value);
+        history.push(`Typed the saved ${acct.label} ${part} into “${clip(item.label, 40)}”`);
+      } catch (e) { history.push(`Typing the ${acct.label} ${part} failed: ${clip(e.message, 60)}`); }
+      await screen.settle();
+      if (guard) { if (guard.acting) guard.acting(false); if (guard.check() === 'stop') return stopped(); guard.reset(); }
+      continue;
+    }
     if (!['click', 'type', 'keys', 'text', 'point'].includes(step.do)) { history.push(`(unknown step "${step.do}")`); if (++bad >= 3) throw new Error("I couldn't work out that window."); continue; }
     if ((step.do === 'type' && item && (item.secret || SECRET.test(item.label))) || (step.do === 'text' && SECRET.test(`${step.say || ''} ${snap.focused || ''}`))) {
       history.push(`(did not type into "${clip(item ? item.label : 'that box', 40)}": ${name} types secrets himself)`);
@@ -156,7 +190,9 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
     screen.show(clip(step.say, 80) || label);
     if (guard && guard.acting) guard.acting(true);   // his own clicks move the pointer: not counted as you
     try {
-      if (step.do === 'click') await screen.click(item);
+      if (step.do === 'click' && item.ocr) await screen.clickPx(item.x, item.y);
+      else if (step.do === 'type' && item.ocr) { await screen.clickPx(item.x, item.y); await screen.text(String(step.text ?? '')); }
+      else if (step.do === 'click') await screen.click(item);
       else if (step.do === 'point') await screen.clickAt(Number(step.x), Number(step.y));
       else if (step.do === 'type') await screen.type(item, String(step.text ?? ''));
       else if (step.do === 'keys') await screen.keys(String(step.combo || ''));
@@ -187,6 +223,9 @@ public class JW {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
 }
 public class JItem { public int Ref; public string Kind = "", Label = "", Value = ""; public bool Enabled = true, Secret, Visible; public int X, Y; internal IAccessible Acc; internal object Child; }
@@ -273,7 +312,56 @@ function JTarget($want){
 `;
 
 const psq = s => `'${String(s).replace(/'/g, "''")}'`;
+// Windows' own OCR (Windows.Media.Ocr, offline) over the window in front, in real pixels (DPI aware), one line each.
+const OCR_PS = `
+[void][JW]::SetProcessDPIAware()
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$null=[Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime]
+$null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$asTask=([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+function Await($op, [Type]$t) { $task=$asTask.MakeGenericMethod($t).Invoke($null, @($op)); [void]$task.Wait(60000); $task.Result }
+$r=New-Object JW+RECT; [void][JW]::GetWindowRect($h,[ref]$r)
+$w=$r.R-$r.L; $hh=$r.B-$r.T
+if ($w -lt 20 -or $hh -lt 20) { '[]'; exit }
+$bmp=New-Object System.Drawing.Bitmap $w,$hh
+$g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.L,$r.T,0,0,$bmp.Size); $g.Dispose()
+$png=Join-Path $env:TEMP ('jarvis-ocr-' + [guid]::NewGuid().ToString('N') + '.png'); $bmp.Save($png,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+try {
+  $file=Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($png)) ([Windows.Storage.StorageFile])
+  $stream=Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+  $dec=Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $sb=Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $eng=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if (-not $eng) { $eng=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'en-US')) }
+  if (-not $eng) { throw 'Windows has no OCR language installed.' }
+  $res=Await ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+  $stream.Dispose()
+  $out=@(foreach ($line in $res.Lines) { $ws=@($line.Words); if (-not $ws.Count) { continue }
+    $x1=($ws | ForEach-Object { $_.BoundingRect.X } | Measure-Object -Minimum).Minimum; $y1=($ws | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
+    $x2=($ws | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum; $y2=($ws | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
+    [pscustomobject]@{ text=$line.Text; x=[int]($r.L + ($x1 + $x2) / 2); y=[int]($r.T + ($y1 + $y2) / 2) } })
+  ConvertTo-Json -InputObject $out -Compress
+} finally { Remove-Item $png -ErrorAction SilentlyContinue }`;
+
 const SCREEN_PS = {
+  ocr: app => `${PS_HEAD}
+$h=JTarget ${psq(app)}
+if ($h -eq [IntPtr]::Zero) { '[]'; exit }
+${OCR_PS}`,
+  // A point in real screen pixels (from the OCR above, also DPI aware).
+  clickPx: (x, y) => `${PS_HEAD}
+[void][JW]::SetProcessDPIAware()
+[void][JW]::SetCursorPos(${Math.round(Number(x) || 0)},${Math.round(Number(y) || 0)}); Start-Sleep -Milliseconds 80
+[JW]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [JW]::mouse_event(4,0,0,0,[UIntPtr]::Zero); 'OK'`,
+  // A saved login: the value comes in through the environment, never on the command line or in a log.
+  textSecret: app => `${PS_HEAD}
+$h=JTarget ${psq(app)}
+if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
+[void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
+$t=[string]$env:JARVIS_SECRET; $k=[regex]::Replace($t,'[+^%~(){}\\[\\]]',{ param($m) '{' + $m.Value + '}' })
+Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($k); 'OK'`,
   // A point 0–1000 across and down the primary screen, measured in this same process so the DPI scale matches.
   clickAt: (x, y) => `${PS_HEAD}
 Add-Type -AssemblyName System.Windows.Forms
@@ -298,13 +386,14 @@ $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { '{}'; exit }
 $items=@([JA]::Read($h) | ForEach-Object { [pscustomobject]@{ ref=$_.Ref; kind=$_.Kind; label=$_.Label; value=$_.Value; enabled=$_.Enabled; secret=$_.Secret; x=$_.X; y=$_.Y } })
 [pscustomobject]@{ title=(JName $h); app=(JProc $h); focused=''; total=[JA]::Seen; items=$items } | ConvertTo-Json -Depth 4 -Compress`,
-  act: (app, item, kind, text = '') => `${PS_HEAD}
+  act: (app, item, kind, text = '', { secret = false } = {}) => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
 [void][JW]::SetForegroundWindow($h)
-$r=[JA]::Do($h, ${psq(item.label || '')}, ${psq(item.kind || '')}, ${Number(item.x) || 0}, ${Number(item.y) || 0}, ${psq(kind)}, ${psq(text)})
-if ($r -eq 'FOCUS') { Start-Sleep -Milliseconds 150; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(require('./actions').sendKeysEscape(text))}) }
+${secret ? `$t=[string]$env:JARVIS_SECRET; $k=[regex]::Replace($t,'[+^%~(){}\\[\\]]',{ param($m) '{' + $m.Value + '}' })` : `$t=${psq(text)}; $k=${psq(require('./actions').sendKeysEscape(text))}`}
+$r=[JA]::Do($h, ${psq(item.label || '')}, ${psq(item.kind || '')}, ${Number(item.x) || 0}, ${Number(item.y) || 0}, ${psq(kind)}, $t)
+if ($r -eq 'FOCUS') { Start-Sleep -Milliseconds 150; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($k) }
 'OK'`
 };
 
-module.exports = { operate, riskOf, parseStep, stepPrompt, pointPrompt, windowForPrompt, describeStep, SCREEN_PS, OFF_LIMITS, MAX_STEPS };
+module.exports = { operate, riskOf, parseStep, stepPrompt, pointPrompt, loginsForPrompt, windowForPrompt, describeStep, SCREEN_PS, OFF_LIMITS, MAX_STEPS };

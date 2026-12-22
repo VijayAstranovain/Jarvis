@@ -258,6 +258,20 @@ $f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
         let after = null;
         try { const r = J.realScreen(); await r.focus('Smoke test form'); after = await r.snapshot(); } catch (e) { say('NOTE snapshot after: ' + e.message); }
         ok(out === 'Typed it.' && after && after.items.some(i => i.value === 'Ravi Kumar') && /CLICKED/.test(after.title), 'screen operator typed and clicked after each OK (' + out + (after ? ' · ' + after.title : '') + ')');
+        // Windows OCR reads the words off the same form, and a click on the word lands on the real button.
+        try {
+          const r = J.realScreen(); await r.focus('Smoke test form');
+          const words = await r.read();
+          say('NOTE OCR read: ' + JSON.stringify(words).slice(0, 300));
+          const bold = words.find(w => /bold/i.test(w.text));
+          ok(Boolean(bold), 'Windows OCR reads the words on a real window (' + words.map(w => w.text).join(' · ').slice(0, 120) + ')');
+          if (bold) { await r.clickPx(bold.x, bold.y); await wait(600); const s2 = await r.snapshot(); ok(/CLICKED/.test(s2.title), 'a click on a word read by OCR presses the real button'); }
+          // A saved login goes from the environment into the box; the script text never holds it.
+          const box = (await r.snapshot()).items.find(i => /Customer name/.test(i.label));
+          await r.typeSecret(box, 'p@ss+(w)rd'); await wait(400);
+          const s3 = await r.snapshot();
+          ok(s3.items.some(i => /Customer name/.test(i.label) && String(i.value).endsWith('p@ss+(w)rd')), 'a saved login is typed into the real box through the environment');
+        } catch (e) { ok(false, 'OCR and saved login on a real window (' + e.message.slice(0, 160) + ')'); }
         try { process.kill(child.pid); } catch {}
         try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
       }

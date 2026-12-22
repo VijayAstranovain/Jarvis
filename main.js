@@ -919,6 +919,12 @@ function realScreen() {
     // No readable buttons: a screenshot with a faint grid, and he points at the spot (0–1000 across and down).
     see: async prompt => { const jpeg = gridded(await captureScreen()); setState('thinking'); return brain.see(prompt, jpeg, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, 'screen', { raw: true }); },
     clickAt: (x, y) => ps(screenOp.SCREEN_PS.clickAt(x, y), 30000),
+    // Words read off the window with Windows' own OCR, when it has no readable controls (idea from AutoCua).
+    read: async () => { const r = JSON.parse(String(await ps(screenOp.SCREEN_PS.ocr(target), 90000)).trim() || '[]'); return [].concat(r || []).filter(w => w && String(w.text || '').trim()); },
+    clickPx: (x, y) => ps(screenOp.SCREEN_PS.clickPx(x, y), 30000),
+    // Saved logins: the value travels from the vault to the app through the environment only.
+    typeSecret: (item, value) => ps(screenOp.SCREEN_PS.act(target, item, 'type', '', { secret: true }), 45000, { JARVIS_SECRET: value }),
+    textSecret: value => ps(screenOp.SCREEN_PS.textSecret(target), 45000, { JARVIS_SECRET: value }),
     show: t => send('working', t)
   };
 }
@@ -963,6 +969,8 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn,
     if (guard) guard.start();
     return await screenOp.operate({ goal, app }, {
       screen: scr || realScreen(), guard, log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach !== false,
+      logins: accounts.list('login').map(a => ({ label: a.label, user: (a.meta || {}).username || '', site: (a.meta || {}).site || '' })),
+      secretFor: async (label, part) => { const a = accounts.list('login').find(x => x.label.toLowerCase() === String(label).toLowerCase()); if (!a) return ''; return part === 'password' ? accounts.secret(a.id) : ((a.meta || {}).username || ''); },
       think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
       approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
       yourTurn: yourTurn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
@@ -1781,6 +1789,7 @@ async function testAccount(acc) {
     if (acc.type === 'github') { const r = await services.github.test(secret); text = `Connected as @${r.login}`; accounts.update(acc.id, { meta: { login: r.login } }); }
     if (acc.type === 'azure') { const subs = await services.azure.subscriptions(); if (!subs.some(s => s.id === acc.meta.subscriptionId)) throw new Error('Not signed in to this subscription. Choose “Sign in to Azure”.'); }
     if (acc.type === 'hostinger') { const r = await services.hostinger.test(secret); text = `Connected · ${r.domains} domains`; }
+    if (acc.type === 'login') text = secret ? 'Saved. Typed only with your OK' : 'No password saved';
     return accounts.update(acc.id, { status: { ok: true, text, at: Date.now() } });
   } catch (e) {
     const text = acc.type === 'email' ? services.email.friendlyError(e) : e.message;
@@ -1834,6 +1843,13 @@ function setupAccountsIpc() {
     accounts.update(acc.id, { status: { ok: true, text: `Connected as @${r.login}`, at: Date.now() }, ...(first && !cfg.updateToken ? { forUpdates: true } : {}) });
     if (first) setupUpdates();
     return accounts.get(acc.id);
+  });
+  // A saved login for the screen operator: the password is encrypted like every other secret and never shown again.
+  h('addLogin', ({ label, site, username, password }) => {
+    if (!String(label || '').trim()) throw new Error('Give it a name, like "Tally".');
+    if (!password) throw new Error('Type the password.');
+    const acc = accounts.add({ type: 'login', label: String(label).trim(), meta: { site: String(site || '').trim().slice(0, 120), username: String(username || '').trim().slice(0, 120) }, secret: String(password) });
+    return accounts.update(acc.id, { status: { ok: true, text: 'Saved. Typed only with your OK', at: Date.now() } });
   });
   h('addHostinger', async ({ token, label }) => {
     if (!token) throw new Error('Paste the API token.');

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const TYPES = ['email', 'github', 'azure', 'hostinger'];
+const TYPES = ['email', 'github', 'azure', 'hostinger', 'login'];   // login: a saved app or site login he lets Jarvis type
 
 // Mail server presets. Zoho business (custom domain) mail uses the "pro" servers; Indian accounts use .in.
 const MAIL_PRESETS = {
@@ -79,6 +79,7 @@ function createStore(dir, vault) {
       if (by('github').length) parts.push('GitHub: ' + by('github').map(a => `${a.label}${a.meta.login ? ' (@' + a.meta.login + ')' : ''}`).join(', '));
       if (by('azure').length) parts.push('Azure: ' + by('azure').map(a => `${a.label} (${a.meta.subscriptionName || a.meta.subscriptionId})`).join(', '));
       if (by('hostinger').length) parts.push('Hostinger: ' + by('hostinger').map(a => a.label).join(', '));
+      if (by('login').length) parts.push('Saved logins Jarvis can type into apps (with his OK): ' + by('login').map(a => a.label).join(', '));
       return parts.length ? parts.join('\n') : 'No accounts connected yet (the user can add them from the Accounts window).';
     }
   };
