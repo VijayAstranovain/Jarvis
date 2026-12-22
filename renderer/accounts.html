@@ -34,13 +34,15 @@ const I = {
   trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
   up: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  key: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></svg>',
   ext: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></svg>'
 };
 const SECTIONS = {
   email: { name: 'Mailboxes', nav: 'Mail', icon: I.mail, intro: 'Jarvis reads unread mail across every mailbox and tells you what matters. Sending or replying always waits for your OK, by tap or by voice.' },
   github: { name: 'GitHub', nav: 'GitHub', icon: I.github, intro: 'Review requests, your open pull requests, assigned issues and notifications, for every account. Comments, merges and closes wait for your OK.' },
   azure: { name: 'Azure', nav: 'Azure', icon: I.azure, intro: 'Virtual machines and web apps across your subscriptions. Starting, stopping and restarting wait for your OK.' },
-  hostinger: { name: 'Hosting', nav: 'Hosting', icon: I.hosting, intro: 'Hostinger domains (and when they expire), VPS servers and websites. VPS restarts wait for your OK.' }
+  hostinger: { name: 'Hosting', nav: 'Hosting', icon: I.hosting, intro: 'Hostinger domains (and when they expire), VPS servers and websites. VPS restarts wait for your OK.' },
+  login: { name: 'Logins', nav: 'Logins', icon: I.key, intro: 'Logins Jarvis may type into an app or website while he works for you. He never sees the password, and asks you every time before typing it.' }
 };
 const HUES = ['#cfe6e3', '#d9e8d2', '#f5ead2', '#e3dcf2', '#f6dbe3', '#d6e6f5', '#efe6c8', '#dfe3e8'];
 const hue = s => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
@@ -69,7 +71,7 @@ function render() {
   if (window.SettingsPanel.has(view)) { window.SettingsPanel.render(view, $('#main')); return; }
   if (!SECTIONS[view]) view = 'email';
   const sec = SECTIONS[view], list = by(view);
-  const addBtn = { email: `<button id="bulk">${I.stack} Bulk import</button><button class="primary" id="add">${I.plus} Add mailbox</button>`, github: `<button class="primary" id="add">${I.plus} Add GitHub account</button>`, azure: `<button id="signin">Sign in to Azure</button><button class="primary" id="subs">${I.refresh} Choose subscriptions</button>`, hostinger: `<button class="primary" id="add">${I.plus} Add Hostinger</button>` }[view];
+  const addBtn = { email: `<button id="bulk">${I.stack} Bulk import</button><button class="primary" id="add">${I.plus} Add mailbox</button>`, github: `<button class="primary" id="add">${I.plus} Add GitHub account</button>`, azure: `<button id="signin">Sign in to Azure</button><button class="primary" id="subs">${I.refresh} Choose subscriptions</button>`, hostinger: `<button class="primary" id="add">${I.plus} Add Hostinger</button>`, login: `<button class="primary" id="add">${I.plus} Add login</button>` }[view];
   let html = `<div class="head"><div><h1>${sec.name}</h1><p>${sec.intro}</p></div><div class="acts">${addBtn}</div></div>`;
   if (!list.length) html += empty(view);
   else {
@@ -91,7 +93,8 @@ function row(a) {
     : `<div class="st"><i class="dot"></i><span>Not tested yet</span></div>`;
   const sub = a.type === 'email' ? `${esc(a.meta.email)}<span class="tag">${esc((S.presets[a.meta.provider] || {}).name || a.meta.provider)}</span>`
     : a.type === 'github' ? `@${esc(a.meta.login || '')}${a.forUpdates ? '<span class="tag cy">updates</span>' : ''}`
-    : a.type === 'azure' ? `${esc(a.meta.user || '')} · ${esc(String(a.meta.subscriptionId).slice(0, 8))}…` : 'API token';
+    : a.type === 'azure' ? `${esc(a.meta.user || '')} · ${esc(String(a.meta.subscriptionId).slice(0, 8))}…`
+    : a.type === 'login' ? `${esc(a.meta.username || 'no user name')}${a.meta.site ? ` · ${esc(a.meta.site)}` : ''}` : 'API token';
   const label = renameId === a.id ? `<div class="renaming"><input id="rn" value="${esc(a.label)}" aria-label="Name"></div>` : `<div class="l">${esc(a.label)}</div>`;
   const acts = confirmId === a.id
     ? `<div class="confirm">Remove ${esc(a.label)}? <button class="danger" data-act="rm-yes" data-id="${a.id}">Remove</button><button data-act="rm-no">Keep</button></div>`
@@ -112,6 +115,8 @@ function empty(t) {
     <ol class="steps"><li><span>Signed in to the right account, <a data-help="github">create a token ${I.ext}</a>. The ticks for <b>repo</b>, <b>notifications</b> and <b>read:org</b> are already set.</span></li><li><span>Choose an expiry, press <b>Generate token</b>, and copy it.</span></li><li><span>Paste it here. Repeat for your other accounts.</span></li></ol></div>`;
   if (t === 'azure') return `<div class="empty"><div><h2>Connect Azure</h2><p>Jarvis uses Microsoft's own Azure CLI, which keeps the sign-in. No password is stored here.</p><div style="display:flex;gap:8px"><button class="primary" id="signin2">Sign in to Azure</button><button id="subs2">${I.refresh} Choose subscriptions</button></div></div>
     <ol class="steps"><li><span>Press <b>Sign in to Azure</b>. A window installs the Azure CLI if needed and opens the Microsoft sign-in.</span></li><li><span>For another Azure account, press it again and sign in with that one.</span></li><li><span>Come back and press <b>Choose subscriptions</b>.</span></li></ol></div>`;
+  if (t === 'login') return `<div class="empty"><div><h2>Let Jarvis log in for you</h2><p>When he works in an app or website for you and it asks for a login, he can type a saved one. He asks you first, every time, and names the window.</p><button class="primary" id="add2">${I.plus} Add login</button>${secure}</div>
+    <ol class="steps"><li><span>Name it the way you'd say it: <b>Tally</b>, <b>GST portal</b>, <b>Zoho CRM</b>.</span></li><li><span>Add the website or app, so the card can remind you where it belongs.</span></li><li><span>Not for bank or payment logins: those stay with you.</span></li></ol></div>`;
   return `<div class="empty"><div><h2>Connect Hostinger</h2><p>Domains with their expiry dates, VPS servers and websites, from an API token.</p><button class="primary" id="add2">${I.plus} Add Hostinger</button>${secure}</div>
     <ol class="steps"><li><span><a data-help="hostinger">Open hPanel → Account → API ${I.ext}</a></span></li><li><span>Create a new token and copy it.</span></li><li><span>Paste it here. Several Hostinger accounts? Add each one.</span></li></ol></div>`;
 }
@@ -170,6 +175,12 @@ function openDrawer(kind) {
       <label for="tk">API token</label><input class="f" id="tk" type="password" autocomplete="off">
       <div class="hint"><a data-help="hostinger">Get it in hPanel → Account → API ${I.ext}</a></div>
       <label for="lb">Name <small>(optional)</small></label><input class="f" id="lb" placeholder="Hostinger">`, go: 'Connect' },
+    login: { t: 'Add a login', b: `
+      <label for="lb">Name <small>(what you'll call it: "Tally", "GST portal")</small></label><input class="f" id="lb" autocomplete="off">
+      <label for="st">Website or app <small>(optional)</small></label><input class="f" id="st" autocomplete="off" placeholder="gst.gov.in or Tally">
+      <label for="un">User name</label><input class="f" id="un" autocomplete="off">
+      <label for="pw">Password</label><input class="f" id="pw" type="password" autocomplete="off">
+      <div class="callout">Encrypted on this PC the moment you press Save. Jarvis never shows it, never says it, and asks you each time before typing it.</div>`, go: 'Save' },
     azure: { t: 'Choose subscriptions', b: `<div class="hint" style="margin-top:0">Every subscription your Azure sign-ins can reach. Add the ones Jarvis should watch.</div><div class="list subs" id="sl" style="margin-top:12px"><div class="row"><div></div><div class="who"><div class="s">Looking up your subscriptions…</div></div></div></div>`, go: '' }
   }[kind];
   $('#dtitle').textContent = F.t;
@@ -211,6 +222,7 @@ function openDrawer(kind) {
       if (kind === 'bulk') { const r = await call('bulk', { text: v('bt'), provider: v('bp') }); await load(); S.accounts.filter(a => a.type === 'email' && !a.status).forEach(a => testing.add(a.id)); render(); toast(`${r.added} mailbox${r.added === 1 ? '' : 'es'} added. Testing each one…`); if (r.errors.length) { $('#dmsg').textContent = r.errors.slice(0, 2).join(' · '); go.disabled = false; go.textContent = label; return; } }
       if (kind === 'github') { upsert(await call('addGithub', { token: v('tk'), label: v('lb') })); await load(); toast('GitHub connected'); }
       if (kind === 'hostinger') { upsert(await call('addHostinger', { token: v('tk'), label: v('lb') })); toast('Hostinger connected'); }
+      if (kind === 'login') { upsert(await call('addLogin', { label: v('lb'), site: v('st'), username: v('un'), password: v('pw') })); toast('Login saved'); }
       view = kind === 'bulk' ? 'email' : kind; closeDrawer(); render();
     } catch (err) { $('#dmsg').textContent = err.message; go.disabled = false; go.textContent = label; }
   };

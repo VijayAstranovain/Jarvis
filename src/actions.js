@@ -287,10 +287,11 @@ function describe(a) {
 }
 
 // --- helpers ---------------------------------------------------------------
-function ps(script, timeout = 30000) {
+// env: extra environment for this one script (a saved password goes this way, never on the command line).
+function ps(script, timeout = 30000, env = null) {
   return new Promise((resolve, reject) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true, timeout, maxBuffer: 1024 * 1024 },
+      { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) },
       (err, stdout, stderr) => err ? reject(new Error(err.killed ? `PowerShell took longer than ${Math.round(timeout / 1000)} seconds` : (String(stderr || '').trim() || String(err.message).split('\n')[0]).slice(0, 400))) : resolve(stdout.trim()));
   });
 }

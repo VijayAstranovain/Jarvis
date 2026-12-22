@@ -2288,8 +2288,8 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.match(snap, /JTarget 'O''Brien'/); assert.match(snap, /ConvertTo-Json/); assert.match(snap, /\[JA\]::Read\(\$h\)/);
     assert.match(snap, /AccessibleObjectFromWindow/); assert.match(snap, /0x20000000/);   // password boxes are marked secret
     const act = S.SCREEN_PS.act('notepad', { label: 'Save', kind: 'button', x: 10, y: 20 }, 'click');
-    assert.match(act, /\[JA\]::Do\(\$h, 'Save', 'button', 10, 20, 'click', ''\)/); assert.match(act, /accDoDefaultAction/);
-    assert.match(S.SCREEN_PS.act('notepad', { label: 'Text', kind: 'edit' }, 'type', 'a+b'), /SendWait\('a\{\+\}b'\)/);
+    assert.match(act, /\$t=''; /); assert.match(act, /\[JA\]::Do\(\$h, 'Save', 'button', 10, 20, 'click', \$t\)/); assert.match(act, /accDoDefaultAction/);
+    assert.match(S.SCREEN_PS.act('notepad', { label: 'Text', kind: 'edit' }, 'type', 'a+b'), /\$k='a\{\+\}b'[\s\S]*SendWait\(\$k\)/);
     assert.match(S.SCREEN_PS.keys('notepad', '^s'), /SendWait\('\^s'\)/);
     assert.match(S.SCREEN_PS.focus(''), /'OK\|' \+ \(JProc \$h\)/);
     assert.match(S.SCREEN_PS.focus(''), /\(electron\|jarvis\)/);
@@ -3571,6 +3571,54 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
     const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     assert.match(m, /function mouseGuard\(\)/); assert.match(m, /screen: scr \|\| realScreen\(\), guard,/); assert.match(m, /function gridded\(jpeg\)/);
     assert.match(S.SCREEN_PS.clickAt(500, 250), /PrimaryScreen\.Bounds/); assert.match(S.SCREEN_PS.clickAt(5000, -3), /\* 1000 \/ 1000.*\* 0 \/ 1000/s);
+  });
+}
+
+// Ideas from AutoCua (MIT): read the words off an app with Windows OCR; type saved logins the AI never sees.
+{
+  const S = require('../src/screen');
+  const blank = () => { const did = []; return { did, focus: async () => {}, snapshot: async () => ({ title: 'Tally Prime', app: 'tally', items: [] }), settle: async () => {}, show: () => {},
+    read: async () => [{ text: 'Gateway of Tally', x: 400, y: 80 }, { text: 'Create', x: 420, y: 200 }, { text: 'Password:', x: 300, y: 400 }],
+    clickPx: async (x, y) => did.push(`px ${x},${y}`), text: async t => did.push('text ' + t), textSecret: async v => did.push('secret ' + v), typeSecret: async (i, v) => did.push('secret-into ' + i.label + ' ' + v),
+    keys: async c => did.push('keys ' + c), see: async () => { throw new Error('should not point when OCR found words'); } }; };
+  atest('screen: no readable controls, so he reads the words with Windows OCR and clicks the exact one', async () => {
+    const scr = blank(), steps = ['{"do":"click","ref":2}', '{"do":"type","ref":2,"text":"Ledger"}', '{"do":"done","answer":"Done."}'];
+    let prompt = '';
+    const out = await S.operate({ goal: 'create a ledger' }, { screen: scr, think: async p => { prompt = prompt || p; return steps.shift(); }, approve: async () => true, askEach: false });
+    assert.equal(out, 'Done.'); assert.deepEqual(scr.did, ['px 420,200', 'px 420,200', 'text Ledger']);
+    assert.match(prompt, /Text read off the screen/); assert.match(prompt, /\[2\] text: Create/); assert.doesNotMatch(prompt, /Saved logins/);
+    const ps = S.SCREEN_PS.ocr('tally');
+    assert.match(ps, /Windows\.Media\.Ocr\.OcrEngine/); assert.match(ps, /SetProcessDPIAware/); assert.match(ps, /IAsyncOperation`1/); assert.match(ps, /Remove-Item \$png/);
+    assert.match(S.SCREEN_PS.clickPx(10.4, 20.6), /SetProcessDPIAware\(\)\r?\n\[void\]\[JW\]::SetCursorPos\(10,21\)/);
+  });
+  atest('screen: a saved login is typed only after his OK, and the password never reaches the AI or the script text', async () => {
+    const scr = blank(), steps = ['{"do":"login","ref":3,"account":"tally","part":"password"}', '{"do":"done","answer":"Logged in."}'];
+    const prompts = [], cards = [];
+    const logins = [{ label: 'Tally', user: 'vijay', site: 'Tally Prime' }];
+    const out = await S.operate({ goal: 'log in to tally' }, { screen: scr, logins, secretFor: async (l, part) => part === 'password' ? 's3cr3t+(x)' : 'vijay',
+      think: async p => { prompts.push(p); return steps.shift(); }, approve: async (card, short) => { cards.push(card); return true; }, askEach: false });
+    assert.equal(out, 'Logged in.'); assert.deepEqual(scr.did, ['px 300,400', 'secret s3cr3t+(x)']);
+    assert.match(prompts[0], /Saved logins \(you never see passwords/); assert.match(prompts[0], /- Tally \(user vijay\) for Tally Prime/); assert.match(prompts[0], /"do":"login"/);
+    assert.ok(prompts.every(p => !p.includes('s3cr3t')), 'the AI never sees it'); assert.ok(cards.every(c => !c.includes('s3cr3t')));
+    assert.match(cards[0], /Type your saved Tally password into “Password:”/); assert.match(cards[0], /Check this is really Tally Prime/);
+    // he says no: nothing typed
+    const no = blank(), st2 = ['{"do":"login","ref":3,"account":"Tally","part":"password"}'];
+    assert.equal(await S.operate({ goal: 'x' }, { screen: no, logins, secretFor: async () => 'pw', think: async () => st2.shift(), approve: async () => false, askEach: false }), 'Okay, I left the login to you.');
+    assert.deepEqual(no.did, []);
+    // a login that isn't saved is refused
+    const un = blank(), st3 = ['{"do":"login","ref":3,"account":"Bank","part":"password"}', '{"do":"done","answer":"ok"}'];
+    await S.operate({ goal: 'x' }, { screen: un, logins, secretFor: async () => 'pw', think: async () => st3.shift(), approve: async () => true, askEach: false });
+    assert.deepEqual(un.did, []);
+    const t = S.SCREEN_PS.textSecret('tally'), a = S.SCREEN_PS.act('tally', { label: 'Password' }, 'type', '', { secret: true });
+    assert.match(t, /\$env:JARVIS_SECRET/); assert.match(a, /\$env:JARVIS_SECRET/); assert.match(t, /'\[\+\^%~\(\)\{\}\\\[\\\]\]'/);
+    const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(m, /typeSecret: \(item, value\) => ps\(.*\{ JARVIS_SECRET: value \}\)/); assert.match(m, /h\('addLogin'/);
+    assert.ok(require('../src/accounts').createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'jacc-')), { enc: x => 'E' + x, dec: x => x.slice(1) }).TYPES.includes('login'));
+    const html = fs.readFileSync(path.join(__dirname, '../renderer/accounts.html'), 'utf8');
+    assert.match(html, /call\('addLogin'/); assert.match(html, /Not for bank or payment logins/);
+  });
+  test('actions.ps passes a secret through the environment only', () => {
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/actions.js'), 'utf8'), /function ps\(script, timeout = 30000, env = null\)[\s\S]*env: \{ \.\.\.process\.env, \.\.\.env \}/);
   });
 }
 
