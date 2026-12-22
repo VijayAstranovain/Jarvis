@@ -327,7 +327,10 @@ $w=$r.R-$r.L; $hh=$r.B-$r.T
 if ($w -lt 20 -or $hh -lt 20) { '[]'; exit }
 $bmp=New-Object System.Drawing.Bitmap $w,$hh
 $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.L,$r.T,0,0,$bmp.Size); $g.Dispose()
-$png=Join-Path $env:TEMP ('jarvis-ocr-' + [guid]::NewGuid().ToString('N') + '.png'); $bmp.Save($png,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+# Twice the size: Windows OCR misses small interface text (button captions) at 1x.
+$sc=2; if ($w * $hh -gt 4000000) { $sc=1 }
+$big=New-Object System.Drawing.Bitmap ($w*$sc),($hh*$sc); $g=[System.Drawing.Graphics]::FromImage($big); $g.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; $g.DrawImage($bmp,0,0,$w*$sc,$hh*$sc); $g.Dispose(); $bmp.Dispose()
+$png=Join-Path $env:TEMP ('jarvis-ocr-' + [guid]::NewGuid().ToString('N') + '.png'); $big.Save($png,[System.Drawing.Imaging.ImageFormat]::Png); $big.Dispose()
 try {
   $file=Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($png)) ([Windows.Storage.StorageFile])
   $stream=Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
@@ -341,7 +344,7 @@ try {
   $out=@(foreach ($line in $res.Lines) { $ws=@($line.Words); if (-not $ws.Count) { continue }
     $x1=($ws | ForEach-Object { $_.BoundingRect.X } | Measure-Object -Minimum).Minimum; $y1=($ws | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
     $x2=($ws | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum; $y2=($ws | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
-    [pscustomobject]@{ text=$line.Text; x=[int]($r.L + ($x1 + $x2) / 2); y=[int]($r.T + ($y1 + $y2) / 2) } })
+    [pscustomobject]@{ text=$line.Text; x=[int]($r.L + ($x1 + $x2) / 2 / $sc); y=[int]($r.T + ($y1 + $y2) / 2 / $sc) } })
   ConvertTo-Json -InputObject $out -Compress
 } finally { Remove-Item $png -ErrorAction SilentlyContinue }`;
 
