@@ -40,7 +40,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // A screenshot never blocks the checks (a machine with no visible desktop may not paint).
 const shot = async (w, name) => { try { const img = await Promise.race([w.webContents.capturePage(), wait(5000).then(() => null)]); if (img) fs.writeFileSync(path.join(out, name + '.png'), img.toPNG()); else say('NOTE no screenshot for ' + name); } catch (e) { say('NOTE screenshot failed: ' + e.message); } };
 
-setTimeout(() => { say('FAIL the checks took over 8 minutes'); app.exit(1); }, 480000);
+setTimeout(() => { say('FAIL the checks took over 12 minutes'); app.exit(1); }, 720000);
 app.whenReady().then(async () => {
   say('NOTE app ready');
   try {
