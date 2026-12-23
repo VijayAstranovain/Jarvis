@@ -178,7 +178,7 @@ const PREFER = {
   text: [/gpt-oss-120b/, /llama-3\.3-70b/, /kimi-k2/, /deepseek-(chat|v3)/, /llama-4-maverick/, /qwen3?-(235|72|32)b/, /llama-4-scout/, /gemma-3-27b/, /mistral-small/, /gpt-oss-20b/, /llama-3\.1-8b/],
   vision: [/llama-4-maverick/, /llama-4-scout/, /gemma-3-27b/, /qwen.*vl/, /mistral-small/, /vision/]
 };
-const NOT_CHAT = /whisper|tts|guard|embed|moderation|playai|orpheus|distil|compound|audio|transcri/i;
+const NOT_CHAT = /whisper|tts|guard|embed|moderation|playai|orpheus|distil|compound|audio|transcri|tool-?call/i;   // toolcall models refuse plain chat (400)
 async function lineup(which, key, vision) {
   const tag = which + (vision ? ':vision' : '');
   if (lineups[tag] && Date.now() - lineups[tag].at < 6 * 3600e3) return lineups[tag].ids;
