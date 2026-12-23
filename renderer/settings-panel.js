@@ -204,10 +204,29 @@
         row('OpenRouter key <span class="tag cy">free models</span>', 'Jarvis picks the best free model OpenRouter offers today.', key('openrouterApiKey', 'openrouter')),
         ...(c.brain !== 'openrouter' ? [row('OpenRouter model', 'Used when OpenRouter stands in. Auto picks the best free model.', modelSelect('openrouter'))] : [])
       ]),
+      group('Brain on this PC <span class="tag cy">offline backup</span>', [
+        row('Use it when everything else fails', 'Needs Ollama, Magnitude or LM Studio running on this PC with a small model (for example qwen3.5:2b). It only talks: it can’t do things on the PC. Nothing leaves this PC.', toggle('localBrain')),
+        ...(c.localBrain ? [
+          row('Address', 'Ollama: http://127.0.0.1:11434/v1. Magnitude and LM Studio show theirs.', text('localBrainUrl', 'http://127.0.0.1:11434/v1')),
+          row('Model', 'The model name as your app shows it.', text('localBrainModel', 'qwen3.5:2b')),
+          row('Check it', 'Asks it one short question and times the answer.', `<div class="btns"><button data-do="localBrainTest">Test</button></div>`)
+        ] : [])
+      ]),
+      group('Your phone <span class="tag cy">Telegram</span>', [
+        row('Bot token', 'In Telegram, message @BotFather, send /newbot, and paste the token it gives you. Only your own chat can talk to Jarvis; risky steps ask you there first. Replies come as text only: nothing is said or shown at the PC.', key('telegramToken', '', 'Paste bot token')),
+        ...(C.has.telegramToken ? [
+          row('Pairing', C.telegram && C.telegram.paired ? 'Paired with your Telegram chat.' : `Open your bot in Telegram and send: <b>/start ${esc((C.telegram && C.telegram.code) || '')}</b>`,
+            `<div class="btns"><button data-do="telegramTest">Test</button>${C.telegram && C.telegram.paired ? '<button data-do="telegramUnpair">Unpair</button>' : ''}</div>`),
+          row('On', 'Turn off to stop answering Telegram for now.', toggle('telegram'))
+        ] : [])
+      ]),
       group('Conversation', [row('Fresh start', `Forget the last ${C.history} lines of conversation (facts in Memory stay).`, `<button data-do="clearHistory">Clear conversation</button>`)])
     ].join('');
 
     if (v === 'privacy') return [
+      group('Cloud AI', [
+        row('Hide secrets from cloud AI', 'OTPs, card and Aadhaar numbers, passwords and API keys in your messages are hidden before anything goes to Claude, Groq or OpenRouter. The AI sees “[OTP hidden]”, so it can tell you an OTP came, not what it is.', toggle('redactSecrets'))
+      ]),
       group('Asking first', [
         row('Ask before risky actions', 'Sending email, merges, restarts, commands, shutdown. Strongly recommended.', toggle('askBeforeRisky')),
         row('Approve by voice', 'Jarvis asks out loud; say “yes”, “haan” or “avunu”. Tapping always works.', toggle('voiceApprove')),
@@ -700,7 +719,7 @@
 
   function wire(v, main, rerender) {
     const q = s => main.querySelectorAll(s);
-    q('.sw[data-k]').forEach(b => b.onclick = async () => { const k = b.dataset.k, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); await save({ [k]: on }); if (['fastBrain', 'brain'].includes(k)) rerender(); });
+    q('.sw[data-k]').forEach(b => b.onclick = async () => { const k = b.dataset.k, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); await save({ [k]: on }); if (['fastBrain', 'brain', 'localBrain'].includes(k)) rerender(); });
     q('select[data-k]').forEach(s => s.onchange = async () => { await save({ [s.dataset.k]: s.value }); if (s.dataset.k === 'voiceGender') { await save({ sarvamSpeaker: '', openaiVoice: '' }, 'Voice changed'); rerender(); } else if (['transcription', 'brain'].includes(s.dataset.k)) rerender(); });
     q('[data-preview]').forEach(b => b.onclick = async () => {
       b.disabled = true;
@@ -719,7 +738,7 @@
     q('[data-go]').forEach(a => a.onclick = () => { const b = document.querySelector(`#nav [data-v="${a.dataset.go}"]`); if (b) b.click(); });
     q('[data-do]').forEach(b => b.onclick = async () => {
       const d = b.dataset.do;
-      try { const r = await call(d); window.toast && window.toast((d === 'checkUpdates' || d === 'calendarTest' || d === 'socialTest') && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
+      try { const r = await call(d); window.toast && window.toast((['checkUpdates', 'calendarTest', 'socialTest', 'telegramTest', 'telegramUnpair', 'localBrainTest'].includes(d)) && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
     q('[data-hermes]').forEach(b => b.onclick = async () => {

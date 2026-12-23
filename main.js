@@ -47,7 +47,10 @@ let nextId = 1;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const log = msg => { try { fs.appendFileSync(path.join(store.dir, 'jarvis.log'), `${new Date().toISOString()} ${msg}\n`); } catch {} };
-const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+// A turn from his phone (Telegram): the PC shows and says nothing of it, so people at home don't see his messages.
+let remoteTurn = null;
+const REMOTE_PRIVATE = new Set(['heard', 'reply', 'step', 'working', 'error', 'ask']);
+const send = (ch, data) => { if (remoteTurn && REMOTE_PRIVATE.has(ch)) return; if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 // How long each step of a reply takes (hearing, thinking, first word), written to jarvis.log.
 const lag = createLagTimer(log);
 const quiet = () => Boolean(meeting) || (cfg.quietOnCalls && onCall.length > 0);
@@ -66,6 +69,21 @@ const player = {
 // While his voice plays, the overlay listens (echo-cancelled) for you talking over him (#10).
 const canInterrupt = () => cfg.interruptByVoice !== false && cfg.speakReplies !== false && !quiet() && !sleeping;
 // Hearing on this PC (Parakeet, offline): wake checks cost no Groq quota, and he still hears you when Groq says 429.
+const telegramLib = require('./src/telegram');
+// Messages from his phone run through the same brain, one at a time; risky steps ask on the phone.
+const telegram = telegramLib.createTelegram({
+  getConfig: () => cfg, setConfig: patch => { cfg = { ...cfg, ...patch }; store.save(cfg); }, log,
+  onMessage: async (text, chat) => {
+    for (let i = 0; busy && i < 120; i++) await new Promise(r => setTimeout(r, 500));   // a turn at the PC finishes first
+    if (busy) return chat.reply("I'm busy at the PC right now. Try again in a minute.");
+    log('telegram: a message from your phone');
+    let said = false;
+    remoteTurn = { reply: t => { said = true; return chat.reply(t); }, ask: q => chat.ask(q) };
+    try { await handle(text, { force: true }); }
+    finally { remoteTurn = null; }
+    if (!said) await chat.reply('Done.');
+  }
+});
 const { createLocalHearing } = require('./src/localhear');
 const localHearing = createLocalHearing({ dir: store.dir, log });
 const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player, kind => send('talking', { kind: kind && canInterrupt() ? kind : null }), localHearing);
@@ -441,6 +459,7 @@ function createTray() {
 // ---------------------------------------------------------------- cards that ask you something
 // voice: also say the question and listen for "yes" / "no" (English, Hindi, Telugu). A tap works either way.
 function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000, voice = '', onTimeout = false }) {
+  if (remoteTurn) return remoteTurn.ask(`${title === 'NEEDS YOUR OK' ? 'Needs your OK' : title}: ${text}`);   // away: asked on his phone, never on the PC screen
   const id = nextId++;
   send('ask', { id, title, text, yes, no, voice: Boolean(voice) });
   const answer = new Promise(resolve => {
@@ -513,9 +532,9 @@ async function sayHeld() {
   log(`saying ${ready.length} kept item(s)`);
   await say(attention.combine(ready));
 }
-async function say(text) { if (!text) return; send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
+async function say(text) { if (!text) return; if (remoteTurn) { await remoteTurn.reply(text); return; } send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
-function speakPart(text) { rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
+function speakPart(text) { if (remoteTurn) return Promise.resolve(); rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
 
 async function wake(source, confidence) {
   if (sleeping) {
@@ -1071,7 +1090,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // The brain hands over each sentence as soon as it's written, so Jarvis starts talking while it finishes the plan.
     let early = null;
     const onSay = s => {
-      if (!current()) return;
+      if (!current() || remoteTurn) return;
       s = reply.cleanSentence(s);   // "Certainly, sir!" and "Let me know if…" are never spoken (#4)
       if (!s) return;
       if (!early) { const ep = speech.epoch(); early = { ep, done: speakPart(s) }; return; }
@@ -1134,15 +1153,15 @@ async function handle(text, { force = false, image = null, voice = false, speake
     const hint = /ENOENT|not recognized|not found|cannot find/i.test(e.message)
       ? `My brain isn't connected yet. Open Settings, Brain: connect Claude, or add a free Groq key.`
       : `Sorry, I couldn't answer that: ${reply.reason(e)}.`;
-    send('error', hint); speech.speak(hint);
+    if (remoteTurn) remoteTurn.reply(hint); else { send('error', hint); speech.speak(hint); }
   } finally {
     if (current()) {
       busy = false; phase = 'idle'; if (!bargeCapturing) setState('idle');
       if (queued) { const q = queued; queued = null; setTimeout(() => handle(q.text, q), 50); }
-      else if (followUp && !bargeCapturing && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
+      else if (followUp && !remoteTurn && !bargeCapturing && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
     }
   }
-  if (notForMe && current()) {
+  if (notForMe && current() && !remoteTurn) {
     const ok = await ask({ title: 'Were you talking to me?', text: `“${text}”`, yes: 'Yes, do it', no: 'No' });
     if (ok) handle(text, { force: true });
   }
@@ -1752,13 +1771,13 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey', 'telegramToken'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', codexModel: 'str', followUp: 'bool', smartWake: 'bool', localHearing: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', redactSecrets: 'bool', localBrain: 'bool', localBrainUrl: 'str', localBrainModel: 'str', telegram: 'bool', codexModel: 'str', followUp: 'bool', smartWake: 'bool', localHearing: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
 };
@@ -1875,7 +1894,7 @@ function setupAccountsIpc() {
   h('config', () => {
     const safe = {};
     for (const [k, v] of Object.entries(cfg)) if (!SECRET_KEYS.includes(k)) safe[k] = v;
-    return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged, localHearing: { ready: localHearing.isReady(), error: localHearing.lastError() },
+    return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged, telegram: { on: telegram.running(), paired: Boolean(cfg.telegramChatId), code: cfg.telegramPairCode || '' }, localHearing: { ready: localHearing.isReady(), error: localHearing.lastError() },
       brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
       followups: followupStore.open(),
       leads: leadStore.list().slice(-60).reverse(),
@@ -1905,6 +1924,8 @@ function setupAccountsIpc() {
       else if (t === 'radar') next.radar = { enabled: Boolean(v.enabled), everyMinutes: Math.max(15, Number(v.everyMinutes) || 120), watch: (Array.isArray(v.watch) ? v.watch : []).map(String).map(x => x.trim()).filter(Boolean).slice(0, 20) };
       else next[k] = String(v ?? '').slice(0, 200);
     }
+    const telegramChanged = ['telegramToken', 'telegram'].some(k => k in patch && next[k] !== cfg[k]);
+    if ('telegramToken' in patch && next.telegramToken !== cfg.telegramToken) { next.telegramChatId = ''; next.telegramPairCode = next.telegramToken ? telegramLib.newCode() : ''; }   // a new bot pairs again
     const hotkeyChanged = next.hotkey !== cfg.hotkey, brainChanged = ['brain', 'liveModel', 'fastBrain', 'name', 'groqModel', 'openrouterModel', 'codexModel'].some(k => next[k] !== cfg[k]);
     const wakeChanged = ['wakeWord', 'smartWake', 'localHearing', 'wakeName', 'groqApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
     cfg = next; store.save(cfg);
@@ -1912,6 +1933,7 @@ function setupAccountsIpc() {
     if (brainChanged) { live.stop(); if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); }   // ready again before you speak
     if (wakeChanged) { wakeFallback.resume(); startWakeWord(); }
     if ('radar' in patch) restartRadar();
+    if (telegramChanged) { telegram.stop(); telegram.start(); }
     if ('updateToken' in patch) setupUpdates();
     if (patch.hermes === false) hermes.stop();
     if ('notifications' in patch) { notifyRestarts = 0; notifyWarned = false; startNotifications(); }
@@ -1937,6 +1959,9 @@ function setupAccountsIpc() {
     return { people: memory.people, facts: memory.facts };
   });
   h('forget', ({ index }) => { memory.facts.splice(Number(index), 1); store.saveMemory(memory); return memory.facts; });
+  h('telegramTest', async () => { const me = await telegram.check(); if (!cfg.telegramChatId && !cfg.telegramPairCode) { cfg.telegramPairCode = telegramLib.newCode(); store.save(cfg); pushConfig(); } return cfg.telegramChatId ? `Connected to @${me.username}, paired with your chat.` : `Connected to @${me.username}. Now open Telegram and send it: /start ${cfg.telegramPairCode}`; });
+  h('telegramUnpair', () => { cfg.telegramChatId = ''; cfg.telegramPairCode = cfg.telegramToken ? telegramLib.newCode() : ''; store.save(cfg); return 'Unpaired. Send the new code from your phone to pair again.'; });
+  h('localBrainTest', async () => { const t0 = Date.now(); const out = await brain.askLocal(cfg, [{ role: 'user', content: 'Say "ready" and nothing else.' }], { maxTokens: 20, timeoutMs: 120000 }); return `The brain on this PC answered in ${((Date.now() - t0) / 1000).toFixed(1)} s: “${String(out).slice(0, 40)}”`; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());
   // Settings › Brain › Model: the live list for the chosen brain (Groq, OpenRouter: free first; Codex: its own catalog).
@@ -2064,6 +2089,8 @@ app.whenReady().then(() => {
   // Hearing on this PC: fetch the model once in the background (a minute after start, so start-up stays quick).
   const fetchLocalHearing = () => { if (cfg.localHearing !== false && app.isPackaged && !localHearing.installed()) localHearing.install().then(ok => { if (ok) startWakeWord(); }); };
   setTimeout(fetchLocalHearing, 60000);
+  if (cfg.telegramToken && !cfg.telegramChatId && !cfg.telegramPairCode) { cfg.telegramPairCode = telegramLib.newCode(); store.save(cfg); }
+  telegram.start();
   setInterval(fetchLocalHearing, 6 * 3600000);
   startNotifications();
   setInterval(pollCalls, 10000);
