@@ -3622,6 +3622,97 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
   });
 }
 
+// Ideas from Open Ultron (Apache-2.0): secrets never reach a cloud AI; a brain on this PC; Telegram from his phone.
+{
+  const { redact, redactMessages, luhn } = require('../src/redact');
+  test('secrets: OTPs, cards, Aadhaar, passwords, account numbers and API keys are hidden; ordinary numbers are not', () => {
+    const r = s => redact(s).text;
+    assert.equal(r('Your OTP is 482913 for login. Do not share.'), 'Your OTP is [OTP hidden] for login. Do not share.');
+    assert.equal(r('482913 is your OTP for HDFC'), '[OTP hidden] is your OTP for HDFC');
+    assert.equal(r('Use 4829 to verify your account'), 'Use [OTP hidden] to verify your account');
+    assert.equal(r('Your verification code is 48-29-13.'), 'Your verification code is [OTP hidden].');
+    assert.equal(r('Card 4111 1111 1111 1111 charged Rs 500'), 'Card [card number hidden] charged Rs 500');
+    assert.equal(r('Aadhaar 1234 5678 9012'), 'Aadhaar [Aadhaar hidden]');
+    assert.equal(r('password: Hunter2!x'), 'password: [hidden]');
+    assert.equal(r('A/c no 123456789012 credited'), 'A/c no [account number hidden] credited');
+    assert.equal(r('keys gsk_abcdefghijklmnopqrstuv123, sk-ant-api03-abcdefghijklmnopqrstuvwx, ghp_abcdefghijklmnopqrstuvwxyz0123456789'), 'keys [key hidden], [key hidden], [key hidden]');
+    for (const keep of ['Order #1234567890123 shipped', 'Call me at 9876543210', 'Meeting at 10:30 on 23-12-2026, room 405', 'Invoice 2026 total 3540', 'The password was reset yesterday', 'Your PIN is changed'])
+      assert.equal(r(keep), keep, keep);
+    assert.ok(luhn('4111111111111111')); assert.ok(!luhn('4111111111111112'));
+    const m = redactMessages([{ role: 'user', content: 'OTP is 123456' }, { role: 'user', content: [{ type: 'text', text: 'pwd=abc123xyz' }, { type: 'image_url', image_url: { url: 'x' } }] }]);
+    assert.equal(m.count, 2); assert.equal(m.messages[0].content, 'OTP is [OTP hidden]'); assert.equal(m.messages[1].content[0].text, 'pwd=[hidden]'); assert.equal(m.messages[1].content[1].image_url.url, 'x');
+  });
+  atest('secrets: a cloud brain never receives the OTP; switched off, it does', async () => {
+    const brain = require('../src/brain'); const real = global.fetch; let sent = '';
+    global.fetch = async (url, o) => { sent += o.body; return { ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) }; };
+    try {
+      await brain.askChat('groq', { groqApiKey: 'k', groqModel: 'm' }, [{ role: 'user', content: 'HDFC: 739204 is your OTP' }]);
+      assert.ok(!sent.includes('739204') && sent.includes('[OTP hidden]'));
+      sent = ''; await brain.askChat('groq', { groqApiKey: 'k', groqModel: 'm', redactSecrets: false }, [{ role: 'user', content: 'HDFC: 739204 is your OTP' }]);
+      assert.ok(sent.includes('739204'));
+    } finally { global.fetch = real; }
+    const src = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
+    assert.match(src, /live\.ask\(hide\(cfg, liveMessage/); assert.match(src, /prompt = hide\(cfg, prompt\)/);
+  });
+  atest('brain on this PC: the last backup when every online brain fails; short talk, no actions', async () => {
+    const brain = require('../src/brain'); const real = global.fetch; const urls = [];
+    global.fetch = async (url, o) => { urls.push(url); if (/groq/.test(url)) return { ok: false, status: 503, text: async () => 'down', headers: { get: () => null } };
+      const body = JSON.parse(o.body); assert.equal(body.model, 'qwen3.5:2b'); assert.match(body.messages[0].content, /running offline on his own PC/);
+      return { ok: true, json: async () => ({ choices: [{ message: { content: '<think>hmm</think>It is 3 PM, sir.' } }] }) }; };
+    try {
+      const mem = { facts: [], history: [] };
+      const p = await brain.think('what time is it', { name: 'sir', brain: 'groq', groqApiKey: 'k', groqModel: 'm', localBrain: true }, mem, {}, {});
+      assert.equal(p.say, 'It is 3 PM, sir.'); assert.deepEqual(p.actions, []);
+      assert.ok(urls.some(u => u === 'http://127.0.0.1:11434/v1/chat/completions'));
+      await assert.rejects(brain.think('x', { name: 'sir', brain: 'groq', groqApiKey: 'k', groqModel: 'm' }, mem, {}, {}), /503/);
+      const q = await brain.think('hi', { name: 'sir', brain: 'local', localBrainUrl: 'http://127.0.0.1:8080/v1/' }, mem, {}, {});
+      assert.equal(q.say, 'It is 3 PM, sir.'); assert.equal(urls[urls.length - 1], 'http://127.0.0.1:8080/v1/chat/completions');
+      global.fetch = async () => { const e = new TypeError('fetch failed'); e.cause = { code: 'ECONNREFUSED' }; throw e; };
+      await assert.rejects(brain.askLocal({}, []), /not running \(start Ollama or Magnitude\)/);
+    } finally { global.fetch = real; }
+  });
+  const T = require('../src/telegram');
+  atest('telegram: pairs only with the code from Settings, ignores other chats, risky steps wait for his yes', async () => {
+    let cfg = { name: 'sir', telegramToken: 'T', telegramPairCode: 'AB12CD', telegramChatId: '' }; const sent = []; const got = [];
+    const fetchImpl = async (url, o) => { const b = JSON.parse(o.body); if (/sendMessage/.test(url)) sent.push([b.chat_id, b.text]); return { ok: true, json: async () => ({ ok: true, result: [] }) }; };
+    let asked = null;
+    const tg = T.createTelegram({ getConfig: () => cfg, setConfig: p => { cfg = { ...cfg, ...p }; }, fetchImpl,
+      onMessage: async (text, chat) => { got.push(text); if (/send/.test(text)) { asked = chat.ask('Send the mail to Ravi?'); await chat.reply('Sent: ' + (await asked)); } else await chat.reply('Hello'); } });
+    const msg = (chat, text, type = 'private') => tg.handleUpdate({ message: { chat: { id: chat, type }, from: { username: 'v' }, text } });
+    await msg(9, '/start WRONG1'); assert.equal(cfg.telegramChatId, '');
+    await msg(7, '/start ab12cd', 'group'); assert.equal(cfg.telegramChatId, '', 'not from a group');
+    await msg(5, '/start AB12CD'); assert.equal(cfg.telegramChatId, '5'); assert.equal(cfg.telegramPairCode, '');
+    await msg(6, 'what is my OTP'); assert.deepEqual(got, [], 'other chats ignored');
+    await msg(5, 'hi'); assert.deepEqual(got, ['hi']); assert.deepEqual(sent[sent.length - 1], ['5', 'Hello']);
+    const p = msg(5, 'send the mail'); await new Promise(r => setTimeout(r, 10));
+    assert.match(sent[sent.length - 1][1], /Send the mail to Ravi\?\n\nReply yes or no\./);
+    await msg(6, 'yes'); await msg(5, 'yes'); await p;
+    assert.deepEqual(sent[sent.length - 1], ['5', 'Sent: true']);
+    assert.ok(T.YES.test('haan') && T.NO.test('nahi') && !T.YES.test('yes please send everything'));
+    assert.match(T.newCode(), /^[0-9A-F]{6}$/);
+  });
+  test('telegram turns stay off the PC: nothing said or shown, risky steps ask on the phone', () => {
+    const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(m, /const send = \(ch, data\) => \{ if \(remoteTurn && REMOTE_PRIVATE\.has\(ch\)\) return;/);
+    assert.match(m, /async function say\(text\) \{ if \(!text\) return; if \(remoteTurn\) \{ await remoteTurn\.reply\(text\); return; \}/);
+    assert.match(m, /if \(remoteTurn\) return remoteTurn\.ask\(/);
+    assert.match(m, /'telegramToken'\]/);
+    const pre = fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8');
+    for (const c of ['addLogin', 'telegramTest', 'telegramUnpair', 'localBrainTest']) assert.ok(pre.includes(`'${c}'`), c + ' is allowed from the settings window');
+    const st = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
+    assert.match(st, /toggle\('redactSecrets'\)/); assert.match(st, /toggle\('localBrain'\)/); assert.match(st, /key\('telegramToken'/);
+  });
+}
+
+test('every call the Settings and Accounts windows make is allowed by their preload (a missing one fails silently)', () => {
+  const pre = fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8');
+  const allowed = new Set([...pre.match(/const CALLS = \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]));
+  const ui = ['../renderer/settings-panel.js', '../renderer/accounts.html'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
+  const used = new Set([...ui.matchAll(/\bcall\('([A-Za-z]+)'/g), ...ui.matchAll(/data-do="([A-Za-z]+)"/g)].map(m => m[1]));
+  const missing = [...used].filter(n => !allowed.has(n));
+  assert.deepEqual(missing, []);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

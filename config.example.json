@@ -79,5 +79,13 @@
       "AI agents news",
       "NIFTY 50 and my holdings: INFY, TCS"
     ]
-  }
+  },
+  "redactSecrets": true,
+  "localBrain": false,
+  "localBrainUrl": "http://127.0.0.1:11434/v1",
+  "localBrainModel": "qwen3.5:2b",
+  "telegram": true,
+  "telegramToken": "",
+  "telegramChatId": "",
+  "telegramPairCode": ""
 }

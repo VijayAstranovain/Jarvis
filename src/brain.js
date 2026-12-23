@@ -164,6 +164,9 @@ async function askAPI(content, cfg, maxTokens = 1024) {
 }
 
 // ---- free cloud brains: Groq (very fast) and OpenRouter (free models), both OpenAI-style chat APIs
+// Secrets (OTPs, card numbers, passwords, API keys) are hidden before text goes to any cloud AI (src/redact.js).
+const { redact, redactMessages } = require('./redact');
+const hide = (cfg, text) => cfg && cfg.redactSecrets === false ? String(text ?? '') : redact(text).text;
 const CLOUD = {
   groq: { url: 'https://api.groq.com/openai/v1/chat/completions', models: 'https://api.groq.com/openai/v1/models', key: c => c.groqApiKey, model: c => c.groqModel || '' },
   openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', models: 'https://openrouter.ai/api/v1/models', key: c => c.openrouterApiKey, model: c => c.openrouterModel || '' }
@@ -175,7 +178,7 @@ const PREFER = {
   text: [/gpt-oss-120b/, /llama-3\.3-70b/, /kimi-k2/, /deepseek-(chat|v3)/, /llama-4-maverick/, /qwen3?-(235|72|32)b/, /llama-4-scout/, /gemma-3-27b/, /mistral-small/, /gpt-oss-20b/, /llama-3\.1-8b/],
   vision: [/llama-4-maverick/, /llama-4-scout/, /gemma-3-27b/, /qwen.*vl/, /mistral-small/, /vision/]
 };
-const NOT_CHAT = /whisper|tts|guard|embed|moderation|playai|orpheus|distil|compound|audio|transcri/i;
+const NOT_CHAT = /whisper|tts|guard|embed|moderation|playai|orpheus|distil|compound|audio|transcri|tool-?call/i;   // toolcall models refuse plain chat (400)
 async function lineup(which, key, vision) {
   const tag = which + (vision ? ':vision' : '');
   if (lineups[tag] && Date.now() - lineups[tag].at < 6 * 3600e3) return lineups[tag].ids;
@@ -224,6 +227,36 @@ async function modelChoices(which, cfg, { runImpl = run } = {}) {
   return rankChoices(which, await res.json());
 }
 async function openrouterFree(key, { vision = false } = {}) { return (await lineup('openrouter', key, vision))[0]; }
+// The brain on this PC (Ollama, Magnitude, LM Studio: any OpenAI-compatible server), the last backup when every
+// online brain fails or the internet is down. A small model on a laptop: short talk only, no actions, and its
+// instructions are kept short so it answers in seconds. Nothing it sees leaves the PC.
+const localBase = cfg => String(cfg.localBrainUrl || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
+const localOn = cfg => cfg.localBrain === true || cfg.brain === 'local';
+async function askLocal(cfg, messages, { maxTokens = 300, timeoutMs = 120000 } = {}) {
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(localBase(cfg) + '/chat/completions', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: cfg.localBrainModel || 'qwen3.5:2b', messages, max_tokens: maxTokens, temperature: 0.4, stream: false }) });
+    if (!res.ok) throw new Error(`the brain on this PC said ${res.status}: ${(await res.text().catch(() => '')).slice(0, 120)}`);
+    const d = await res.json();
+    // Small "thinking" models may wrap their reasoning in <think>…</think>: only the answer is kept.
+    return String(d.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('the brain on this PC took too long');
+    if (/ECONNREFUSED|fetch failed/i.test(String(e.message) + String(e.cause && e.cause.code))) throw new Error('the brain on this PC is not running (start Ollama or Magnitude)');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+async function thinkLocal(text, cfg, memory) {
+  const facts = memory.facts.slice(-15).map(f => '- ' + f).join('\n') || '- (nothing yet)';
+  const sys = `You are Jarvis, ${cfg.name || 'sir'}'s assistant, running offline on his own PC because the online brains can't be reached. Reply in English, in one to three short spoken sentences, no markdown. Call him "${cfg.name || 'sir'}". You can talk, answer and think things through, but you can't do things on the PC or online right now: if he asks for that, say it needs the online brain and he can try again when the internet is back. Never invent facts.
+Now: ${new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' })}
+What you know about him:\n${facts}`;
+  const history = memory.history.slice(-6).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: String(h.text).slice(0, 600) }));
+  const out = await askLocal(cfg, [{ role: 'system', content: sys }, ...history, { role: 'user', content: text }]);
+  return plan(out.slice(0, 600) || "Sorry, I didn't catch that.", [], true, '');
+}
+
 function cloudReady(cfg, which) { return Boolean(CLOUD[which] && CLOUD[which].key(cfg)); }
 // First free cloud brain with a key: the one chosen, else Groq, else OpenRouter.
 function cloudFor(cfg) { return [cfg.brain, 'groq', 'openrouter'].find(b => cloudReady(cfg, b)) || null; }
@@ -266,6 +299,7 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
 
 const cooling = {};
 async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutMs = 45000, vision = false } = {}) {
+  if (cfg.redactSecrets !== false && !CLOUD[which].onThisPC) messages = redactMessages(messages).messages;
   const key = CLOUD[which].key(cfg);
   const chosen = vision ? '' : CLOUD[which].model(cfg);
   let models = chosen ? [chosen] : (await lineup(which, key, vision)).slice(0, 5);
@@ -322,11 +356,18 @@ async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
 }
 
 async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
+  prompt = hide(cfg, prompt);   // every brain behind complete() is in the cloud (askChat hides again: harmless)
   if (CLOUD[cfg.brain] && cloudReady(cfg, cfg.brain)) return askChat(cfg.brain, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 });
   if (cfg.brain === 'codex') return askCodex(prompt, { timeoutMs, model: cfg.codexModel });
   if (cfg.brain === 'api' && cfg.anthropicApiKey) return askAPI(prompt, cfg, maxTokens);
   try { return await askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs }); }
-  catch (e) { const backup = cloudFor(cfg); if (!backup) throw e; return askChat(backup, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 }); }
+  catch (e) {
+    const backup = cloudFor(cfg);
+    const viaLocal = () => askLocal(cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 600, timeoutMs: timeoutMs || 120000 });
+    if (!backup) { if (localOn(cfg)) return viaLocal(); throw e; }
+    try { return await askChat(backup, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 }); }
+    catch (e2) { if (localOn(cfg)) return viaLocal(); throw e2; }
+  }
 }
 
 // What the fast brain gets with each command (its instructions are set once, when it starts).
@@ -379,7 +420,17 @@ function planFrom(raw) {
   return plan(plain.slice(0, 300) || "Sorry, I didn't catch that.", [], true, '');
 }
 
-async function think(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
+async function think(text, cfg, memory, ctx, opts = {}) {
+  const log = opts.log || (() => {});
+  if (cfg.brain === 'local') return thinkLocal(text, cfg, memory);
+  try { return await thinkOnline(text, cfg, memory, ctx, opts); }
+  catch (e) {
+    if (e.message === 'cancelled' || !localOn(cfg) || /Add your .* key/.test(e.message)) throw e;
+    log('brain fell back to this PC: ' + e.message);
+    return thinkLocal(text, cfg, memory);
+  }
+}
+async function thinkOnline(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
   if (CLOUD[cfg.brain]) {
     if (!cloudReady(cfg, cfg.brain)) throw new Error(`Add your ${cfg.brain === 'groq' ? 'Groq' : 'OpenRouter'} key in Settings › Brain.`);
     return planFrom(await thinkCloud(cfg.brain, text, cfg, memory, ctx, { onSay }));
@@ -398,7 +449,7 @@ async function thinkClaude(text, cfg, memory, ctx, { live, onSay, log = () => {}
   if (live && cfg.brain === 'claude-code' && cfg.fastBrain !== false) {
     try {
       const history = memory.history.slice(-24).map(h => `${h.role === 'user' ? cfg.name : 'Jarvis'}: ${h.text}`).join('\n');
-      const raw = await live.ask(liveMessage(text, cfg, memory, ctx), { onSay, history });
+      const raw = await live.ask(hide(cfg, liveMessage(text, cfg, memory, ctx)), { onSay, history: hide(cfg, history) });
       const r = parseReply(raw);
       if (r.say !== null || r.json) return plan(r.say, r.json?.actions, r.toMe !== false, r.json?.remember);
       if (raw.trim()) return plan(raw.trim().slice(0, 300), [], true, '');
@@ -502,4 +553,4 @@ async function codeTask(prompt, cfg, workDir) {
   return String(raw).trim();
 }
 
-module.exports = { codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

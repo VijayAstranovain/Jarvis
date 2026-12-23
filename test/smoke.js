@@ -235,10 +235,22 @@ app.whenReady().then(async () => {
         // A small Windows form of its own (a name box and a button), so the check doesn't depend on which Notepad
         // the test machine has.
         const J = global.jarvisSmoke;
-        const form = `Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.Text='Smoke test form'; $f.TopMost=$true; $f.Width=360; $f.Height=180
-$t=New-Object Windows.Forms.TextBox; $t.AccessibleName='Customer name'; $t.Width=220; $t.Top=12; $t.Left=12
-$b=New-Object Windows.Forms.Button; $b.Text='Bold'; $b.Top=52; $b.Left=12; $script:n=0; $b.Add_Click({ $script:n++; $f.Text='Smoke test form CLICKED ' + $script:n })
-$f.Controls.AddRange(@($t,$b)); [void]$f.ShowDialog()`;
+        // The form and its click handler are C#: a PowerShell script-block handler can deadlock when Windows
+        // accessibility presses the button from another process, which froze this test now and then.
+        const form = `Add-Type -AssemblyName System.Windows.Forms
+Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
+using System.Windows.Forms;
+public class SmokeForm : Form {
+  int n = 0;
+  public SmokeForm() {
+    Text = "Smoke test form"; TopMost = true; Width = 360; Height = 180;
+    var t = new TextBox(); t.AccessibleName = "Customer name"; t.Width = 220; t.Top = 12; t.Left = 12;
+    var b = new Button(); b.Text = "Bold"; b.Top = 52; b.Left = 12; b.Click += (s, e) => { n++; Text = "Smoke test form CLICKED " + n; };
+    Controls.Add(t); Controls.Add(b);
+  }
+}
+'@
+[System.Windows.Forms.Application]::Run((New-Object SmokeForm))`;
         const child = require('child_process').spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', form], { stdio: 'ignore' });
         await wait(5000);
         const prompts = [], asked = [];
