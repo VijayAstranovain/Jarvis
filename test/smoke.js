@@ -300,7 +300,7 @@ public class SmokeForm : Form {
         const f = fs.readdirSync(dir)[0] || '';
         ok(/^Saved as jarvis test/.test(said) && /Jarvis test one/.test(fs.readFileSync(path.join(dir, f), 'utf8')), 'saves a real Notepad document by name, with its text (' + f + ')');
       } catch (e) { ok(false, 'saves a real Notepad document by name (' + e.message.slice(0, 200) + ')'); }
-      try { require('child_process').execSync('taskkill /f /im notepad.exe', { stdio: 'ignore' }); } catch {}
+      try { require('child_process').execSync('taskkill /f /im notepad.exe', { stdio: 'ignore', timeout: 10000 }); } catch {}
     }
     // His ears: the overlay said it was ready, and was then told to listen (some starts lost that, and he was deaf).
     { let l = ''; try { l = fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8'); } catch {} ok(/overlay is ready/.test(l), 'the overlay reports that it is listening after start-up'); }
