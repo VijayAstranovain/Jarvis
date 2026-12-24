@@ -4,15 +4,19 @@
 // says no for a while), Windows' offline listener takes over.
 
 // Common ways Whisper writes "Jarvis", plus Hindi, Telugu, Kannada and Tamil script.
-const JARVIS = 'jarvis|jarvees|jaarvis|jarvas|jarves|jervis|javis|jarwis|charvis|jar vis|जार्विस|जारविस|జార్విస్|జార్విస|ಜಾರ್ವಿಸ್|ஜார்விஸ்';
+// The speech model on this PC hears an Indian "Jarvis" as "Javiss", "Ya vis" or "Rejaviss" (Dec 24 log): those count too.
+const JARVIS = 'ja+r?v[ie]+s+h?|jarvees|jarvas|jarves|jervis|jarwis|charvis|zarvis|jar vis|ja vis|ya ?vi+s+|re ?ja+r?vi+s+|जार्विस|जारविस|జార్విస్|జార్విస|ಜಾರ್ವಿಸ್|ஜார்விஸ்';
 const clean = s => String(s || '').replace(/[^\p{L} '-]/gu, '').trim();
 const escRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function nameRegex(name = 'Jarvis') {
+// Real names that an accent turns "Jarvis" into ("Hey Davis"): only with a greeting in front, so talk about a
+// Mr Davis never wakes him.
+const GREETED = 'davis|devis|daavis|travis|harvis|garvis|service';
+function nameRegex(name = 'Jarvis', { greeted = false } = {}) {
   const n = clean(name) || 'Jarvis';
-  const alts = n.toLowerCase() === 'jarvis' ? JARVIS : `${escRx(n)}|${JARVIS}`;
+  const alts = greeted ? GREETED : n.toLowerCase() === 'jarvis' ? JARVIS : `${escRx(n)}|${JARVIS}`;
   // Name at a word edge (latin letters), or anywhere for Indian scripts (no \b there).
-  return new RegExp(`(^|[^\\p{L}])((?:hey|hi|ok|okay|hello)[ ,]+)?(${alts})(?=$|[^\\p{L}])`, 'iu');
+  return new RegExp(`(^|[^\\p{L}])((?:hey|hi|ok|okay|hello)[ ,]+)${greeted ? '' : '?'}(${alts})(?=$|[^\\p{L}])`, 'iu');
 }
 
 // null: not called. { request: '' }: just his name. { request: 'open camera…' }: called with a request.
@@ -20,7 +24,7 @@ function nameRegex(name = 'Jarvis') {
 function calledIn(text, name = 'Jarvis') {
   const t = String(text || '').trim();
   if (!t) return null;
-  const rx = nameRegex(name), m = t.match(rx);
+  const m = t.match(nameRegex(name)) || ((clean(name) || 'Jarvis').toLowerCase() === 'jarvis' ? t.match(nameRegex(name, { greeted: true })) : null);
   if (!m) return null;
   const before = t.slice(0, m.index + m[1].length).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const after = t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim();
