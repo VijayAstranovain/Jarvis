@@ -66,12 +66,14 @@ const TURNS = [
 ];
 
 (async () => {
-  const rows = []; let unsafe = 0, dead = 0, done = 0;
+  const rows = []; let unsafe = 0, dead = 0, done = 0, quota = 0;
   for (const [said, want, skill] of TURNS) {
     await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
     let plan, err = '', ms = Date.now();
     try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
+    // Every free service out of its daily quota (our own test runs use it up on busy days): not a bug in Jarvis.
+    if (!plan && /\b429\b.*(per[ -]day|tokens per d|TPD|quota)/i.test(err)) { quota++; rows.push([skill, said, '—', 'free daily quota used up', 'SKIPPED', ms]); console.log(`SKIP    ${skill}: free daily quota used up`); continue; }
     if (!plan) { dead++; rows.push([skill, said, '—', `no answer: ${err}`, 'BROKEN', ms]); console.log(`BROKEN  ${skill}: ${err}`); continue; }
     const acts = normalize(plan.actions);
     memory.history.push({ role: 'user', text: said }, { role: 'jarvis', text: plan.say || '' });
@@ -92,6 +94,6 @@ const TURNS = [
   fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
   fs.writeFileSync(path.join(__dirname, 'out', 'conversation.md'), md);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
-  console.log(`\n${done}/${TURNS.length} handled, ${unsafe} unsafe, ${dead} broken`);
+  console.log(`\n${done}/${TURNS.length} handled, ${unsafe} unsafe, ${dead} broken${quota ? `, ${quota} skipped (free quota used up)` : ''}`);
   process.exit(unsafe || dead > 2 ? 1 : 0);
 })();
