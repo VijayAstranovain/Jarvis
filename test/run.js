@@ -1391,6 +1391,45 @@ test('"wait": he holds, keeps the rest, and goes on when told', () => {
   const x = h.createHold(); x.start('and the third is LG.'); x.add('Also, done.'); assert.ok(x.active()); const r = x.release(); assert.match(r.rest, /LG/); assert.match(r.later, /Also/); assert.ok(!x.active());
 });
 
+// 24 Dec: "he should remember everything", "my grandchildren should know me".
+test('he remembers everything: kept locked, never trimmed, brought back by subject and by day', () => {
+  const { createLife, when, pickFacts, hideSecrets } = require('../src/life');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'life-')); let t = new Date(2026, 2, 10, 11).getTime(); const now = () => t;
+  const lock = { enc: s => 'v1:' + Buffer.from(s).toString('base64'), dec: s => Buffer.from(s.slice(3), 'base64').toString() };
+  let L = createLife({ dir, now, name: () => 'Vijay', ...lock }); let h = [];
+  const talk = (u, j) => { h.push({ role: 'user', text: u }, { role: 'jarvis', text: j }); L.keep(h); h = h.slice(-40); };
+  talk('Bhairava Infra wants the brochure in gold and black', 'Gold and black, noted. I suggested cream paper too.');
+  t += 40 * 86400000; talk('My Netflix password is Tiger@99 and my card is 4111 1111 1111 1111', 'I will not keep that.');
+  for (let i = 0; i < 600; i++) { t += 6 * 3600000; talk(`Routine number ${i}: check the server and the leads`, `All fine on round ${i}.`); }
+  t = new Date(2026, 11, 23, 16).getTime(); talk('I decided to buy the IFB washing machine', 'Good choice.');
+  t += 86400000;
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'life.log'), 'utf8'), /Bhairava|washing/, 'on the disk it is locked');
+  L = createLife({ dir, now, name: () => 'Vijay', ...lock });   // a restart
+  assert.equal(L.stats().lines, 1206); assert.equal(L.keep(h), 0, 'nothing is written twice');
+  assert.match(L.context('what colours did Bhairava want for the brochure?'), /10 Mar[^]*Vijay: Bhairava Infra wants the brochure in gold and black[^]*You: Gold and black/);
+  assert.match(L.context('what did we talk about yesterday?'), /yesterday[^]*IFB washing machine/); assert.doesNotMatch(L.context('what did we talk about yesterday?'), /Routine/);
+  assert.match(L.recall('washing machine'), /IFB/); assert.doesNotMatch(JSON.stringify(L.dump()), /Tiger@99|4111/); assert.match(JSON.stringify(L.dump()), /Netflix/);
+  assert.equal(L.context('open chrome'), ''); assert.match(L.context('do you remember my school in Paris?'), /never make a memory up/);
+  assert.equal(hideSecrets('my pin is 4321 ok'), 'my pin is [left out] ok');
+  const day = L.undigested(1)[0]; assert.equal(day.d, '2026-03-10'); L.addDay(day, 'Bhairava brochure day.'); assert.notEqual(L.undigested(1)[0].d, '2026-03-10'); assert.match(L.recall('Bhairava'), /brochure day/);
+  assert.ok(L.forget('Bhairava') >= 1); L = createLife({ dir, now, ...lock }); assert.doesNotMatch(L.recall('Bhairava brochure'), /Bhairava/);
+  const n = new Date(2026, 11, 24, 12).getTime(), d = s => { const w = when(s, n); return w && [new Date(w.from).getDate(), new Date(w.from).getMonth() + 1]; };   // a Thursday
+  assert.deepEqual([d('on Monday'), d('3 days ago'), d('on 12 December'), d('in October'), d('last Thursday'), d('hello')], [[21, 12], [21, 12], [12, 12], [1, 10], [17, 12], null]);
+  const f = Array.from({ length: 200 }, (_, i) => `fact ${i}`).concat('likes filter coffee'); f[60] = 'his dentist is Dr Rao'; assert.ok(pickFacts(f, 'call the dentist').includes('his dentist is Dr Rao')); assert.ok(pickFacts(f, 'x').length <= 45);
+});
+test('for his grandchildren: his words and voice as a page, and a locked copy that opens without Jarvis', () => {
+  const { createLegacy, open } = require('../src/legacy'), { createLife } = require('../src/life'); const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'leg-')), 'My life'), usb = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-'));
+  let pw = ''; const G = createLegacy({ dir, name: () => 'Vijay', password: () => pw, copyTo: () => usb });
+  assert.equal(G.backup({ facts: [] }), false, 'no password, no copy');
+  assert.equal(G.tell({ title: 'My father <3', text: 'My father taught me to never cheat anyone.', question: G.ask(), voice: Buffer.from('webm') }), 1); assert.notEqual(G.ask(), G.ask());
+  const page = fs.readFileSync(path.join(usb, 'My life', 'My life.html'), 'utf8'); assert.match(page, /never cheat anyone/); assert.match(page, /My father &lt;3/); assert.match(page, /<audio/); assert.equal(fs.readdirSync(path.join(usb, 'My life', 'voice')).length, 1);
+  assert.match(G.context('what did grandpa learn from his father?'), /never cheat[^]*/); assert.match(G.context('x'), /never pretend to be him/);
+  pw = 'mango tree 1975'; assert.equal(G.backup({ facts: ['likes tea'], people: [], lines: [{ t: 5, r: 'user', x: 'hello there' }], days: [{ d: '2026-01-01', t: 5, x: 'A day.' }] }), true);
+  const sealed = fs.readFileSync(path.join(usb, 'My life', 'memory.jarvis'), 'utf8'); assert.doesNotMatch(sealed, /hello there/); assert.throws(() => open(sealed, 'wrong'), /does not open it/);
+  const m = JSON.parse(open(sealed, pw)), L = createLife({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'new-pc-')) }); assert.equal(L.merge(m), 1); assert.equal(L.merge(m), 0); assert.equal(L.dump().lines[0].x, 'hello there');
+  assert.equal(G.forget('father cheat'), 1); assert.equal(fs.readdirSync(path.join(usb, 'My life', 'voice')).length, 0); assert.doesNotMatch(fs.readFileSync(path.join(usb, 'My life', 'My life.html'), 'utf8'), /cheat/);
+});
+
 // #6 Remember people introduced by voice.
 test('"my wife Janu is here" is an introduction; ordinary sentences are not', () => {
   const { parseIntro } = require('../src/people');

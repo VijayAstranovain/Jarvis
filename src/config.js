@@ -21,11 +21,11 @@ function create(dir) {
 
   function loadMemory() {
     const m = readJSON(memoryPath, {});
-    return { facts: Array.isArray(m.facts) ? m.facts : [], history: Array.isArray(m.history) ? m.history : [] };
+    return { facts: Array.isArray(m.facts) ? m.facts : [], history: Array.isArray(m.history) ? m.history : [], people: Array.isArray(m.people) ? m.people : [] };
   }
 
   function saveMemory(m) {
-    const trimmed = { facts: m.facts.slice(-60), history: m.history.slice(-40) };
+    const trimmed = { facts: m.facts.slice(-3000), history: m.history.slice(-40), people: m.people || [] };   // every line also stays in src/life.js
     fs.writeFileSync(memoryPath, JSON.stringify(trimmed, null, 2));
   }
 

@@ -107,6 +107,37 @@ const vault = {
   dec: s => { try { return s.startsWith('v1:') ? safeStorage.decryptString(Buffer.from(s.slice(3), 'base64')) : Buffer.from(s.slice(2), 'base64').toString(); } catch (e) { log('could not decrypt a secret: ' + e.message); return ''; } }
 };
 const accounts = accountsLib.createStore(store.dir, vault);
+// Everything they ever said to each other (src/life.js): written down with every save of the running conversation.
+const lifeLib = require('./src/life');
+const life = lifeLib.createLife({ dir: store.dir, enc: vault.enc, dec: vault.dec, log, name: () => cfg.name || 'sir' });
+const saveRunning = store.saveMemory;
+store.saveMemory = m => { life.keep(m.history); saveRunning(m); };
+// For his grandchildren (src/legacy.js): his stories in his words and voice, and a locked copy that outlives this PC.
+const legacyLib = require('./src/legacy');
+const legacy = legacyLib.createLegacy({
+  dir: path.join(process.env.JARVIS_FILES_HOME ? path.join(process.env.JARVIS_FILES_HOME, 'Documents') : app.getPath('documents'), 'Jarvis', 'My life'), log,
+  name: () => cfg.reportFrom || voiceprints.owner() || cfg.name || 'sir', password: () => cfg.familyPassword || '', copyTo: () => cfg.lifeCopyTo || ''
+});
+const lifeCopy = () => { try { return legacy.backup({ facts: memory.facts, people: memory.people, ...life.dump() }); } catch (e) { log('life copy: ' + e.message); return false; } };
+if (!process.env.JARVIS_SMOKE) { setTimeout(lifeCopy, 5 * 60000); setInterval(lifeCopy, 12 * 3600000); }
+let lastVoice = null;   // the recording of what he just said: kept only when it is a story for the family
+// A day that is over gets its diary line while he isn't talking. One day at a time; tried again later if the brain is out.
+let digesting = false;
+async function writeDiary() {
+  if (digesting || busy ) return;
+  const [day] = life.undigested(1); if (!day) return;
+  digesting = true;
+  try {
+    const r = brain.extractJSON(String(await brain.complete(lifeLib.digestPrompt(cfg.name || 'sir', day, memory.facts), cfg, { maxTokens: 700, timeoutMs: 120000 }))) || {};
+    if (!r.diary) return;
+    life.addDay(day, r.diary);
+    const known = new Set(memory.facts.map(f => f.toLowerCase()));
+    const fresh = (Array.isArray(r.facts) ? r.facts : []).filter(f => typeof f === 'string' && f.trim() && !known.has(f.trim().toLowerCase())).slice(0, 5).map(f => lifeLib.hideSecrets(f.trim()).slice(0, 200));
+    if (fresh.length) { memory.facts.push(...fresh); store.saveMemory(memory); }
+    log(`diary written for ${day.d}, ${fresh.length} new fact(s)`);
+  } catch (e) { log('diary: ' + e.message); } finally { digesting = false; }
+}
+if (!process.env.JARVIS_SMOKE) setInterval(writeDiary, 10 * 60000);
 const { createVoiceprints } = require('./src/voiceprint');
 const voiceprints = createVoiceprints({ dir: store.dir, enc: vault.enc, dec: vault.dec, log });
 // Faces (#7): offline, encrypted like voiceprints, never uploaded. Who is at the PC decides what Jarvis says unprompted.
@@ -631,7 +662,7 @@ const agent = agentLib.createAgent({
 });
 // A task he gave, or one that was cut off by a restart and goes on from its last step.
 const agentJob = ({ goal, order = null, steps = [] }) => ({ stopped, note } = {}) => orders.run({ ...(order || { said: '' }), step: true, job: true }, async () => {
-  const r = await agent.run({ goal, stopped, note, done: steps, order, context: [memory.facts.slice(-15).join('\n'), twin.context(cfg.name)].filter(Boolean).join('\n') });
+  const r = await agent.run({ goal, stopped, note, done: steps, order, context: [lifeLib.pickFacts(memory.facts, goal, 30).join('\n'), life.context(goal), twin.context(cfg.name)].filter(Boolean).join('\n') });
   return r.summary;
 });
 const agentTask = goal => {
@@ -713,6 +744,25 @@ const execute = actions.createExecutor({
   face, web: { answer: webAnswer, weather: a => web.weather(a) },
   saveFile: a => saveFileLib.saveFile(a, { ps: actions.ps, psq: actions.psq, escape: actions.sendKeysEscape, dirOf: f => fileClerk.folder(f) }),
   videoChat: on => setVideoChat(on),
+  recall: async about => {
+    const found = life.recall(about);
+    if ((orders.getStore() || {}).job) return found || 'Nothing about that in our conversations.';
+    if (!found) return "I went through our conversations and there's nothing about that, sir.";
+    return brain.summarize('what the two of you said before', found, cfg, `He asked: "${about}". Answer that from the data, like a friend who was there, with the day it was. "You:" lines are what you, Jarvis, said; keep apart what he decided and what you only suggested.`);
+  },
+  lifeStory: async ({ title, question }) => {
+    const o = orders.getStore() || {};
+    if (o.guest) throw new Error('Only he can tell his own stories');
+    if (!o.text) throw new Error('Tell me the story, sir, and I will keep it.');
+    const n = legacy.tell({ title, text: o.text, question, voice: o.spoken && lastVoice && Date.now() - lastVoice.at < 180000 ? lastVoice.bytes : null });
+    return `Kept, in your own words${o.spoken && lastVoice ? ' and your own voice' : ''}. That's ${n === 1 ? 'your first story' : n + ' stories'} for them.`;
+  },
+  lifeAsk: () => legacy.ask() || "I've asked you everything on my list, sir. Tell me anything else you want them to know.",
+  forgetTalk: about => {
+    const n = life.forget(about) + legacy.forget(about), w = lifeLib.tokens(about), had = memory.facts.length, hit = t => w.length && w.every(x => lifeLib.tokens(t).includes(x));
+    memory.facts = memory.facts.filter(f => !hit(f)); memory.history = memory.history.filter(h => !hit(h.text)); live.stop(); store.saveMemory(memory); lifeCopy();
+    return n || had !== memory.facts.length ? "Gone, sir. I've wiped that from my memory." : "I had nothing about that, sir.";
+  },
   askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.instead ? `(${to} isn't set up on this PC, so ${r.by} did it) ` : `(from ${r.by}) `}${r.out}`; },
   inJob: () => Boolean((orders.getStore() || {}).job),
   background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
@@ -1219,7 +1269,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
   if (!guest && !unsure) mood.hear(text);
-  const order = { said: guest || unsure ? '' : orderedLib.saidNow(text, memory.history), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
+  const order = { text: guest ? '' : text, spoken: voice, guest: Boolean(guest), said: guest || (unsure && !(speaker && speaker.role === 'owner')) ? '' : orderedLib.saidNow(text, memory.history), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
   let earlier = null;   // set below when this request replaces one that was never answered
   const intro = !image && !guest && !busy ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
@@ -1258,13 +1308,13 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: mood.line() },
+    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, { past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: mood.line() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
     if (early && plan.addressed && plan.say) send('reply', plan.say);
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
-    memory.history.push({ role: 'user', text }); if (plan.say) memory.history.push({ role: 'jarvis', text: plan.say, actions: (plan.actions || []).slice(0, 4) });
+    memory.history.push({ role: 'user', text, ...(guest ? { who: speaker.name } : {}) }); if (plan.say) memory.history.push({ role: 'jarvis', text: plan.say, actions: (plan.actions || []).slice(0, 4) });
     if (plan.remember) memory.facts.push(plan.remember);
     store.saveMemory(memory);
 
@@ -1835,6 +1885,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     }
     if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }   // not an approved voice: stay quiet
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
+    lastVoice = { bytes: Buffer.from(bytes), at: Date.now() };
     handle(text, { voice: true, speaker: who, unsure: Boolean(meta && meta.followUp) });
   }
   catch (e) {
@@ -1950,11 +2001,11 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey', 'telegramToken'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey', 'familyPassword', 'telegramToken'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
-  sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
+  lifeCopyTo: 'str', sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
   groqModel: 'str', openrouterModel: 'str', redactSecrets: 'bool', localBrain: 'bool', localBrainUrl: 'str', localBrainModel: 'str', telegram: 'bool', codexModel: 'str', followUp: 'bool', smartWake: 'bool', localHearing: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
@@ -2074,7 +2125,7 @@ function setupAccountsIpc() {
     const safe = {};
     for (const [k, v] of Object.entries(cfg)) if (!SECRET_KEYS.includes(k)) safe[k] = v;
     return { cfg: safe, has: Object.fromEntries(SECRET_KEYS.map(k => [k, Boolean(cfg[k])])), startWithWindows: app.getLoginItemSettings().openAtLogin, packaged: app.isPackaged, telegram: { on: telegram.running(), paired: Boolean(cfg.telegramChatId), code: cfg.telegramPairCode || '' }, localHearing: { ready: localHearing.isReady(), error: localHearing.lastError() },
-      brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length,
+      brainReady: brainInstalled(), version: app.getVersion(), facts: memory.facts, history: memory.history.length, life: life.stats(), legacy: legacy.stats(),
       followups: followupStore.open(),
       leads: leadStore.list().slice(-60).reverse(),
       code: codeState(),
@@ -2141,6 +2192,17 @@ function setupAccountsIpc() {
   h('telegramTest', async () => { const me = await telegram.check(); if (!cfg.telegramChatId && !cfg.telegramPairCode) { cfg.telegramPairCode = telegramLib.newCode(); store.save(cfg); pushConfig(); } return cfg.telegramChatId ? `Connected to @${me.username}, paired with your chat.` : `Connected to @${me.username}. Now open Telegram and send it: /start ${cfg.telegramPairCode}`; });
   h('telegramUnpair', () => { cfg.telegramChatId = ''; cfg.telegramPairCode = cfg.telegramToken ? telegramLib.newCode() : ''; store.save(cfg); return 'Unpaired. Send the new code from your phone to pair again.'; });
   h('localBrainTest', async () => { const t0 = Date.now(); const out = await brain.askLocal(cfg, [{ role: 'user', content: 'Say "ready" and nothing else.' }], { maxTokens: 20, timeoutMs: 120000 }); return `The brain on this PC answered in ${((Date.now() - t0) / 1000).toFixed(1)} s: “${String(out).slice(0, 40)}”`; });
+  h('lifeCopyNow', () => { if (!cfg.familyPassword) throw new Error('Set the family password first, then press Save.'); if (!lifeCopy()) throw new Error('The copy could not be made.'); return 'Copied. Keep the family password somewhere safe outside this PC.'; });
+  h('lifeFolder', () => { fs.mkdirSync(legacy.stats().dir, { recursive: true }); shell.openPath(legacy.stats().dir); return true; });
+  h('lifeRestore', async () => {
+    if (!cfg.familyPassword) throw new Error('Type the family password of that copy first, then press Save.');
+    const r = await dialog.showOpenDialog(accountsWin, { title: 'The copy of his memory', properties: ['openFile'], filters: [{ name: 'Jarvis memory', extensions: ['jarvis'] }] });
+    if (r.canceled || !r.filePaths[0]) return 'Nothing chosen.';
+    const m = JSON.parse(legacyLib.open(fs.readFileSync(r.filePaths[0], 'utf8'), cfg.familyPassword)), n = life.merge(m);
+    memory.facts = [...new Set([...(m.facts || []), ...memory.facts])]; const names = new Set((memory.people || []).map(p => p.name)); memory.people = (memory.people || []).concat((m.people || []).filter(p => !names.has(p.name)));
+    store.saveMemory(memory); return `He remembers again: ${n} lines came back.`;
+  });
+  h('clearLife', () => { memory.history = []; life.clear(); store.saveMemory(memory); lifeCopy(); live.stop(); return true; });
   h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
   h('connectBrain', () => connectBrain());
   // Settings › Brain › Model: the live list for the chosen brain (Groq, OpenRouter: free first; Codex: its own catalog).

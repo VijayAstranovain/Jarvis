@@ -39,6 +39,10 @@ const CATALOG = {
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
   site_audit:  { risky: false, fields: '{"url": "the website, like acme.in"} checks only what any visitor can see (certificate, security settings, visible software versions, mixed content, SPF and DMARC) and writes a polite report he can send as an offer; never breaks in' },
   operate_screen: { risky: false, fields: '{"goal": "what to get done in the app, in plain words", "app": "the app or window (excel, tally, notepad, settings), or empty for the one in front"} works inside any desktop app by reading its window: clicks, fills boxes, presses keys, one step at a time, asking his OK before each step; never types passwords' },
+  life_story:  { risky: false, fields: '{"title": "a short title", "question": "the question he is answering, if you asked one"} keeps what he JUST told you (his exact words and voice are taken by themselves) in "My life" for his children and grandchildren: when he tells a story about his life, a belief, a lesson or a message for them, or says keep this for my family' },
+  life_ask:    { risky: false, fields: '{} asks him the next question about his life ("ask me about my life", or after an answer when he wants to go on)' },
+  recall:      { risky: false, fields: '{"about": "the subject and when, in his words, e.g. washing machine last week"} looks through everything you two ever said and answers from it. Only when what you were given above is not enough' },
+  forget_talk: { risky: false, fields: '{"about": "the subject, one or two words, and when if he said it"} wipes that from your memory, only when he says forget it / delete it from your memory' },
   learn_me:    { risky: false, fields: '{"text": "a message or a few sentences in his own words, if he gave some"} learns how he writes from his own sent mail (and anything he says or pastes), so drafts and replies sound like him ("learn how I write", "write like me")' },
   file_find:   { risky: false, fields: '{"query": "words from the name, or what it is (GST invoice, Aadhaar, offer letter)", "kind": "pdf | image | video | audio | document | sheet | slides | archive | installer, if he said", "folder": "downloads | desktop | documents | pictures, if he said", "days": "how recent, e.g. 1 for today, 7 for last week"} finds files in his own folders, newest first; each gets a ref like D2' },
   file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1, "count": "1 for only the newest file"} what came in lately ("what did I download today")' },
@@ -229,6 +233,10 @@ function describe(a) {
     case 'site_audit': return `Check the security of ${a.url || 'the website'}`;
     case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
     case 'learn_me': return 'Learn how you write';
+    case 'life_story': return `Keep your story “${String(a.title || '').slice(0, 80)}”`;
+    case 'life_ask': return 'Ask about your life';
+    case 'recall': return `Think back: ${String(a.about || '').slice(0, 80)}`;
+    case 'forget_talk': return `Forget ${String(a.about || '').slice(0, 80)}`;
     case 'file_find': return `Find ${a.query ? '“' + String(a.query).slice(0, 80) + '”' : 'files'}`;
     case 'file_recent': return `Check what's new in ${a.folder || 'Downloads'}`;
     case 'file_open': return a.show ? `Show ${a.ref || 'it'} in its folder` : `Open ${a.ref || 'the file'}`;
@@ -336,7 +344,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, askAI, inJob = () => false }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -388,6 +396,10 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
       case 'site_audit': if (!siteAudit) throw new Error('The website check is not available here.'); return siteAudit(String(a.url || ''));
       case 'operate_screen': if (!operateScreen) throw new Error('The screen operator is not available here.'); return operateScreen(String(a.goal || ''), String(a.app || ''));
+      case 'life_story': if (!lifeStory) throw new Error('Keeping stories is not available here.'); return lifeStory({ title: a.title, question: a.question });
+      case 'life_ask': if (!lifeAsk) throw new Error('Keeping stories is not available here.'); return lifeAsk();
+      case 'recall': if (!recall) throw new Error('My memory is not available here.'); return recall(String(a.about || ''));
+      case 'forget_talk': if (!forgetTalk) throw new Error('My memory is not available here.'); return forgetTalk(String(a.about || ''));
       case 'learn_me': if (!learnMe) throw new Error('Learning your style is not available here.'); return learnMe(String(a.text || ''));
       case 'file_find': case 'file_recent': case 'file_open': case 'file_rename': case 'file_move': case 'file_sort': case 'file_delete': case 'file_undo': {
         if (!files) throw new Error('The file clerk is not available here.');
