@@ -1039,6 +1039,9 @@ async function introduce(p, text) {
 let gen = 0, phase = 'idle', queued = null;
 let lastVideo = '';
 const autoLearned = [];   // when Jarvis added skills to his list by himself (a few a day at most)   // the last YouTube link he gave or Jarvis opened, for "watch that video"
+const ACK = /^(?:ok(?:ay)?|okey|go ahead|do it|yes|yeah|yep|fine|sure|right|alright|all right|good|great|nice|hmm+|mm+|haan|ha|accha|achha|thik hai|theek hai)(?:[ ,]+(?:ok(?:ay)?|go ahead|do it|please|sir|jarvis|then|fine))*[.!?]*$/i;
+const ACKS = ['Mm-hm.', 'Yep.', 'Okay.', 'Mm.'];
+let ackN = 0; const pickAck = () => ACKS[ackN++ % ACKS.length];
 async function handle(text, { force = false, image = null, voice = false, speaker = null } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
@@ -1051,6 +1054,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (busy) { send('heard', text); send('error', 'Say “yes” or “no”, or tap Allow or Skip.'); setState('acting'); return; }
   }
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+  // "Okay", "go ahead", "do it" while a job runs is him agreeing, not a new request: a short "Mm-hm" and the job
+  // goes on (Dec 24: "okay, go ahead, do it" started the same search again).
+  if (!image && ACK.test(text) && (background.running().length || busy)) { send('heard', text); speech.speak(pickAck()); setState(busy ? 'acting' : 'idle'); return; }
   // In a video chat, a question about what he sees is answered from the camera at that moment.
   if (videoChat && !image && voice && SEEING.test(text) && !/\b(video chat)\b/i.test(text)) {
     clearTimeout(videoChatTimer); videoChatTimer = setTimeout(() => { if (videoChat) setVideoChat(false); }, 15 * 60000);

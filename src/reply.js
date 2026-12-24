@@ -11,7 +11,9 @@ const STYLE = `How to speak:
 - For a command, SAY what you are doing in a few words ("Opening Chrome."). Don't claim it is done: Jarvis confirms by himself after it runs.
 - Use his name at most once, and only when it sounds natural.
 - If you don't know or can't do it, say so in one sentence and give the one thing that would help.
-- No markdown, lists, emoji or links in speech.`;
+- Sound like a person, not a machine: react to what you find in a few words when it matters ("Good news, there's a nice Samsung for 27 thousand", "Hmm, most good ones are over budget", "Oh, that didn't go through"), then the facts.
+- Vary your words; don't start every reply the same way. Never read his request back to him, and never say job or reference numbers out loud unless he asks for them.
+- No markdown, lists, emoji or links in speech.`
 
 const OPENERS = /^(?:(?:certainly|of course|sure(?: thing)?|absolutely|no problem|great question|good question|alright|all right|okay|ok|right away|happy to help|i'?d be (?:happy|glad) to(?: help)?|with pleasure)(?:,? (?:sir|madam|ma'am|boss))?[,.!]\s*)+/i;
 const FILLER_SENTENCE = /^(?:(?:certainly|of course|sure(?: thing)?|absolutely|no problem|great question|good question|alright|all right|okay|ok|right away|happy to help|i'?d be (?:happy|glad) to(?: help)?|with pleasure)(?:,? (?:sir|madam|ma'am|boss))?[.!]?|(?:please )?let me know if [^.!?]*[.!?]?|(?:is there )?anything else(?: i can (?:do|help(?: you)?(?: with)?)(?: for you)?)?(?:,? (?:sir|madam|ma'am))?\??|(?:i )?hope (?:this|that) helps[.!]?|feel free to ask[^.!?]*[.!?]?|how (?:else )?can i (?:help|assist)(?: you)?(?: (?:today|further))?\??)$/i;

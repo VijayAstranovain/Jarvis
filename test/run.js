@@ -3266,24 +3266,26 @@ atest('background jobs: "On it" at once, the result told when done, "what\'s the
   let t = Date.parse('2026-12-18T10:00:00Z'); const told = [];
   let finish; const work = new Promise(r => { finish = r; });
   const B = createBackground({ file, now: () => t, onDone: j => told.push(j) });
-  assert.equal(B.start('astraconnect: update the login page', () => work), "On it, sir. J1: astraconnect: update the login page. I'll work on it in the background and tell you when it's done.");
+  const said = B.start('astraconnect: update the login page', () => work);
+  assert.ok(require('../src/background').STARTS.includes(said), said); assert.doesNotMatch(said, /J1|login page/, 'no job number, no task read back');
+  assert.equal(B.list()[0].id, 'J1', 'the number is kept for the list');
   t += 12 * 60000;
-  assert.equal(B.status(), 'Still working on J1, astraconnect: update the login page (12 minutes so far).');
+  assert.equal(B.status(), 'Still working on the job to astraconnect: update the login page (12 minutes so far).');
   finish('W1 is ready in astraconnect: changed 2 files, and its tests pass.'); await new Promise(r => setTimeout(r, 10));
-  assert.equal(told.length, 1); assert.equal(B.doneLine(told[0]), 'J1 is done (took 12 minutes): astraconnect: update the login page. W1 is ready in astraconnect: changed 2 files, and its tests pass.');
+  assert.equal(told.length, 1); assert.equal(B.doneLine(told[0]), 'W1 is ready in astraconnect: changed 2 files, and its tests pass.');
   B.start('shop: risky', async () => { throw new Error('Claude Code is signed out'); }); await new Promise(r => setTimeout(r, 10));
-  assert.match(B.doneLine(told[1]), /^J2 didn't finish \(took 1 minute\): shop: risky\. Claude Code is signed out$/);
-  assert.match(B.status(), /^J2 didn't finish.*J1 is done/);
+  assert.equal(B.doneLine(told[1]), "Sorry, sir, I couldn't finish the job to shop: risky. Claude Code is signed out");
+  assert.match(B.status(), /^Sorry, sir, I couldn't finish the job to shop.*Finished the job to astraconnect/);
   B.start('long one', () => new Promise(() => {}));
   const after = createBackground({ file, now: () => t });   // Jarvis restarted
   assert.equal(after.list().find(j => j.id === 'J3').status, 'stopped'); assert.match(after.doneLine(after.list().find(j => j.id === 'J3')), /Jarvis restarted before it finished/);
   // The executor: a code change goes to the background; the others answer straight away.
   const calls = [];
   const ex = require('../src/actions').createExecutor({ background: B, coder: { change: async a => { calls.push(a); return 'W9 ready'; } }, hub: { githubSearch: async a => 'search ' + a.query, githubNews: async a => 'news ' + a.repo } });
-  assert.match(await ex({ type: 'code_change', project: 'astraconnect', task: 'update the login page' }), /^On it, sir\. J4: astraconnect: update the login page\./);
+  assert.ok(require('../src/background').STARTS.includes(await ex({ type: 'code_change', project: 'astraconnect', task: 'update the login page' }))); assert.equal(B.list().slice(-1)[0].label, 'astraconnect: update the login page');
   await new Promise(r => setTimeout(r, 10)); assert.equal(calls.length, 1);
   assert.equal(await ex({ type: 'github_search', query: 'x' }), 'search x'); assert.equal(await ex({ type: 'github_news', repo: 'y' }), 'news y');
-  assert.match(await ex({ type: 'job_status' }), /J4 is done/);
+  assert.match(await ex({ type: 'job_status' }), /Finished the job to astraconnect: update the login page: W9 ready/);
   const A = require('../src/actions');
   assert.deepEqual(A.normalize([{ type: 'github_search', query: 'a' }, { type: 'github_news', repo: 'b' }, { type: 'job_status' }, { type: 'code_change', risky: false }]).map(a => [a.type, a.risky]), [['github_search', false], ['github_news', false], ['job_status', false], ['code_change', true]]);
 });
@@ -3724,12 +3726,25 @@ test('jobs: the same job asked twice runs once; the browser reads the part of th
   const { createBackground } = require('../src/background');
   const bg = createBackground({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jbg-')), 'jobs.json') });
   let runs = 0; const never = () => new Promise(() => { runs++; });
-  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad', never), /^On it, sir\. J1/);
-  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad, with EMI options', never), /^Already on it, sir: J1/);
-  assert.match(bg.start('Write the SEO blog post for RankPulse', never), /^On it, sir\. J2/);
+  const B2 = require('../src/background');
+  assert.ok(B2.STARTS.includes(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad', never)));
+  assert.ok(B2.AGAIN.includes(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad, with EMI options', never)));
+  assert.ok(B2.STARTS.includes(bg.start('Write the SEO blog post for RankPulse', never)));
+  assert.equal(B2.short('Open Chrome and find the best washing machine under about Rs 30,000 that Vijay sir can buy'), 'the best washing machine under about Rs 30,000');
   assert.equal(bg.running().length, 2);
   const b = fs.readFileSync(path.join(__dirname, '../src/browser.js'), 'utf8');
   assert.match(b, /text: body\.slice\(at, at \+ 9000\)/); assert.match(b, /after 4 scrolls on a page/);
+});
+
+test('sounds like a person: reacts, varies, no task read back or job numbers; "okay, go ahead" during a job is just "Mm-hm"', () => {
+  const { STYLE } = require('../src/reply');
+  assert.match(STYLE, /Good news, there's a nice Samsung/); assert.match(STYLE, /never say job or reference numbers/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/agent.js'), 'utf8'), /the verdict first with a small reaction/);
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const ack = new RegExp(m.match(/const ACK = \/(.+)\/i;/)[1], 'i');
+  for (const t of ['okay', 'Okay, go ahead.', 'go ahead do it', 'Okay, do it, do it.', 'yes', 'haan', 'theek hai']) assert.ok(ack.test(t), t);
+  for (const t of ['okay open notepad', 'yes send it to Ravi', 'what is the price']) assert.ok(!ack.test(t), t);
+  assert.match(m, /if \(!image && ACK\.test\(text\) && \(background\.running\(\)\.length \|\| busy\)\)/);
 });
 
 (async () => {
