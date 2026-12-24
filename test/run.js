@@ -2299,9 +2299,9 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.match(describe({ type: 'operate_screen', app: 'excel', goal: 'add a total row' }), /^Work in excel: add a total row$/);
     assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"operate_screen"/);
     assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"operate_screen"/);
-    assert.equal(require('../config.example.json').screenAskEach, true);
+    assert.equal(require('../config.example.json').screenAskEach, false);   // off: one task runs to the end, risky steps still ask
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(main, /askEach: askEach \?\? cfg\.screenAskEach !== false/); assert.match(main, /screenAskEach: 'bool'/);
+    assert.match(main, /askEach: askEach \?\? cfg\.screenAskEach === true/); assert.match(main, /screenAskEach: 'bool'/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('screenAskEach'\)/);
   });
   atest('screen: the executor runs the screen operator', async () => {

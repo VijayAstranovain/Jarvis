@@ -49,7 +49,7 @@
   "homeAssistantUrl": "",
   "homeAssistantToken": "",
   "askBeforeRisky": true,
-  "screenAskEach": true,
+  "screenAskEach": false,
   "voiceApprove": true,
   "camera": true,
   "presence": true,
