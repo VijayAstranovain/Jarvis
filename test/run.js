@@ -3747,6 +3747,67 @@ test('sounds like a person: reacts, varies, no task read back or job numbers; "o
   assert.match(m, /if \(!image && ACK\.test\(text\) && \(background\.running\(\)\.length \|\| busy\)\)/);
 });
 
+// 24 Dec live test: his own repo by name, "fix it and push", duplicate clips, lost questions, negative lag, video chat on him.
+{
+  const I = require('../src/intents');
+  const q = s => { const p = I.match(s); return p && p.actions[0] ? p.actions[0] : null; };
+  test('github: "your own repo" and a named repo go to that repository, not every account', () => {
+    for (const s of ['your repo github repo you are coding your own repository', 'No, not that one. I mean your own GitHub repo which is Jarvis.', "Jarvis I said to you just go to your own GitHub repo Jarvis I don't want to hold GitHub thing"])
+      assert.deepEqual(q(s), { type: 'github_news', repo: 'Jarvis' }, s);
+    assert.deepEqual(q('open the hrms repo'), { type: 'github_news', repo: 'hrms' });
+    assert.deepEqual(q('check the github repo rankpulse'), { type: 'github_news', repo: 'rankpulse' });
+    assert.equal(q('check my github').type, 'github_overview');
+    assert.equal(q('any github notifications').type, 'github_overview');
+    assert.equal(q('where is the astranova website code').type, 'github_search');
+  });
+  test('"fix all this and push" starts real work in the background with his words', () => {
+    const a = q('not not that one see whatever you are seeing in this job is fix fix us push what are the things pending');
+    assert.equal(a.type, 'agent_task'); assert.match(a.goal, /^not not that one .* \(in the Jarvis repository/);
+    assert.equal(q('uh do one thing ask claude to fix all this thing').type, 'agent_task');
+    assert.equal(q('in my website repo fix the broken contact form').type, 'code_change');   // unchanged
+    assert.notEqual((q('fix my calendar and push the meeting') || {}).type, 'agent_task');
+  });
+  test('turns: the same sentence from the barge-in clip and the recording is handled once', () => {
+    const T = require('../src/turns');
+    let now = 0; const g = T.createTurnGate({ now: () => now });
+    assert.equal(g.accept('Say hi to Juni.', 'barge'), true);
+    now = 800; assert.equal(g.accept('Say hi to the junior.', 'audio'), false);
+    now = 1500; assert.equal(g.accept('Wait, wait, hold. Now what I\'m doing?', 'barge'), true);
+    now = 1600; assert.equal(g.accept('hold know what I\'m doing', 'audio'), false);
+    now = 2000; assert.equal(g.accept('Open Chrome', 'audio'), true);   // something new
+    now = 20000; assert.equal(g.accept('Open Chrome', 'barge'), true);  // later: a real repeat
+    assert.equal(g.accept('Open Chrome', 'barge'), true);               // same path twice is never dropped
+  });
+  test('turns: a request replaced before it was answered is kept as context', () => {
+    const T = require('../src/turns');
+    assert.match(T.carryOver('What am I doing now?', 'No, you can see me right?'), /^No, you can see me right\?\n\(He asked just before and was not answered yet: "What am I doing now\?"\)$/);
+    assert.equal(T.carryOver('Wait.', 'what is this'), 'what is this');                       // filler
+    assert.equal(T.carryOver('what is this object', 'what is this object I am holding'), 'what is this object I am holding');   // same question
+    assert.equal(T.carryOver('What am I doing now?', 'hello there', { age: 60000 }), 'hello there');   // too old
+    const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(m, /brain\.think\(earlier \? turns\.carryOver\(earlier\.text, text/);
+    assert.match(m, /turnGate\.accept\(text, 'audio'\)/); assert.match(m, /turnGate\.accept\(text, 'barge'\)/);
+    assert.match(m, /log\('queued until the current task is done: '/);
+  });
+  test('lag: an earlier request never makes the times negative', () => {
+    const { createLagTimer } = require('../src/lag');
+    let t = 0; const lines = []; const L = createLagTimer(l => lines.push(l), () => t);
+    t = 1000; L.mark('firstWord');           // spoken for the last request, not reported
+    t = 5000; L.mark('stopped'); t = 5600; L.mark('heard'); t = 7000; L.mark('firstWord');
+    const r = L.report(); assert.deepEqual([r.hear, r.think, r.total], [600, 1400, 2000]);
+    t = 9000; L.mark('heard'); t = 9500; L.mark('stopped');   // a second clip of the same sentence came in after
+    const r2 = L.report(); assert.doesNotMatch(r2.line, /-\d/);
+  });
+  test('video chat: "what am I doing" looks with the camera, and the camera prompt is about him, not the wall', () => {
+    const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    const SEEING = new RegExp(m.match(/const SEEING = \/(.+)\/i;/)[1], 'i');
+    for (const s of ['What am I doing now?', 'Can you recognize me?', 'What is this object I am holding in my hand?', 'you should focus on me only', 'who is she']) assert.ok(SEEING.test(s), s);
+    assert.match(m, /fromCamera \? 'camera' : 'picture'/);
+    const b = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
+    assert.match(b, /Look at the person first: what they are doing, holding, showing or wearing/);
+    assert.match(b, /He matters, not the room/);
+  });
+}
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
