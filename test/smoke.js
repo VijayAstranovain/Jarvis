@@ -252,7 +252,10 @@ public class SmokeForm : Form {
 '@
 [System.Windows.Forms.Application]::Run((New-Object SmokeForm))`;
         const child = require('child_process').spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', form], { stdio: 'ignore' });
-        await wait(5000);
+        // Compiling the form can take a while on a busy test machine: wait until its window is really there (up to 30 s).
+        const formUp = () => { try { return /Smoke test form/.test(require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-Command', "Get-Process | Where-Object { $_.MainWindowTitle -like 'Smoke test form*' } | Select-Object -ExpandProperty MainWindowTitle"], { encoding: 'utf8', timeout: 15000 })); } catch { return false; } };
+        { const until = Date.now() + 30000; await wait(2000); while (!formUp() && Date.now() < until) await wait(1000); say(`NOTE smoke form ${formUp() ? 'is up' : 'did not open in 30 s'}`); }
+        await wait(1000);
         const prompts = [], asked = [];
         const think = async p => {
           prompts.push(p);
