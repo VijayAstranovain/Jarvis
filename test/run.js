@@ -763,23 +763,6 @@ test('pentest gate: a step may never exceed the engagement intensity ceiling', (
   assert.match(decide(passive, 'port_scan', 'acme.in', { owned }).reason, /above this engagement's passive limit/);
   assert.ok(decide(passive, 'recon_dns', 'acme.in', { owned }).allowed);
 });
-test('pentest runner: runs only allowed steps, refuses the rest, and audits every decision', async () => {
-  const { createRunner, createAudit } = require('../src/pentest');
-  const lines = []; const audit = createAudit({ append: l => lines.push(l) });
-  let ran = null;
-  const eng = { id: 'own4', mode: 'own', targets: ['acme.in'], intensity: 'safe' };
-  const runner = createRunner({ getEngagement: () => eng, owned: () => ({ domains: 'acme.in' }), exec: async a => { ran = a.stepId + ' ' + a.target; return 'scanned'; }, audit });
-  assert.equal(await runner.run('vuln_scan', 'acme.in'), 'scanned');
-  assert.equal(ran, 'vuln_scan acme.in');
-  await assert.rejects(runner.run('port_scan', 'notmine.in'), /not in this engagement's scope/);
-  await assert.rejects(runner.run('exploit_verify', 'acme.in'), /above this engagement's safe limit/);
-  // The out-of-scope attempt never reached exec.
-  assert.equal(ran, 'vuln_scan acme.in');
-  // Every decision — allowed and refused — is in the audit log.
-  assert.equal(audit.recent().length, 3);
-  assert.deepEqual(audit.recent().map(x => x.allowed), [true, false, false]);
-  assert.ok(lines.length === 3 && JSON.parse(lines[0]).step === 'vuln_scan');
-});
 test('pentest: a plan keeps the allowed steps and explains each refusal, running nothing', () => {
   const { planScan } = require('../src/pentest');
   const eng = { id: 'lab2', mode: 'lab', targets: ['10.10.0.5', '8.8.8.8'] };
@@ -1402,32 +1385,6 @@ test('a mood that lasts: reasons, how he sounds, and it is remembered over a res
   m.hear("I'm feeling very sad today"); assert.match(m.line(), /no jokes at all/); assert.equal(m.colour('It failed.', { failed: 1 }), 'It failed.');
   t += 9 * 3600000; m.hear('hello'); assert.match(m.line(), /been away/);
   assert.equal(m.colour('The bank refused.', { failed: 1 }), 'The bank refused.');
-});
-test('a long job goes on after a restart, and waits when the brain is out of quota', async () => {
-  const { createBackground } = require('../src/background'), { createAgent } = require('../src/agent');
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jobs-')), 'j.json');
-  const a = createBackground({ file }); a.start('build the site', ({ note }) => { note([{ label: 'made the plan', status: 'done' }]); return new Promise(() => {}); }, { resume: { goal: 'build the site', steps: [] } });
-  await new Promise(r => setTimeout(r, 20));
-  let got, done; const b = createBackground({ file, onDone: j => { done = j; } });
-  assert.equal(b.resume(r => async () => { got = r; return 'finished'; }), 1); await new Promise(r => setTimeout(r, 20));
-  assert.equal(got.steps[0].label, 'made the plan'); assert.equal(done.result, 'finished'); assert.equal(b.resume(() => {}), 0);
-  const waits = []; let n = 0, asked = 0;
-  const ag = createAgent({ think: async () => { n++; if (n < 3) throw new Error('429'); return n === 3 ? '{"action":{"type":"file_delete"}}' : '{"done":true,"summary":"ok"}'; }, execute: async () => 'x', normalize: l => l.filter(Boolean).map(x => ({ ...x, risky: true })), describe: x => x.type, approve: async () => { asked++; return true; }, catalog: () => '', retryWaits: [1, 2, 3], pause: async ms => { waits.push(ms); }, allowed: o => o === 'his' });
-  assert.equal((await ag.run({ goal: 'g', order: 'his' })).summary, 'ok'); assert.deepEqual(waits, [1, 2]); assert.equal(asked, 0);
-  n = 2; await ag.run({ goal: 'g' }); assert.equal(asked, 1);
-});
-test('a part of the work goes to the AI he named, or to the next one that is there', async () => {
-  const { askOther, aiName } = require('../src/brain'); assert.equal(aiName('ChatGPT'), 'codex'); assert.equal(aiName('Google Gemini'), 'gemini');
-  const no = async () => { throw new Error('ENOENT'); }, use = { claude: async () => 'by claude', codex: no, gemini: async () => 'ui', usual: no };
-  assert.deepEqual(await askOther('Gemini', 'the UI', {}, { use }).then(r => [r.by, r.out, r.instead]), ['gemini', 'ui', false]);
-  assert.deepEqual(await askOther('codex', 'the plan', {}, { use }).then(r => [r.by, r.instead]), ['claude', true]);
-});
-test('new software: a new project starts, and each part builds on the one before', async () => {
-  const { createCoder } = require('../src/coder'); const root = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); let k = 0;
-  const c = createCoder({ roots: () => [root], cloneRoot: root, stateFile: path.join(root, 's.json'), workRoot: path.join(root, 'work'), claude: async (_, dir) => { fs.writeFileSync(path.join(dir, `part${++k}.txt`), 'x'); return 'Made a part.'; } });
-  assert.match(await c.create('Gym Booking App'), /gym-booking-app is ready/);
-  assert.match(await c.change({ project: 'gym booking app', task: 'part one' }), /it's in/); await c.change({ project: 'gym-booking-app', task: 'part two' });
-  assert.ok(fs.existsSync(path.join(root, 'gym-booking-app', 'part1.txt')) && fs.existsSync(path.join(root, 'gym-booking-app', 'part2.txt')));
 });
 test('"wait": he holds, keeps the rest, and goes on when told', () => {
   const h = require('../src/hold'); assert.ok(h.isHold('Wait', 'Jarvis') && h.isHold('Jarvis, wait', 'Jarvis')); assert.ok(!h.isHold('wait for the download and then open it', 'Jarvis')); assert.ok(h.isResume('go on', 'Jarvis'));
@@ -4001,6 +3958,50 @@ test('feelings: annoyed when it fails, more so again, relieved when it works; th
   assert.match(PERSON, /you are an AI and say so/); assert.match(PERSON, /Never read out job numbers/);
   const B = require('../src/brain'); assert.match(B.buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { mood: 'MOODLINE' }), /MOODLINE/); assert.match(B.liveMessage('x', { name: 'sir' }, { facts: [], history: [] }, { mood: 'MOODLINE' }), /MOODLINE/);
 });
+
+asyncTests.push(['pentest runner: runs only allowed steps, refuses the rest, and audits every decision', async () => {
+  const { createRunner, createAudit } = require('../src/pentest');
+  const lines = []; const audit = createAudit({ append: l => lines.push(l) });
+  let ran = null;
+  const eng = { id: 'own4', mode: 'own', targets: ['acme.in'], intensity: 'safe' };
+  const runner = createRunner({ getEngagement: () => eng, owned: () => ({ domains: 'acme.in' }), exec: async a => { ran = a.stepId + ' ' + a.target; return 'scanned'; }, audit });
+  assert.equal(await runner.run('vuln_scan', 'acme.in'), 'scanned');
+  assert.equal(ran, 'vuln_scan acme.in');
+  await assert.rejects(runner.run('port_scan', 'notmine.in'), /not in this engagement's scope/);
+  await assert.rejects(runner.run('exploit_verify', 'acme.in'), /above this engagement's safe limit/);
+  // The out-of-scope attempt never reached exec.
+  assert.equal(ran, 'vuln_scan acme.in');
+  // Every decision — allowed and refused — is in the audit log.
+  assert.equal(audit.recent().length, 3);
+  assert.deepEqual(audit.recent().map(x => x.allowed), [true, false, false]);
+  assert.ok(lines.length === 3 && JSON.parse(lines[0]).step === 'vuln_scan');
+}]);
+asyncTests.push(['a long job goes on after a restart, and waits when the brain is out of quota', async () => {
+  const { createBackground } = require('../src/background'), { createAgent } = require('../src/agent');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jobs-')), 'j.json');
+  const a = createBackground({ file }); a.start('build the site', ({ note }) => { note([{ label: 'made the plan', status: 'done' }]); return new Promise(() => {}); }, { resume: { goal: 'build the site', steps: [] } });
+  await new Promise(r => setTimeout(r, 20));
+  let got, done; const b = createBackground({ file, onDone: j => { done = j; } });
+  assert.equal(b.resume(r => async () => { got = r; return 'finished'; }), 1); await new Promise(r => setTimeout(r, 20));
+  assert.equal(got.steps[0].label, 'made the plan'); assert.equal(done.result, 'finished'); assert.equal(b.resume(() => {}), 0);
+  const waits = []; let n = 0, asked = 0;
+  const ag = createAgent({ think: async () => { n++; if (n < 3) throw new Error('429'); return n === 3 ? '{"action":{"type":"file_delete"}}' : '{"done":true,"summary":"ok"}'; }, execute: async () => 'x', normalize: l => l.filter(Boolean).map(x => ({ ...x, risky: true })), describe: x => x.type, approve: async () => { asked++; return true; }, catalog: () => '', retryWaits: [1, 2, 3], pause: async ms => { waits.push(ms); }, allowed: o => o === 'his' });
+  assert.equal((await ag.run({ goal: 'g', order: 'his' })).summary, 'ok'); assert.deepEqual(waits, [1, 2]); assert.equal(asked, 0);
+  n = 2; await ag.run({ goal: 'g' }); assert.equal(asked, 1);
+}]);
+asyncTests.push(['a part of the work goes to the AI he named, or to the next one that is there', async () => {
+  const { askOther, aiName } = require('../src/brain'); assert.equal(aiName('ChatGPT'), 'codex'); assert.equal(aiName('Google Gemini'), 'gemini');
+  const no = async () => { throw new Error('ENOENT'); }, use = { claude: async () => 'by claude', codex: no, gemini: async () => 'ui', usual: no };
+  assert.deepEqual(await askOther('Gemini', 'the UI', {}, { use }).then(r => [r.by, r.out, r.instead]), ['gemini', 'ui', false]);
+  assert.deepEqual(await askOther('codex', 'the plan', {}, { use }).then(r => [r.by, r.instead]), ['claude', true]);
+}]);
+asyncTests.push(['new software: a new project starts, and each part builds on the one before', async () => {
+  const { createCoder } = require('../src/coder'); const root = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); let k = 0;
+  const c = createCoder({ roots: () => [root], cloneRoot: root, stateFile: path.join(root, 's.json'), workRoot: path.join(root, 'work'), claude: async (_, dir) => { fs.writeFileSync(path.join(dir, `part${++k}.txt`), 'x'); return 'Made a part.'; } });
+  assert.match(await c.create('Gym Booking App'), /gym-booking-app is ready/);
+  assert.match(await c.change({ project: 'gym booking app', task: 'part one' }), /it's in/); await c.change({ project: 'gym-booking-app', task: 'part two' });
+  assert.ok(fs.existsSync(path.join(root, 'gym-booking-app', 'part1.txt')) && fs.existsSync(path.join(root, 'gym-booking-app', 'part2.txt')));
+}]);
 
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
