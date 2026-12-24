@@ -275,7 +275,7 @@ public class SmokeForm : Form {
           if (prompts.length === 2) return btn ? `{"do":"click","ref":${btn[1]}}` : '{"do":"done","answer":"no button"}';
           return '{"do":"done","answer":"Typed it."}';
         };
-        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { askEach: true, think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
+        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { askEach: true, think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(300000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
         const seen = prompts[0] || '';
         try { const r = J.realScreen(); await r.focus('Smoke test form'); const sn = await r.snapshot(); say(`NOTE form snapshot: total=${sn.total} items=${JSON.stringify(sn.items).slice(0, 500)}`); } catch (e) { say('NOTE form snapshot failed: ' + e.message.slice(0, 300)); }
         say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));

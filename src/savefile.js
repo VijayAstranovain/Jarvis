@@ -35,10 +35,16 @@ foreach ($k in '^+s', '^s', '{F12}') {
   for ($i = 0; $i -lt 12 -and -not $ok; $i++) { Start-Sleep -Milliseconds 250; $ok = Dialog }
 }
 if (-not $ok) { 'NODIALOG'; exit }
-Start-Sleep -Milliseconds 500
-$sh.SendKeys('^a'); Start-Sleep -Milliseconds 100
-$sh.SendKeys(${psq(keys)}); Start-Sleep -Milliseconds 300
-$sh.SendKeys('{ENTER}')
+# On a slow PC the first keys can arrive before the Save window is ready: type the path again until the window closes.
+for ($try = 0; $try -lt 3; $try++) {
+  Start-Sleep -Milliseconds (600 + 900 * $try)
+  if (-not (Dialog)) { break }
+  $sh.SendKeys('^a'); Start-Sleep -Milliseconds 150
+  $sh.SendKeys(${psq(keys)}); Start-Sleep -Milliseconds 400
+  $sh.SendKeys('{ENTER}')
+  for ($i = 0; $i -lt 16 -and (Dialog); $i++) { Start-Sleep -Milliseconds 250 }
+}
+if (Dialog) { $sh.SendKeys('{ESC}'); 'STILLOPEN'; exit }
 'SENT'`;
 
 async function saveFile({ name, folder = 'desktop', app = '' }, { ps, psq, escape, dirOf, wait = ms => new Promise(r => setTimeout(r, ms)) }) {
@@ -50,8 +56,9 @@ async function saveFile({ name, folder = 'desktop', app = '' }, { ps, psq, escap
   const out = String(await ps(script(String(app || '').replace(/\.exe$/i, '').trim(), escape(path.join(dir, n)), psq), 90000)).trim();
   if (/NOAPP/.test(out)) throw new Error(`I couldn't find ${app} open.`);
   if (/NODIALOG/.test(out)) throw new Error('that app never showed its Save window');
+  if (/STILLOPEN/.test(out)) throw new Error('the Save window would not take the name, so I closed it');
   let got = '';
-  for (let i = 0; i < 24 && !got; i++) { await wait(250); got = saved(dir, n); }
+  for (let i = 0; i < 48 && !got; i++) { await wait(250); got = saved(dir, n); }
   if (!got) throw new Error(`I pressed Save, but ${n} isn't in ${path.basename(dir)}`);
   return `Saved as ${got.replace(/\.[^.]+$/, '')} in ${path.basename(dir)}${n !== want ? ', because that name was already taken' : ''}. I checked, it's there.`;
 }
