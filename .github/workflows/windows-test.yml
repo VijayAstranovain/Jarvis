@@ -65,6 +65,7 @@ jobs:
             & taskkill.exe /F /T /IM electron.exe *> $null
             Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Remove-Item test/out/smoke.txt -ErrorAction SilentlyContinue
+            Remove-Item test/out/userdata -Recurse -Force -ErrorAction SilentlyContinue   # a fresh app each run: no leads or copies left from the last one
             Start-Sleep 3
             $log = 'test-smoke.log'
             $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru
