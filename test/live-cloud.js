@@ -21,8 +21,8 @@ const check = async (name, fn) => {
       // goes to OpenRouter (thinkCloud), so this is a limit of the free plan, not a fault. Reported, not failed.
       if (/\b413\b.*Request too large/i.test(e.message)) { console.log('SKIP ' + name + ': Groq free tier is too small for the full instructions (the app uses OpenRouter for these)'); return; }
       // A provider's own outage ("temporarily unavailable") is retried once after a pause.
-      if (!attempt && /\b(502|503)\b/.test(e.message)) { console.log(`NOTE ${name}: provider outage, trying again in 20 s`); await new Promise(r => setTimeout(r, 20000)); continue; }
-      if (attempt && /temporarily (unavailable|rate-limited upstream)/i.test(e.message)) { console.log('SKIP ' + name + ': provider outage (temporarily unavailable)'); return; }
+      if (!attempt && /\b(502|503)\b|operation was aborted|timed? ?out/i.test(e.message)) { console.log(`NOTE ${name}: provider outage, trying again in 20 s`); await new Promise(r => setTimeout(r, 20000)); continue; }
+      if (attempt && /temporarily (unavailable|rate-limited upstream)|operation was aborted/i.test(e.message)) { console.log('SKIP ' + name + ': provider outage (temporarily unavailable)'); return; }
       if (!attempt && /\b429\b/.test(e.message) && !e.perDay) { const ms = Math.min(65000, Math.max(20000, Number(e.retryMs) || 0) + 2000); console.log(`NOTE ${name}: per-minute limit, waiting ${Math.round(ms / 1000)} s`); await new Promise(r => setTimeout(r, ms)); continue; }
       failed++; console.log('FAIL ' + name + ': ' + e.message); return;
     }

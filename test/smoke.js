@@ -230,7 +230,7 @@ app.whenReady().then(async () => {
     // window, asks before typing, and types into it after the OK.
     {
       await js(`document.querySelector('[data-v="privacy"]').click()`); await wait(500);
-      ok(await js(`(document.querySelector('[data-k="screenAskEach"]') || {}).getAttribute && document.querySelector('[data-k="screenAskEach"]').classList.contains('on')`), 'Privacy page: "ask before every step" in apps is on by default');
+      ok(await js(`!!document.querySelector('[data-k="screenAskEach"]') && !document.querySelector('[data-k="screenAskEach"]').classList.contains('on')`), 'Privacy page: "ask before every step" in apps is off by default (risky steps still ask)');
       if (process.platform === 'win32') {
         // A small Windows form of its own (a name box and a button), so the check doesn't depend on which Notepad
         // the test machine has.
@@ -252,7 +252,8 @@ public class SmokeForm : Form {
 '@
 [System.Windows.Forms.Application]::Run((New-Object SmokeForm))`;
         const child = require('child_process').spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', form], { stdio: 'ignore' });
-        await wait(5000);
+        // Compiling the C# form can take a while on a busy test machine: wait until its window exists (up to 60 s).
+        for (let i = 0; i < 30; i++) { await wait(2000); try { const r = J.realScreen(); await r.focus('Smoke test form'); break; } catch {} }
         const prompts = [], asked = [];
         const think = async p => {
           prompts.push(p);
@@ -261,7 +262,7 @@ public class SmokeForm : Form {
           if (prompts.length === 2) return btn ? `{"do":"click","ref":${btn[1]}}` : '{"do":"done","answer":"no button"}';
           return '{"do":"done","answer":"Typed it."}';
         };
-        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
+        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { askEach: true, think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
         const seen = prompts[0] || '';
         try { const r = J.realScreen(); await r.focus('Smoke test form'); const sn = await r.snapshot(); say(`NOTE form snapshot: total=${sn.total} items=${JSON.stringify(sn.items).slice(0, 500)}`); } catch (e) { say('NOTE form snapshot failed: ' + e.message.slice(0, 300)); }
         say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));
