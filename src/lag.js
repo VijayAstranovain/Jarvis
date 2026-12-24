@@ -45,11 +45,18 @@ function createLagTimer(log = () => {}, now = () => Date.now()) {
   let marks = {};
   return {
     start(name = 'wake') { marks = { [name]: now() }; },
-    mark(name) { if (!(name in marks)) marks[name] = now(); },
+    // A new request starts its own count: anything from an earlier one (a first word spoken before he
+    // stopped talking) is dropped, so the log never shows negative times (24 Dec).
+    mark(name) {
+      const t = now();
+      const after = { stopped: ['heard', 'planned', 'firstWord'], heard: ['planned', 'firstWord'] }[name];
+      if (after) { for (const k of after) delete marks[k]; marks[name] = t; return; }
+      if (!(name in marks)) marks[name] = t;
+    },
     marks: () => ({ ...marks }),
     // One line for jarvis.log, e.g. "lag: hearing 640 ms, thinking to first word 910 ms, you stopped to first word 1550 ms"
     report() {
-      const m = marks, ms = (a, b) => (m[a] != null && m[b] != null ? m[b] - m[a] : null);
+      const m = marks, ms = (a, b) => (m[a] != null && m[b] != null && m[b] >= m[a] ? m[b] - m[a] : null);
       const parts = [];
       const hear = ms('stopped', 'heard'), think = ms('heard', 'firstWord'), total = ms('stopped', 'firstWord') ?? ms('heard', 'firstWord');
       if (hear != null) parts.push(`hearing ${hear} ms`);

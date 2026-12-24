@@ -14,6 +14,19 @@ const FOLLOWUP_ASKS = [
 ].map(x => new RegExp(x, 'i'));
 const askFollowups = t => FOLLOWUP_ASKS.some(rx => rx.test(String(t).trim().replace(/[?.!]+$/, '')));
 
+// A repository named in the sentence: "the Jarvis repo", "repo rankpulse", "github repo Jarvis", "repository called hrms".
+const NOT_A_REPO = new Set(['my', 'the', 'a', 'an', 'your', 'own', 'our', 'this', 'that', 'which', 'every', 'all', 'its', 'his', 'her', 'github', 'git', 'hub', 'new', 'same', 'other', 'any', 'one', 'code', 'i', 'you', 'to', 'in', 'on', 'of', 'is', 'and', 'or', 'not', 'just', 'go', 'open', 'check', 'see', 'repo', 'repos', 'repository', 'repositories', 'thing', 'things', 'want', 'dont', "don't", 'coding', 'are', 'were', 'it', 'about', 'there', 'what', 'whats', "what's"]);
+function namedRepo(t) {
+  const s = String(t || '');
+  const ok = w => w && !NOT_A_REPO.has(w.toLowerCase()) && /[a-z]/i.test(w);
+  let m;
+  for (const rx of [/\b(?:repo|repository|project)(?: (?:called|named))? ([A-Za-z][\w.-]{1,40}(?:\/[\w.-]{1,60})?)/gi, /\b([A-Za-z][\w.-]{1,40}(?:\/[\w.-]{1,60})?) (?:repo|repository)\b/gi]) {
+    rx.lastIndex = 0;
+    while ((m = rx.exec(s))) if (ok(m[1])) return m[1];
+  }
+  return '';
+}
+
 function match(raw, name = 'Jarvis') {
   const who = String(name || 'Jarvis').replace(/[^\p{L} ]/gu, '') || 'Jarvis';
   const t = String(raw || '').trim().replace(new RegExp(`^(hey |ok |okay |hi )?(jarvis|${who})[,.!]?\\s*`, 'i'), '').replace(/[.!?]+$/, '');
@@ -75,6 +88,17 @@ function match(raw, name = 'Jarvis') {
   // GitHub search: "where is the Astranova website code", "which repo has the login page", "find X in my GitHub".
   if (/^(?:.*\b)?(?:where(?:'s| is| are| does)|which (?:repo|repository|project|account)|find|search(?: for)?|look for|locate)\b.*\b(?:code|repo|repos|repository|git ?hubs?|gits?|project)\b/i.test(t) && !/\b(mail|email|inbox|file on (?:my|the) pc|downloads?)\b/i.test(t)) return plan('Looking through your GitHub.', [{ type: 'github_search', query: t }]);
   if ((m = t.match(/^(?:what'?s|what is|anything) new (?:in|on|with) (?:my |the )?(.+?)(?: repo| repository| project| on github)?$|^(?:any |the )?(?:latest )?updates? (?:in|on|for) (?:my |the )?(.+?)(?: repo| repository| project| on github)?$|^what changed in (?:my |the )?(.+?)(?: repo| repository)?$/i)) && !/\b(mail|calendar|news|world|phone|messages?)\b/i.test(t)) return plan('', [{ type: 'github_news', repo: (m[1] || m[2] || m[3]).trim() }]);
+  // "Fix the pending things and push" (24 Dec): real work, so it goes to the background worker with his whole sentence.
+  if (/\b(fix|finish|complete|sort out)\b/i.test(t) && /\b(push|pending|all (?:this|these|the) (?:things?|issues?|bugs?|problems?)|this (?:job|log))\b/i.test(t) && !/\b(mail|email|calendar|follow[ -]?ups?)\b/i.test(t)) {
+    const own = /\b(?:your|yourself|jarvis)\b/i.test(t) || !namedRepo(t);
+    return plan('On it. I\'ll tell you when it\'s done.', [{ type: 'agent_task', goal: own ? `${t} (in the Jarvis repository, his own assistant: find what is pending, fix it, test it, and open a pull request)` : t }]);
+  }
+  // "Your own GitHub repo", "go to the Jarvis repo", "check the rankpulse repository" (24 Dec): that one repository, not every account.
+  if (/\b(git ?hub|repo|repository|code ?base)\b/i.test(t) && !/\b(mail|email|inbox)\b/i.test(t)) {
+    const own = /\b(?:your|ur)(?: own)?(?: git ?hub)? (?:repo|repository|code ?base|code|project)\b|\byour own git ?hub\b|\byour(?: own)? git ?hub\b/i.test(t);
+    const named = namedRepo(t);
+    if (named || own) return plan('', [{ type: 'github_news', repo: named || 'Jarvis' }]);
+  }
   if (/\bgit ?hub\b/i.test(t) && /\b(how|check|status|repos?|pr|pull|issues?|notifications?)\b/i.test(t)) return plan('Checking GitHub.', [{ type: 'github_overview', account: 'all' }]);
   if (/\b(notifications?|any (new )?messages?|what came in|anything new)\b/i.test(t) && !/\b(send|reply)\b/i.test(t)) return plan('Checking.', [{ type: 'notify_check' }]);
   // Home devices (#20): "what devices are on my wifi", "scan my home network", "find devices at home".
