@@ -107,6 +107,21 @@ function createCoder({ remote = async () => null, cloneRoot = '', roots = () => 
   const load = () => { try { const l = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
   const save = l => { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(l.slice(-40), null, 1)); };
   const projects = () => findProjects(roots());
+  // A new project of his: a folder with git and a first commit, so every change after it can be made and undone.
+  async function create(name) {
+    const clean = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+    if (!clean) throw new Error('What should the project be called?');
+    const have = matchProject(projects(), clean);
+    if (have && plain(have.name) === plain(clean)) return `${have.name} is already there, in ${have.dir}.`;
+    const base = cloneRoot || roots()[0]; if (!base) throw new Error('I have no folder for new projects.');
+    const dir = path.join(base, clean);
+    if (fs.existsSync(dir)) throw new Error(`there is already a folder called ${clean}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'README.md'), `# ${String(name).trim()}\n`);
+    await git(['init', '-q'], dir); await git(['config', 'jarvis.own', 'true'], dir); await git(['add', '-A'], dir);
+    await git(['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', 'Start'], dir);
+    return `The project ${clean} is ready, in ${dir}.`;
+  }
   async function git(args, cwd, env) {
     const r = await run('git', args, { cwd, timeoutMs: 120000, env });
     if (r.missing) throw new Error('I need Git for this. Install Git for Windows (git-scm.com), then ask me again.');
@@ -145,7 +160,7 @@ function createCoder({ remote = async () => null, cloneRoot = '', roots = () => 
   };
   const describeJob = j => `${j.id} · ${j.project} · “${clip(j.task, 60)}” · ${j.tests === 'passed' ? 'tests pass' : j.tests === 'failed' ? 'tests FAIL' : 'no tests run'} · ${j.status === 'pr' ? 'pull request #' + j.prNumber : j.status}`;
 
-  return {
+  return { create,
     projects,
     jobs: load,
     // Before his OK: the card says which change, what it touched and how the tests went.
@@ -168,7 +183,7 @@ function createCoder({ remote = async () => null, cloneRoot = '', roots = () => 
     },
 
     async change({ project = '', task = '' } = {}) {
-      task = clip(task, 600);
+      task = clip(task, 4000);
       if (!task) throw new Error('Tell me what to change, sir.');
       const list = projects();
       let p = matchProject(list, project) || (list.length === 1 && !project ? list[0] : null);
@@ -213,6 +228,11 @@ function createCoder({ remote = async () => null, cloneRoot = '', roots = () => 
       const job = { id, project: p.name, projectDir: p.dir, repo: p.repo, dir, branch, base, task, summary, files: changed.slice(0, 30), tests, testTail, status: 'ready', at: new Date(now()).toISOString() };
       save(jobs.concat(job));
       const files = changed.length === 1 ? `changed ${path.basename(changed[0])}` : `changed ${changed.length} files`;
+      // A project Jarvis started himself: a change that isn't broken goes straight in, so the next part builds on it.
+      if (tests !== 'failed' && !p.repo && (await run('git', ['config', '--get', 'jarvis.own'], { cwd: p.dir })).out.trim() === 'true' && (await run('git', ['merge', '--ff-only', branch], { cwd: p.dir })).code === 0) {
+        await removeCopy(p.dir, dir, branch); save(load().filter(j => j.id !== id));
+        return `${p.name}: ${files}${tests === 'passed' ? ', its tests pass' : ''}, and it's in. ${summary}`.trim();
+      }
       const verdict = tests === 'passed' ? ', and its tests pass' : tests === 'failed' ? ', but its tests fail, so have a look first' : ', and there are no tests I could run';
       return `${id} is ready in ${p.name}: ${files}${verdict}. ${summary ? summary + ' ' : ''}Say "show me the changes", or "open the pull request" to send it to GitHub.`.replace(/\s+/g, ' ').trim();
     },

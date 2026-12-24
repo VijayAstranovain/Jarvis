@@ -16,7 +16,7 @@ let failed = 0;
 const check = async (name, fn) => {
   for (let attempt = 0; ; attempt++) {
     try { await fn(); console.log('PASS ' + name + (attempt ? ' (after waiting out a per-minute limit)' : '')); return; } catch (e) {
-      if (/\b429\b.*(per day|tokens per d|TPD|quota)/i.test(e.message)) { console.log('SKIP ' + name + ': free daily quota used up'); return; }
+      if (/\b429\b.*(per[ -]day|tokens per d|TPD|quota)/i.test(e.message)) { console.log('SKIP ' + name + ': free daily quota used up'); return; }
       // Groq's free tier caps one request's size per minute below Jarvis's full instructions: in the app Groq's turn
       // goes to OpenRouter (thinkCloud), so this is a limit of the free plan, not a fault. Reported, not failed.
       if (/\b413\b.*Request too large/i.test(e.message)) { console.log('SKIP ' + name + ': Groq free tier is too small for the full instructions (the app uses OpenRouter for these)'); return; }

@@ -1,6 +1,6 @@
 // Starts the real Jarvis app, opens every screen, and checks nothing breaks.
 // Run: electron test/smoke.js   (CI runs it on a real Windows machine). Screenshots go to test/out/.
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const out = path.join(__dirname, 'out');
@@ -337,6 +337,21 @@ public class SmokeForm : Form {
       await shot(settings, 'settings-files');
       await js(`document.querySelector('[data-files-undo]').click()`); await wait(800);
       ok(fs.existsSync(path.join(dl, 'GST invoice Nov.pdf')) && !fs.existsSync(path.join(dl, 'PDFs')) && await js(`document.querySelector('#files-history').dataset.count === '0'`), 'Undo on the Files page puts the files back');
+      // His order is done without a card; the same step on something he did not order puts up the card (24 Dec).
+      {
+        const B = require('../src/brain'), think0 = B.think, send0 = overlay.webContents.send.bind(overlay.webContents), cards = [];
+        overlay.webContents.send = (ch, ...a) => { if (ch === 'ask') cards.push(a[0]); return send0(ch, ...a); };
+        B.think = async () => ({ addressed: true, say: '', actions: [{ type: 'file_sort', folder: 'downloads' }] });
+        const sorted = () => fs.existsSync(path.join(dl, 'PDFs', 'GST invoice Nov.pdf'));
+        ipcMain.emit('text', {}, 'Sort my Downloads folder'); for (let i = 0; i < 40 && !sorted(); i++) await wait(250);
+        ok(sorted() && !cards.length, `what he orders is just done, no card (${cards.map(c => c.text).join('; ') || 'none'})`);
+        await wait(1500); await J.execute({ type: 'file_undo' });
+        ipcMain.emit('text', {}, 'What is my latest message about?'); for (let i = 0; i < 40 && !cards.length; i++) await wait(250);
+        ok(cards.length === 1 && !sorted(), 'a step he did not order still asks first');
+        if (cards[0]) ipcMain.emit('decision', {}, { id: cards[0].id, ok: false }); await wait(1500);
+        ok(!sorted(), 'and "no" leaves everything as it was');
+        B.think = think0; overlay.webContents.send = send0;
+      }
       let refused = false; try { await J.execute({ type: 'file_rename', ref: path.join(out, 'smoke.txt'), to: 'x' }); } catch (e) { refused = /own folders/.test(e.message); }
       ok(refused, 'file clerk refuses files outside his folders');
     }

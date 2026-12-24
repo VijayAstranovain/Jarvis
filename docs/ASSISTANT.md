@@ -17,6 +17,7 @@ Vijay's words (18 Dec): Jarvis should handle whatever happens in his day the way
 | **Event stream** | `src/events.js` | Everything that happens becomes one kind of event: a message, a mail, a call, a meeting, a request he spoke. Recent events are kept, so the brain sees the conversation, not one line. |
 | **Agent loop** | `src/agent.js` | For a goal (his request, or "someone asked something in a chat"), the brain picks one tool at a time from **all** of Jarvis's actions, sees the result and picks the next, until it's done or needs him. It ends with a short summary: what was done, what was found, what waits for him. |
 | **Trust policy** | `src/trust.js` | **Read or look** → he just does it. **Speaks for Vijay, spends money, or can't be undone** → asks first. Vijay widens this over time with his own rules (Settings › Privacy › "Jarvis may do these without asking"), one rule per line, such as `notify_reply: Marketing group`. Paying, deleting, unlocking and passwords never widen. |
+| **His order** | `src/ordered.js` | What Vijay himself orders ("delete that file", "reply to Ravi") is done without a card, and that travels with the task it starts. Still checked: money, passwords, commands that change the PC, doors when his voice wasn't recognised, and any step he didn't order. |
 
 Where the work runs:
 - Long jobs run in the background (`src/background.js`). He hears the summary when he's at the PC (`src/attention.js`).

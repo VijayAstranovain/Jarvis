@@ -228,7 +228,7 @@
         row('Hide secrets from cloud AI', 'OTPs, card and Aadhaar numbers, passwords and API keys in your messages are hidden before anything goes to Claude, Groq or OpenRouter. The AI sees “[OTP hidden]”, so it can tell you an OTP came, not what it is.', toggle('redactSecrets'))
       ]),
       group('Asking first', [
-        row('Ask before risky actions', 'Sending email, merges, restarts, commands, shutdown. Strongly recommended.', toggle('askBeforeRisky')),
+        row('Check before risky steps', 'What you order yourself is just done. He checks money, passwords, commands that change the PC, and steps that were not your order.', toggle('askBeforeRisky')),
         row('Approve by voice', 'Jarvis asks out loud; say “yes”, “haan” or “avunu”. Tapping always works.', toggle('voiceApprove')),
         row('Working in apps: ask before every step', 'When you ask for one thing in an app (“set the GST rate to 18 in Tally”), each click or keystroke waits for your OK. Off: only steps that save, send, delete or close ask. Tasks you hand over (“work on it”) ask once, then only before sending, paying or deleting.', toggle('screenAskEach')),
         `<div class="srow col"><div class="stext"><div class="stitle">Jarvis may do these without asking</div><div class="sdesc">Your trust rules, one per line: what, a colon, then where. Paying, deleting, unlocking, commands and pull requests always ask.</div></div><textarea class="f" rows="3" style="min-height:66px" data-k="trustRules" placeholder="notify_reply: Marketing group&#10;email_reply: ravi@astranovain.com">${esc(c.trustRules || '')}</textarea></div>`

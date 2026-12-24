@@ -25,9 +25,12 @@ function createTelegram({ getConfig, setConfig, log = () => {}, onMessage, fetch
   const reply = (text) => { const cfg = getConfig(); if (!cfg.telegramChatId || !text) return Promise.resolve(); return call('sendMessage', { chat_id: cfg.telegramChatId, text: String(text).slice(0, 4000) }).catch(e => log('telegram: ' + e.message)); };
 
   // A risky step while you're away: asked here, answered here. No answer in 3 minutes means no.
-  function ask(question, ttl = 180000) {
-    if (waiting) waiting.resolve(false);
+  // One question at a time: a second one waits its turn. drop: a promise that settles when it was answered at the PC.
+  let line = Promise.resolve();
+  function ask(question, ttl = 180000, { drop = null } = {}) { const p = line.then(() => askNow(question, ttl, drop)); line = p.catch(() => {}); return p; }
+  function askNow(question, ttl, drop) {
     return new Promise(resolve => {
+      if (drop) drop.then(() => { if (waiting && waiting.resolve === done) { reply('Sorted at the PC.'); done(false); } else resolve(false); });
       const timer = setTimeout(() => { if (waiting && waiting.resolve === done) waiting = null; reply('No answer, so I skipped it.'); resolve(false); }, ttl);
       function done(ok) { clearTimeout(timer); waiting = null; resolve(ok); }
       waiting = { resolve: done };
@@ -45,7 +48,7 @@ function createTelegram({ getConfig, setConfig, log = () => {}, onMessage, fetch
       if (p && cfg.telegramPairCode && p[1].toUpperCase() === String(cfg.telegramPairCode).toUpperCase() && m.chat.type === 'private') {
         setConfig({ telegramChatId: chat, telegramPairCode: '' });
         log(`telegram: paired with ${m.from && m.from.username ? '@' + m.from.username : 'a private chat'}`);
-        await reply(`Paired, ${cfg.name || 'sir'}. Message me here any time. Anything risky asks you first.`);
+        await reply(`Paired, ${cfg.name || 'sir'}. Message me here any time. What you order, I just do; money and anything you did not order I check with you first.`);
       }
       return;
     }

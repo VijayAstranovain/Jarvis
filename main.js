@@ -1,6 +1,7 @@
 // Jarvis for Windows: an always-on orb at the edge of the screen.
 // Wake it by saying "Jarvis", clapping twice, pressing Ctrl+Space, or clicking the orb.
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Tray, Menu, nativeImage, session, desktopCapturer, safeStorage, clipboard, dialog, powerMonitor, powerSaveBlocker } = require('electron');
+const { AsyncLocalStorage } = require('async_hooks');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -24,7 +25,10 @@ const turnGate = turns.createTurnGate();
 const notify = require('./src/notify');
 const wakeword = require('./src/wakeword');
 const watchdog = require('./src/watchdog');
-const mood = require('./src/mood').createMood();
+const holdLib = require('./src/hold');
+const hold = holdLib.createHold();
+const moodLib = require('./src/mood');
+let mood = moodLib.createMood();   // with its memory once the store is open (below)
 const web = require('./src/websearch').createWeb({ log: m => log(m) });
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
 
@@ -51,6 +55,7 @@ const pending = new Map();
 let nextId = 1;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+mood = moodLib.createMood({ file: path.join(store.dir, 'mood.json') });
 const log = msg => { try { fs.appendFileSync(path.join(store.dir, 'jarvis.log'), `${new Date().toISOString()} ${msg}\n`); } catch {} };
 // A turn from his phone (Telegram): the PC shows and says nothing of it, so people at home don't see his messages.
 let remoteTurn = null;
@@ -121,6 +126,7 @@ const notifications = notify.createNotifications({
   inbox, hermes, hub, hermesReady: () => hermes.health(),
   openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t),
   openApp: name => execute({ type: 'open_app', name: String(name).toLowerCase() }),
+  sendInApp: (app, who, text) => operateScreen(`Open the chat with ${who}, type exactly "${text}" and send it. Stop if you can't find that chat.`, app),
   summarize: (data, how) => brain.summarize('his recent messages', data, cfg, how)
 });
 // Calendar (#13): his calendar's private address lives in local settings; read, warned before meetings, briefed in the morning.
@@ -439,6 +445,7 @@ function createWindow() {
     win.showInactive();
     pushConfig(); pushMode();
     setTimeout(() => { sayUnprompted(droppedOff ? mood.back() : `Online, ${cfg.name}.`, { kind: 'startup', ttlMs: 30 * 60000 }); checkBrain(); }, 600);
+    setTimeout(() => { const n = background.resume(agentJob); if (n) log(`going on with ${n} job(s) from before the restart`); }, 20000);
   });
 }
 // The overlay says when it is really listening. What was sent before that is lost, and that left him deaf (and the
@@ -477,8 +484,16 @@ function createTray() {
 
 // ---------------------------------------------------------------- cards that ask you something
 // voice: also say the question and listen for "yes" / "no" (English, Hindi, Telugu). A tap works either way.
+// What he ordered travels with the work it started (docs/ASSISTANT.md): { said, owner, step, job }.
+const orderedLib = require('./src/ordered');
+const orders = new AsyncLocalStorage();
+const orderSays = (a, label = '') => { const o = orders.getStore(); return Boolean(o && orderedLib.allows(o.said, a, { label, step: Boolean(o.step), owner: Boolean(o.owner) })); };
+// Away from the PC (nothing touched for ten minutes) with his phone paired: what needs him goes to the phone too.
+const awayNow = () => { try { return Boolean(cfg.telegramToken && cfg.telegramChatId) && powerMonitor.getSystemIdleTime() > 600; } catch { return false; } };
 function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000, voice = '', onTimeout = false }) {
   if (remoteTurn) return remoteTurn.ask(`${title === 'NEEDS YOUR OK' ? 'Needs your OK' : title}: ${text}`);   // away: asked on his phone, never on the PC screen
+  const away = !onTimeout && awayNow();
+  if (away) ttl = Math.max(ttl, 6 * 3600000);
   const id = nextId++;
   send('ask', { id, title, text, yes, no, voice: Boolean(voice) });
   const answer = new Promise(resolve => {
@@ -486,6 +501,7 @@ function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000, voice = '', on
     const timer = setTimeout(() => { pending.delete(id); send('ask-closed', id); done(onTimeout); }, ttl);
     pending.set(id, done);
   });
+  if (away) telegram.ask(`${title === 'NEEDS YOUR OK' ? 'Needs your OK' : title}: ${text}`, ttl, { drop: answer }).then(ok => { if (pending.has(id)) decide(id, ok); }).catch(e => log('phone: ' + e.message));
   if (voice && cfg.voiceApprove !== false && !quiet()) {
     voiceAsk = id;
     say(voice).then(() => { if (voiceAsk === id && !bargeCapturing) listenForAnswer(); });   // talked over the question: that clip is the answer
@@ -538,23 +554,23 @@ async function sayUnprompted(text, { urgent = false, danger = false, kind = '', 
   if (!text) return;
   if (!danger) await whoIsHere();
   const g = mayTalk({ urgent, danger, private: mine });
-  if (g.speak && !danger && (busy || voiceAsk)) { held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs }); log(`held for later (busy): ${kind}`); return; }   // said once he's free
+  if (g.speak && !danger && (busy || voiceAsk || hold.active())) { held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs }); log(`held for later (busy): ${kind}`); return; }   // said once he's free
   if (g.speak) return say(text);
   held.add({ text, urgent, kind, private: mine, until: Date.now() + ttlMs });
   log(`held for later (${g.why}): ${kind} ${JSON.stringify(String(text).slice(0, 80))}`);
 }
 // Says what was kept, once he's back (and it's day, or it's urgent) and Jarvis is free.
 async function sayHeld() {
-  if (!held.size() || busy || sleeping || voiceAsk || quiet() || curState !== 'idle') return;
+  if (!held.size() || hold.active() || busy || sleeping || voiceAsk || quiet() || curState !== 'idle') return;
   await whoIsHere();
   const ready = held.take(i => mayTalk({ urgent: i.urgent, private: i.private }).speak);
   if (!ready.length) return;
   log(`saying ${ready.length} kept item(s)`);
   await say(attention.combine(ready));
 }
-async function say(text) { if (!text) return; if (remoteTurn) { await remoteTurn.reply(text); return; } send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
+async function say(text) { if (!text) return; if (remoteTurn) { await remoteTurn.reply(text); return; } if (hold.active()) { hold.add(text); log('holding, not said yet: ' + JSON.stringify(text.slice(0, 80))); return; } send('reply', text); rememberSpoken(text); if (!quiet()) setState('speaking'); await speech.speak(text, { onStart: () => lag.mark('firstWord') }); if (!busy && !bargeCapturing) setState('idle'); }
 // Part of a reply, spoken while the brain is still writing the rest. The card shows the whole reply once it's ready.
-function speakPart(text) { if (remoteTurn) return Promise.resolve(); rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
+function speakPart(text) { if (remoteTurn) return Promise.resolve(); if (hold.active()) { hold.add(text); return Promise.resolve(); } rememberSpoken(text); if (!quiet()) setState('speaking'); return speech.speak(text, { onStart: () => lag.mark('firstWord') }); }
 
 async function wake(source, confidence) {
   if (sleeping) {
@@ -588,6 +604,7 @@ const background = backgroundLib.createBackground({
     background.told(j.id);
     memory.history.push({ role: 'jarvis', text: line }); store.saveMemory(memory);   // so "which one was cheapest?" makes sense next
     send('alert', { title: j.status === 'done' ? 'Done' : 'Not finished', detail: line, level: j.status === 'done' ? 'green' : 'amber' });
+    if (awayNow()) telegram.reply(line);   // he's out: the result reaches him there
     sayUnprompted(j.status === 'done' ? line : mood.colour(line, { failed: 1 }), { kind: 'job', urgent: Date.now() - j.start < 30 * 60000, private: true, ttlMs: 24 * 3600000 }).catch(e => log('job: ' + e.message));
   }
 });
@@ -605,19 +622,34 @@ const agent = agentLib.createAgent({
   // A reply names the chat it goes to, so his trust rules ("notify_reply: Marketing group") can match it.
   normalize: l => actions.normalize(l).map(a => a.type === 'notify_reply' && !a.chat ? { ...a, chat: ((inbox.find(String(a.ref || '')) || {}).title) || '' } : a),
   describe: a => actions.describe(a),
+  allowed: (order, a, label) => Boolean(order) && orderedLib.allows(order.said, a, { label, step: true, owner: order.owner }),
+  maxSteps: 60, retryWaits: [1, 5, 15, 30, 60, 60, 60].map(m => m * 60000),   // a limit or no internet passes: he waits and goes on
   approve: (a, text, why) => ask({ title: 'NEEDS YOUR OK', text: `${text}\n\n(${why})`, yes: 'Allow', no: 'Skip', ttl: 30 * 60000, voice: `Shall I ${actions.describe(a).split('\n')[0].replace(/^./, c => c.toLowerCase())}? Yes or no.` }),
   rules: () => trust.parseRules(cfg.trustRules),
   catalog: tools => { const keep = new Set(tools || agentTools()); return Object.entries(actions.CATALOG).filter(([k]) => keep.has(k)).map(([k, v]) => `- ${k} ${v.fields}`).join('\n'); },
   name: () => cfg.name || 'sir', log
 });
-const agentTask = goal => background.start(goal, async ({ stopped } = {}) => {
-  const r = await agent.run({ goal, stopped, context: [memory.facts.slice(-15).join('\n'), twin.context(cfg.name)].filter(Boolean).join('\n') });
+// A task he gave, or one that was cut off by a restart and goes on from its last step.
+const agentJob = ({ goal, order = null, steps = [] }) => ({ stopped, note } = {}) => orders.run({ ...(order || { said: '' }), step: true, job: true }, async () => {
+  const r = await agent.run({ goal, stopped, note, done: steps, order, context: [memory.facts.slice(-15).join('\n'), twin.context(cfg.name)].filter(Boolean).join('\n') });
   return r.summary;
 });
+const agentTask = goal => {
+  const o = orders.getStore(), order = o && o.said ? { said: o.said, owner: Boolean(o.owner) } : null;
+  return background.start(goal, agentJob({ goal, order }), { resume: { goal, order, steps: [] } });
+};
+// The PC stays awake while there is work, or while his phone can ask for some.
+let awake = null;
+setInterval(() => {
+  const need = background.running().length > 0 || Boolean(cfg.telegramToken && cfg.telegramChatId);
+  if (need && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!need && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+}, 30000);
 // Looks on the web and answers. Quick ones are said straight away; a longer look goes on in the background and he
 // hears the answer when it's there, not a job number.
 const webAnswer = async question => {
   const look = brain.webAnswer(question, cfg, q => web.read(q));
+  if ((orders.getStore() || {}).job) return look;   // inside a job: the answer itself, not "on it"
   look.catch(() => {});
   const quick = await Promise.race([look, wait(12000).then(() => null)]);
   return quick || background.start(question, () => look);
@@ -681,6 +713,8 @@ const execute = actions.createExecutor({
   face, web: { answer: webAnswer, weather: a => web.weather(a) },
   saveFile: a => saveFileLib.saveFile(a, { ps: actions.ps, psq: actions.psq, escape: actions.sendKeysEscape, dirOf: f => fileClerk.folder(f) }),
   videoChat: on => setVideoChat(on),
+  askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.instead ? `(${to} isn't set up on this PC, so ${r.by} did it) ` : `(from ${r.by}) `}${r.out}`; },
+  inJob: () => Boolean((orders.getStore() || {}).job),
   background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
@@ -991,7 +1025,7 @@ async function browseFor(goal, url, { think, approve, signIn } = {}) {
     return await browserOp.operate({ goal, url }, {
       page: browserPage(), log, name: cfg.name,
       think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
-      approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
+      approve: approve || ((text, short) => orderSays({ type: 'screen_step' }, short) ? true : ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
       signIn: signIn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
     });
   } finally { browsing = false; }
@@ -1078,7 +1112,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn,
       logins: accounts.list('login').map(a => ({ label: a.label, user: (a.meta || {}).username || '', site: (a.meta || {}).site || '' })),
       secretFor: async (label, part) => { const a = accounts.list('login').find(x => x.label.toLowerCase() === String(label).toLowerCase()); if (!a) return ''; return part === 'password' ? accounts.secret(a.id) : ((a.meta || {}).username || ''); },
       think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),
-      approve: approve || ((text, short) => ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
+      approve: approve || ((text, short) => orderSays({ type: 'screen_step' }, short) ? true : ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
       yourTurn: yourTurn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
     });
   } finally { operating = false; if (guard) guard.end(); }
@@ -1130,6 +1164,7 @@ const autoLearned = [];   // when Jarvis added skills to his list by himself (a 
 const ACK = /^(?:ok(?:ay)?|okey|go ahead|do it|yes|yeah|yep|fine|sure|right|alright|all right|good|great|nice|hmm+|mm+|haan|ha|accha|achha|thik hai|theek hai)(?:[ ,]+(?:ok(?:ay)?|go ahead|do it|please|sir|jarvis|then|fine))*[.!?]*$/i;
 const ACKS = ['Mm-hm.', 'Yep.', 'Okay.', 'Mm.'];
 let ackN = 0; const pickAck = () => ACKS[ackN++ % ACKS.length];
+const HOLDS = ['Okay, sir.', 'Mm-hm.', 'Sure, go ahead.']; let holdN = 0;
 async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
@@ -1144,6 +1179,31 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
   // "Okay", "go ahead", "do it" while a job runs is him agreeing, not a new request: a short "Mm-hm" and the job
   // goes on (Dec 24: "okay, go ahead, do it" started the same search again).
+  // "Wait": he holds. He stops at once, keeps what he was saying, pauses the steps to come, and just listens.
+  if (!image && !remoteTurn && !guest && holdLib.isHold(text, cfg.wakeName)) {
+    const cut = speech.lastUnsaid(), playing = curState === 'speaking';
+    speech.stopSpeaking();
+    const now = speech.lastUnsaid();
+    hold.start(playing ? now.text : Date.now() - cut.at < 20000 ? cut.text : '');
+    send('heard', text); log('holding');
+    if (voice) { await speech.speak(HOLDS[holdN++ % HOLDS.length]); if (hold.active() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true, waitMs: 40000 }); return; } }
+    setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return;
+  }
+  // He speaks again after "wait": "go on" finishes what was being said; anything else is his new request.
+  let unsaid = null;
+  if (!image && !remoteTurn && !guest && hold.active()) {
+    const resume = holdLib.isResume(text, cfg.wakeName) || ACK.test(text);
+    if (!resume) stopList = true;   // what he was doing gives way to what he says now
+    unsaid = hold.release();
+    if (resume) {
+      const t = `${unsaid.rest} ${unsaid.later}`.trim();
+      send('heard', text); log('going on after the hold');
+      if (t) await say(t); else if (!busy) await say('I had nothing more, sir. Go ahead.');
+      if (busy) setState(phase === 'acting' ? 'acting' : 'thinking');
+      return;
+    }
+    if (busy && phase === 'acting') await wait(150);   // the paused steps end now
+  }
   if (!image && ACK.test(text) && (background.running().length || busy)) { send('heard', text); speech.speak(pickAck()); setState(busy ? 'acting' : 'idle'); return; }
   // In a video chat, a question about what he sees is answered from the camera at that moment.
   let fromCamera = false;
@@ -1154,10 +1214,12 @@ async function handle(text, { force = false, image = null, voice = false, speake
   // Sleep and quit never wait on the brain.
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); goToSleep('voice'); return; }
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(quit|exit|close yourself|shut yourself down|quit (?:jarvis|${nameRx()}))( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); quitJarvis(); return; }
-  if (/^(stop|cancel|never ?mind|shut up|wait)\.?$/i.test(text) && !image) {
+  if (/^(stop|cancel|never ?mind|shut up)\.?$/i.test(text) && !image) {
     speech.stopSpeaking(); stopList = true; if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState(busy ? 'acting' : 'idle'); return;
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
+  if (!guest && !unsure) mood.hear(text);
+  const order = { said: guest || unsure ? '' : orderedLib.saidNow(text, memory.history), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
   let earlier = null;   // set below when this request replaces one that was never answered
   const intro = !image && !guest && !busy ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
@@ -1196,7 +1258,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: mood.line() },
+    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: mood.line() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1215,10 +1277,11 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (list.length) setState('acting');
     stopList = false;
     for (const a of list) {
+      await hold.wait();   // "wait": the next step waits too
       if (stopList || !current()) { log('stopped before: ' + actions.describe(a).split('\n')[0]); break; }
       if (a.type === 'face_learn' && guest) { outcomes.push({ a, status: 'skipped', why: `Only ${voiceprints.owner() || 'the owner'} can teach me his own face; add family in Settings, Who can talk` }); continue; }
       if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); outcomes.push({ a, status: 'skipped', why: 'The camera is off in Settings' }); continue; }
-      if (a.risky && cfg.askBeforeRisky !== false) {
+      if (a.risky && cfg.askBeforeRisky !== false && !orderedLib.allows(order.said, a, { label: actions.describe(a), owner: order.owner })) {
         await speaking;   // finish the sentence before asking
         const first = actions.describe(a).split("\n")[0].replace(/:$/, "");
         const habit = twin.habit(a);   // what he chose last time (#84): a hint, never an answer
@@ -1228,7 +1291,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
       }
       send('step', { label: actions.describe(a), status: 'running' });
       try {
-        const out = await execute(a);
+        const out = await orders.run(order, () => execute(a));
         send('step', { label: actions.describe(a), status: 'done', detail: a.type === 'look' ? '' : (out || '') });
         outcomes.push({ a, status: 'done', out });
       } catch (e) {
@@ -1238,13 +1301,15 @@ async function handle(text, { force = false, image = null, voice = false, speake
       }
     }
     await speaking;
+    // He already said how he'll do it: no second "on it" on top of that.
+    for (const o of outcomes) if (/^(agent_task|web_answer|code_change)$/.test(o.a.type) && backgroundLib.isStart(o.out) && String(plan.say || '').split(/\s+/).length >= 5) o.told = true;
     lag.report();
     // Always say what was done, or what went wrong (#4). Quiet actions (volume, sleep, lock) say nothing.
     // What he actually did goes into the conversation too, so "you opened them but didn't compare" makes sense next turn.
     if (outcomes.length) { memory.history.push({ role: 'jarvis', text: '[what I did: ' + outcomes.map(o => `${actions.describe(o.a).split('\n')[0]} → ${o.status}${o.status === 'done' && o.out ? ': ' + String(o.out).slice(0, 160) : o.error ? ': ' + o.error.message.slice(0, 120) : ''}`).join('; ').slice(0, 700) + ']' }); store.saveMemory(memory); }
     // He said he would, but no action ever came: say so instead of leaving him to believe it.
     if (plan.empty && current()) { const t = mood.colour('I said that, but nothing actually happened. Say it once more for me?', { failed: 1 }); memory.history.push({ role: 'jarvis', text: t }); await say(t); }
-    const confirmation = mood.colour(reply.confirm(outcomes), { failed: outcomes.filter(o => o.status === 'failed').length, worked: outcomes.filter(o => o.status === 'done').length });
+    const confirmation = mood.colour(reply.confirm(outcomes.filter(o => !o.told)), { failed: outcomes.filter(o => o.status === 'failed').length, worked: outcomes.filter(o => o.status === 'done').length });
     if (confirmation && current()) { memory.history.push({ role: 'jarvis', text: confirmation }); store.saveMemory(memory); await say(confirmation); }
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
     followUp = voice || /\?\s*$/.test(plan.say);
@@ -1599,7 +1664,8 @@ async function setupUpdates() {
 }
 const updateToken = () => cfg.updateToken || accounts.updateToken() || ghCliToken;
 function installWhenFree() {
-  if (busy || meeting || onCall.length) { setTimeout(installWhenFree, 60000); return; }
+  // Jobs with saved steps go on after the restart; a code change or an app he's working in is finished first.
+  if (busy || meeting || onCall.length || operating || browsing || (background.running().some(j => !j.resume) && Date.now() - (installWhenFree.since = installWhenFree.since || Date.now()) < 3 * 3600000)) { setTimeout(installWhenFree, 60000); return; }
   log('installing update');
   updater.quitAndInstall(true, true);
 }
@@ -2209,6 +2275,7 @@ app.whenReady().then(() => {
   reminders.restore();
   // Never stuck: if he looks busy but nothing is happening, he goes back to listening (src/watchdog.js).
   setInterval(() => {
+    if (hold.expired()) { const h = hold.release(); log('the hold ended by itself'); if (h.later) sayUnprompted(h.later, { kind: 'after a hold', urgent: true, private: true }).catch(() => {}); }
     const what = watchdog.stuck({ state: curState, since: stateAt, busy, phase, asking: Boolean(voiceAsk), learning: learner.active() || Boolean(meeting) });
     if (!what) return;
     log(`stuck in "${curState}" for ${Math.round((Date.now() - stateAt) / 1000)} s: ${what === 'idle' ? 'listening again' : 'giving up on that request'}`);

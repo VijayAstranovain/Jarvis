@@ -39,26 +39,37 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
   const load = () => { try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
   const save = l => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(l.slice(-30), null, 1)); } catch (e) { log('jobs: ' + e.message); } };
   // Jarvis restarted (an update, the PC slept) while a job was running: it didn't finish.
-  { const l = load(); let changed = false; for (const j of l) if (j.status === 'working') { j.status = 'stopped'; j.error = 'Jarvis restarted before it finished'; j.end = now(); changed = true; } if (changed) save(l); }
+  { const l = load(); let changed = false; for (const j of l) if (j.status === 'working' && j.resume && (j.tries || 0) < 5 && now() - j.start < 7 * 86400000) { j.status = 'paused'; changed = true; } else if (j.status === 'working') { j.status = 'stopped'; j.error = 'Jarvis restarted before it finished'; j.end = now(); changed = true; } if (changed) save(l); }
   const update = (id, patch) => { const l = load(), j = l.find(x => x.id === id); if (j) { Object.assign(j, patch); save(l); } return j; };
 
+  const launch = (id, fn) => {
+    const stopped = () => (load().find(x => x.id === id) || {}).status !== 'working';
+    // note(steps): how far it got, kept on the PC, so a restart or an update carries on instead of starting over.
+    const note = steps => { const j = load().find(x => x.id === id); if (j && j.resume) update(id, { resume: { ...j.resume, steps } }); };
+    Promise.resolve().then(() => fn({ stopped, note })).then(
+      out => { if (stopped()) return; const j = update(id, { status: 'done', result: clip(out, 700), end: now(), resume: undefined }); log(`job ${id} done`); onDone(j); },
+      e => { if (stopped()) return; const j = update(id, { status: 'failed', error: clip(e && e.message || e, 300), end: now(), resume: undefined }); log(`job ${id} failed: ${j && j.error}`); onDone(j); });
+  };
   return {
+    // After a restart: jobs that were in the middle go on from their last step.
+    resume(make) {
+      const l = load().filter(j => j.status === 'paused');
+      for (const j of l) { update(j.id, { status: 'working', tries: (j.tries || 0) + 1 }); log(`job ${j.id} goes on after the restart (${((j.resume || {}).steps || []).length} steps done)`); launch(j.id, make(j.resume)); }
+      return l.length;
+    },
     list: load,
     // Starts fn() in the background and returns at once with what to say now.
-    start(label, fn) {
+    start(label, fn, { resume = null } = {}) {
       const l = load();
       // The same job asked twice ("okay, go ahead, do it" after he already said it): one job, not two fighting
       // over the browser (Dec 24: two washing-machine searches at once).
       const same = l.find(j => j.status === 'working' && similar(j.label, label));
       if (same) { log(`job ${same.id} already running, not started twice`); return pick(AGAIN, now()); }
       const id = 'J' + (l.reduce((m, j) => Math.max(m, Number(String(j.id).slice(1)) || 0), 0) + 1);
-      const job = { id, label: clip(label, 160), status: 'working', start: now() };
+      const job = { id, label: clip(label, 160), status: 'working', start: now(), ...(resume ? { resume } : {}) };
       save(l.concat(job));
       log(`job ${id} started: ${job.label}`);
-      const stopped = () => (load().find(x => x.id === id) || {}).status !== 'working';
-      Promise.resolve().then(() => fn({ stopped })).then(
-        out => { if (stopped()) return; const j = update(id, { status: 'done', result: clip(out, 700), end: now() }); log(`job ${id} done`); onDone(j); },
-        e => { if (stopped()) return; const j = update(id, { status: 'failed', error: clip(e && e.message || e, 300), end: now() }); log(`job ${id} failed: ${j && j.error}`); onDone(j); });
+      launch(id, fn);
       return pick(STARTS, now());
     },
     // "Cancel that", "stop everything": the work stops at its next step and nothing more is said about it.
@@ -97,4 +108,5 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
   };
 }
 
-module.exports = { createBackground, similar, short, STARTS, AGAIN };
+const isStart = t => STARTS.includes(String(t || '').trim());
+module.exports = { isStart, createBackground, similar, short, STARTS, AGAIN };
