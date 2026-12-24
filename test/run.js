@@ -3809,6 +3809,8 @@ test('sounds like a person: reacts, varies, no task read back or job numbers; "o
   for (const t of ['okay', 'Okay, go ahead.', 'go ahead do it', 'Okay, do it, do it.', 'yes', 'haan', 'theek hai']) assert.ok(ack.test(t), t);
   for (const t of ['okay open notepad', 'yes send it to Ravi', 'what is the price']) assert.ok(!ack.test(t), t);
   assert.match(m, /if \(!image && ACK\.test\(text\) && \(background\.running\(\)\.length \|\| busy\)\)/);
+});
+
 // ---- The voice test of 24 Dec: he went deaf, read out job numbers, never said the answer, didn't know his face.
 test('hearing: the bar follows the room, so music is not "speech" and a voice above it still is', () => {
   const { createRoom, wav } = require('../renderer/room');
