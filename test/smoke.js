@@ -504,6 +504,8 @@ public class SmokeForm : Form {
       await js(`document.querySelector('[data-hire-offer="${priya}"]').click()`);
       const odir = path.join(filesHome, 'Documents', 'Jarvis', 'hiring', 'offers');
       for (let t = 0; t < 20 && !(fs.existsSync(odir) && fs.readdirSync(odir).length); t++) await wait(300);
+      // The page says so only after the file is written: wait for that too, not just for the file to appear.
+      for (let t = 0; t < 30 && !/Offer written/.test(await js(`document.querySelector('#hire-list').textContent`)); t++) await wait(500);
       const offers = fs.existsSync(odir) ? fs.readdirSync(odir) : [];
       const letter = offers[0] ? (await T.read(path.join(odir, offers[0]))).text : '';
       ok(offers.length === 1 && /Dear Priya,/.test(letter) && /\[salary\]/.test(letter) && /Offer written/.test(await js(`document.querySelector('#hire-list').textContent`)), `Offer letter writes a Word file with [placeholders] to fill (${offers.join(', ')})`);

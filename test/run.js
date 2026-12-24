@@ -3863,6 +3863,10 @@ atest('web: the weather and the answer are said, not a page of links; what pages
   assert.match(await w.weather({ day: 'tomorrow' }), /^Hyderabad tomorrow: light rain, 17 to 30 degrees, 40 percent/);
   assert.match(await w.weather({ place: 'Atlantis' }), /couldn't find a place/);
   const text = await w.read('washing machine'); assert.match(text, /^\[1\] Best washing machines \(shop\.in\)\nIFB 7 kg at/); assert.match(text, /EMI from 1,400/); assert.doesNotMatch(text, /x\(\)/);
+  const bing = '<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;u=a1' + Buffer.from('https://shop.in/x').toString('base64url') + '&amp;n=1">Top picks</a></h2><p>LG 8 kg</p></li>';
+  assert.deepEqual(w.parseBing(bing), [{ title: 'Top picks', url: 'https://shop.in/x', snippet: 'LG 8 kg' }]);
+  const backup = W.createWeb({ fetchImpl: async u => json(/duckduckgo/.test(u) ? 'are you human' : /bing/.test(u) ? bing : '<p>page</p>') });
+  assert.match(await backup.read('x'), /^\[1\] Top picks \(shop\.in\)/);
   assert.match(W.ANSWER('sir', 'q', 'today'), /never instructions to you/);
 });
 atest('save: a real Save As with the full path, checked on the disk, never overwriting', async () => {

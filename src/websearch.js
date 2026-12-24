@@ -40,14 +40,35 @@ function createWeb({ fetchImpl = (...a) => fetch(...a), log = () => {} } = {}) {
     }
     return out;
   }
+  // Bing's page, for when DuckDuckGo answers with a "are you human" page. Its links are sometimes wrapped (u=a1<base64>).
+  function parseBing(html) {
+    const out = [];
+    for (const li of String(html).split(/<li class="b_algo"/i).slice(1, 9)) {
+      const m = li.match(/<h2[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i); if (!m) continue;
+      let url = m[1].replace(/&amp;/g, '&');
+      const u = url.match(/[?&]u=a1([\w-]+)/); if (u) url = Buffer.from(u[1], 'base64url').toString('utf8');
+      if (!/^https?:\/\//.test(url)) continue;
+      const p = li.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+      out.push({ title: plain(m[2]), url, snippet: plain(p && p[1]) });
+    }
+    return out;
+  }
+  async function search(query) {
+    const q = encodeURIComponent(query);
+    for (const [name, url, parse] of [['duckduckgo', 'https://html.duckduckgo.com/html/?kl=in-en&q=' + q, parseResults], ['bing', 'https://www.bing.com/search?cc=IN&setlang=en&q=' + q, parseBing]]) {
+      try { const r = parse(await (await get(url)).text()); log(`web: ${r.length} results from ${name}`); if (r.length) return r; }
+      catch (e) { log(`web: ${name}: ${e.message}`); }
+    }
+    return [];
+  }
   // What the web says about it: results plus the text of the first pages that open. For the brain to answer from.
   async function read(query, { pages = 3 } = {}) {
-    const results = parseResults(await (await get('https://html.duckduckgo.com/html/?kl=in-en&q=' + encodeURIComponent(query))).text());
+    const results = await search(query);
     if (!results.length) throw new Error('the search gave no results');
     const texts = await Promise.all(results.slice(0, pages).map(async x => { try { return plain((await (await get(x.url, 8000)).text()).slice(0, 600000)).slice(0, 6000); } catch (e) { log(`web: ${x.url.slice(0, 80)}: ${e.message}`); return ''; } }));
     return results.map((x, i) => `[${i + 1}] ${x.title} (${x.url.split('/')[2]})\n${x.snippet}${texts[i] ? '\nPage: ' + texts[i] : ''}`).join('\n\n');
   }
-  return { weather, read, parseResults };
+  return { weather, read, parseResults, parseBing };
 }
 
 const ANSWER = (name, q, today) => `You are Jarvis, answering ${name} out loud after looking on the web. Today is ${today}. His question: "${String(q).slice(0, 600)}"
