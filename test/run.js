@@ -3713,6 +3713,13 @@ test('every call the Settings and Accounts windows make is allowed by their prel
   assert.deepEqual(missing, []);
 });
 
+test('wake: the way the PC model hears an Indian "Jarvis" still wakes him; "Davis" only with a greeting', () => {
+  const w = require('../src/wakeword');
+  for (const t of ['Hey Davis.', 'Rejaviss.', 'Ya vis.', 'Javiss what time is it', 'jarvish', 'Hey service']) assert.ok(w.calledIn(t), t);
+  for (const t of ['I met Mr Davis today', 'Davis called', 'The service was good', 'We have time.', 'Yeah.']) assert.equal(w.calledIn(t), null, t);
+  assert.deepEqual(w.calledIn('Javiss, open notepad'), { request: 'open notepad' });
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
