@@ -28,7 +28,7 @@ function agentPrompt({ goal, context = '', catalog, steps, name = 'sir', stepsLe
     steps.length ? `\nDone so far:\n${steps.map((s, i) => `${i + 1}. ${s.label} → ${s.status}${s.out ? ': ' + clip(s.out, 400) : ''}`).join('\n')}` : '',
     '\nReply with JSON only, one of:',
     '{"thought": "why, in a few words", "action": {"type": "...", ...}}',
-    '{"done": true, "summary": "one to three spoken sentences, answer first: what you found (names, prices, why) or did, and anything that waits for him. Never the steps you took", "tell": true}',
+    '{"done": true, "summary": "one to three spoken sentences, said like a person: the verdict first with a small reaction (Good news, sir: …; Hmm, nothing under budget, but …), then what you found and anything that waits for him. Don\'t read his task back or list the steps you took.", "tell": true}',
     '("tell": false only when nothing happened that he needs to hear about.)'
   ].filter(Boolean).join('\n');
 }

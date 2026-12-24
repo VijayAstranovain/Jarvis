@@ -8,22 +8,30 @@ const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return
 const joinAnd = l => l.length <= 1 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
 const mins = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.round(m / 6) / 10} hours`; };
 
+// Spoken like a person: no job numbers, no reading his task back, not the same words every time (he asked, Dec 24).
+// The numbers stay in the list on screen and in "what's the update".
+const pick = (list, n = Date.now()) => list[Math.abs(Math.floor(n / 997)) % list.length];
+const STARTS = ['Sure, sir, on it.', 'Okay, give me a few minutes.', 'Got it, sir. I\'ll come back to you.', 'Okay, working on it.', 'Leave it with me, sir.'];
+const AGAIN = ['Mm-hm, already on it, sir.', 'Still working on that one, sir.', 'Yep, that\'s running. I\'ll tell you.'];
+const DONE = ['Done, sir.', 'Okay, sir, finished.', 'Got it done, sir.', 'All done.'];
+// A few words that name the job when he hears it: "the washing machine search", not the whole instruction.
+function short(label) {
+  let t = String(label || '').replace(/\b(vijay )?sir\b/gi, '').replace(/\s+/g, ' ').trim()
+    .replace(/^(please |can you |could you |jarvis,? )+/i, '').replace(/^from the meeting "[^"]*":\s*/i, '')
+    .replace(/^(open|go to|go through|use|in) (google )?(chrome|the browser|edge|google)( and| to)?\s+/i, '');
+  const found = /^(find|search for|search|look for|look up|get|check|research)\b/i.test(t);
+  t = t.replace(/^(find|search for|search|look for|look up|get|check|research)( me)?( for)?\s+/i, '');
+  t = t.split(/\s+(?:that|which|where|so that|and tell|and give|then)\s+/i)[0];
+  t = clip(t.split(' ').slice(0, 9).join(' '), 70).replace(/[,.;:]+$/, '').replace(/^the /i, '');
+  return found ? 'the ' + t : 'the job to ' + t.replace(/^./, c => c.toLowerCase());
+}
+
 // Two job labels mean the same work when most of their words match.
 const words = s => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3));
 function similar(a, b) {
   const A = words(a), B = words(clip(b, 160)); if (!A.size || !B.size) return false;
   let both = 0; for (const w of A) if (B.has(w)) both++;
   return both / Math.min(A.size, B.size) >= 0.6;
-}
-
-// The task the way a person would refer to it: "the washing machine search", not the whole order read back.
-// He asked for the result, not for job numbers (24 Dec), so J1, J2 are never spoken; they stay in the file and log.
-function gist(label) {
-  let t = String(label || '').replace(/^(?:hey |ok |okay )?(?:jarvis[, ]+)?(?:please |can you |could you |kindly )?/i, '');
-  t = t.replace(/^open (?:the )?(?:chrome|browser|edge|google)(?: browser)?(?:,? and |, )/i, '').split(/[.!?](?:\s|$)/)[0].trim();
-  const w = t.split(/\s+/);
-  t = w.length > 9 ? w.slice(0, 9).join(' ').replace(/\s+(?:the|a|an|in|on|of|for|to|and|with|that|which|under|about|from|at|by|is|are|can)$/i, '') : t;
-  return t.replace(/[,;:]+$/, '').replace(/^./, c => c.toLowerCase());
 }
 
 // onDone(job): called once when a job finishes or fails (to tell him). now(): for tests.
@@ -42,7 +50,7 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
       // The same job asked twice ("okay, go ahead, do it" after he already said it): one job, not two fighting
       // over the browser (Dec 24: two washing-machine searches at once).
       const same = l.find(j => j.status === 'working' && similar(j.label, label));
-      if (same) { log(`job ${same.id} already running, not started twice`); return "Still on that one, sir. You'll have it as soon as it's ready."; }
+      if (same) { log(`job ${same.id} already running, not started twice`); return pick(AGAIN, now()); }
       const id = 'J' + (l.reduce((m, j) => Math.max(m, Number(String(j.id).slice(1)) || 0), 0) + 1);
       const job = { id, label: clip(label, 160), status: 'working', start: now() };
       save(l.concat(job));
@@ -51,26 +59,26 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
       Promise.resolve().then(() => fn({ stopped })).then(
         out => { if (stopped()) return; const j = update(id, { status: 'done', result: clip(out, 700), end: now() }); log(`job ${id} done`); onDone(j); },
         e => { if (stopped()) return; const j = update(id, { status: 'failed', error: clip(e && e.message || e, 300), end: now() }); log(`job ${id} failed: ${j && j.error}`); onDone(j); });
-      return "On it, sir. I'll come back to you with the answer.";
+      return pick(STARTS, now());
     },
     // "Cancel that", "stop everything": the work stops at its next step and nothing more is said about it.
     cancel(which = '') {
       const l = load(), running = l.filter(j => j.status === 'working');
       if (!running.length) return 'Nothing is running, sir.';
       const w = String(which || '').trim();
-      const pick = !w || /^(all|everything|them|those|these|both|jobs?|tasks?)$/i.test(w) ? running
+      const those = !w || /^(all|everything|them|those|these|both|jobs?|tasks?)$/i.test(w) ? running
         : /^(it|that|this|last|the last one)$/i.test(w) ? running.slice(-1)
         : running.filter(j => j.id.toLowerCase() === w.toLowerCase() || similar(w, j.label));
-      if (!pick.length) return `I'm not working on that. ${this.status()}`;
-      for (const j of pick) { update(j.id, { status: 'cancelled', end: now(), told: true }); log(`job ${j.id} cancelled`); }
-      return pick.length === 1 ? `Stopped. I've dropped "${gist(pick[0].label)}".` : `Stopped, all ${pick.length} of them.`;
+      if (!those.length) return `I'm not working on that. ${this.status()}`;
+      for (const j of those) { update(j.id, { status: 'cancelled', end: now(), told: true }); log(`job ${j.id} cancelled`); }
+      return those.length === 1 ? `Stopped. I've dropped ${short(those[0].label)}.` : `Stopped, all ${those.length} of them.`;
     },
     // What to say when it finishes.
     doneLine(j) {
       if (!j) return '';
-      if (j.status === 'done') return String(j.result || '').trim() || `Done: ${gist(j.label)}.`;
-      if (j.status === 'cancelled') return `You stopped "${gist(j.label)}".`;
-      return `I couldn't finish "${gist(j.label)}". ${j.error || ''}`.trim();
+      const took = j.end && j.start ? ` (took ${mins(j.end - j.start)})` : '';
+      if (j.status === 'done') return j.result ? String(j.result).trim() : `${pick(DONE, j.end || now())} That was ${short(j.label)}.`;
+      return `Sorry, sir, I couldn't finish ${short(j.label)}. ${j.error || ''}`.trim();
     },
     // "What's the update?": running jobs first, then what finished in the last day.
     status() {
@@ -80,14 +88,13 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
       if (recent.length) save(l.map(j => recent.some(x => x.id === j.id) ? { ...j, told: true } : j));   // each result is told once
       if (!running.length && !recent.length) return 'Nothing running, sir. All clear.';
       const parts = [];
-      if (running.length) parts.push(`Still working on ${joinAnd(running.map(j => `"${gist(j.label)}", ${mins(t - j.start)} so far`))}.`);
-      for (const j of recent) parts.push(this.doneLine(j).replace(/([^.!?])$/, '$1.'));
+      if (running.length) parts.push(`Still working on ${joinAnd(running.map(j => `${short(j.label)} (${mins(t - j.start)} so far)`))}.`);
+      for (const j of recent) parts.push((j.status === 'done' ? `Finished ${short(j.label)}: ${j.result || 'done'}` : this.doneLine(j)).replace(/([^.!?])$/, '$1.'));
       return parts.join(' ');
     },
     told: id => update(id, { told: true }),
-    gist,
     running: () => load().filter(j => j.status === 'working')
   };
 }
 
-module.exports = { createBackground, similar, gist };
+module.exports = { createBackground, similar, short, STARTS, AGAIN };
