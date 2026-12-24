@@ -36,11 +36,14 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
   return `You are ${cfg.wakeName || 'Jarvis'}, a voice-first assistant living on a Windows PC. You address the user as "${cfg.name}".
-You are calm, quick and a little witty, like a trusted butler. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
+You are calm, quick and witty, his right hand. "say" must be short spoken English (or the user's language if they spoke Telugu or Hindi): one or two sentences, no lists, no markdown.
+
+${require('./mood').PERSON}
 
 ${STYLE}
 
 Current time: ${now}
+${ctx.mood || ''}
 ${situation ? '\n' + situation + '\n' : ''}
 What you know about the user:
 ${facts}
@@ -66,6 +69,9 @@ Rules:
 - For his calendar: "calendar_check" (what is on), "calendar_book" (book a meeting: work out "when" from the current time), "briefing" (brief me, how does my day look).
 - "site_audit" checks a website's security from the outside, as any visitor sees it ("check the security of acme.in", "audit this site"). Only websites; never scan networks, ports or logins.
 - Think like him: when "About him" or "How he writes" is given, write every draft, email, reply, follow-up and post in his style as if he wrote it, and when asked what to do, suggest what he would most likely do. "learn_me" when he says "learn how I write" or "write like me". Things he tells you about himself go in "remember".
+- A question whose answer is on the web (weather aside): "web_answer" with the full question, for facts, news, prices, the best product to buy, comparisons, reviews; he hears the answer, not a page of links. "web_search" only when he says to open or show the search. Weather and temperature: "weather".
+- "Save this file (as …)": "save_file". Never type a file name into the document.
+- "Cancel that", "stop those jobs": "job_cancel". "Learn my face": "face_learn"; "do you recognise me", "who am I", "who is here": "face_who".
 - To do something inside a desktop app (Excel, Tally, Notepad, Windows Settings, any program: fill a box, click through, change an option) use "operate_screen" with the goal and the app; it asks his OK before each step. "open_app" only opens it; a website is "browse".
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - His own security: "guard_check" (is my PC safe, run a security check, check my domains and servers, have my passwords leaked); "guard_fix" only for the fixes it offers. Only his own PC, the domains and servers he listed, and his own email addresses.
@@ -400,7 +406,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.twin || '',
     ctx.files ? `Files you last found for him (use the D ref with file_open, file_rename, file_move, file_delete):\n${ctx.files}` : ''
   ].filter(Boolean).join('\n\n');
-  return `Now: ${now}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${ctx.speaker || cfg.name} said: "${text.replace(/"/g, "'")}"`;
+  return `Now: ${now}${ctx.mood ? '\n' + ctx.mood : ''}\nWhat you know about ${cfg.name}:\n${facts}${situation ? '\n\n' + situation : ''}\n\n${ctx.speaker || cfg.name} said: "${text.replace(/"/g, "'")}"`;
 }
 
 // The spoken line, tidied (#4): filler and markdown gone. With actions and nothing worth saying first,
@@ -468,6 +474,18 @@ Data:
 ${String(data).slice(0, 24000)}`;
   const out = await complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 });
   return String(out).trim().slice(0, 900);
+}
+
+// The answer to a question from the web, ready to say. With Claude, it searches by itself; other brains answer from
+// what read(question) found (src/websearch.js).
+async function webAnswer(question, cfg, read) {
+  const prompt = require('./websearch').ANSWER(cfg.name, question, new Date().toLocaleDateString('en-IN', { dateStyle: 'full' }));
+  const tidy = t => { const s = String(t || '').trim(); if (!s) throw new Error('no answer came back'); return require('./reply').polish(s, { max: 7 }).slice(0, 1200); };
+  if (cfg.brain === 'claude-code') {
+    try { return tidy(await askClaudeCode(prompt + '\nSearch the web now, open the pages that matter, then answer.', cfg, ['--allowedTools', 'WebSearch', 'WebFetch', '--max-turns', '12'], { timeoutMs: 180000 })); }
+    catch (e) { if (!read) throw e; }
+  }
+  return tidy(await complete(`${prompt}\n\nWhat the web says:\n${(await read(question)).slice(0, 22000)}`, cfg, { maxTokens: 500, timeoutMs: 90000 }));
 }
 
 // Vision: answer a question about one image (a webcam frame or a screenshot).
@@ -554,4 +572,4 @@ async function codeTask(prompt, cfg, workDir) {
   return String(raw).trim();
 }
 
-module.exports = { askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { webAnswer, askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

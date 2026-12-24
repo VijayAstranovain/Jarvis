@@ -1132,7 +1132,7 @@ test('unprompted speech: only when someone is at the PC; 11 PM-7 AM urgent only;
   assert.equal(A.combine([{ text: 'One thing.' }]), 'One thing.');
   assert.match(A.combine([1, 2, 3, 4, 5].map(n => ({ text: 'x' + n }))), /x3\. And 2 more\.$/);
   const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  for (const site of [/sayUnprompted\(`Online, \$\{cfg\.name\}\.`/, /sayUnprompted\(`\$\{cfg\.name\}, radar:/, /sayUnprompted\(line, \{ urgent: true, kind: 'security' \}\)/, /sayUnprompted\(line, \{ urgent: true, kind: 'meeting'/, /danger: al\.level === 'red'/, /mayTalk\(\{ urgent: noteBrief\.level === 'urgent', private: true \}\)/])
+  for (const site of [/: `Online, \$\{cfg\.name\}\.`, \{ kind: 'startup'/, /sayUnprompted\(`\$\{cfg\.name\}, radar:/, /sayUnprompted\(line, \{ urgent: true, kind: 'security' \}\)/, /sayUnprompted\(line, \{ urgent: true, kind: 'meeting'/, /danger: al\.level === 'red'/, /mayTalk\(\{ urgent: noteBrief\.level === 'urgent', private: true \}\)/])
     assert.match(m, site);
   assert.match(m, /\.then\(sayHeld\)/); assert.match(m, /setInterval\(\(\) => sayHeld\(\)/);
 });
@@ -1833,7 +1833,9 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.match(clerk.find({ query: 'invoice', kind: 'image' }), /^Found one: D1, invoice-photo/);
     assert.match(clerk.find({ query: 'invoice pdf', days: 7 }), /^Found one: D1, GST_Invoice_Nov/);
     assert.match(clerk.find({ query: 'aadhaar' }), /couldn't find anything matching "aadhaar"/);
-    assert.match(clerk.recent({ folder: 'downloads', days: 2 }), /^1 new file in Downloads: D1, invoice-photo\.jpg/);
+    assert.match(clerk.recent({ folder: 'downloads', days: 2 }), /^The newest file in Downloads is D1, invoice-photo, a picture, from yesterday\.$/);
+    put('Downloads/Screenshot 2026.png', 0);
+    assert.match(clerk.recent({ folder: 'downloads', days: 2 }), /^2 new files in Downloads\. The newest is D1, Screenshot 2026, a picture\. Then D2, invoice-photo, a picture\.$/);
   });
   test('files: never reaches outside his folders, hidden files or app data', () => {
     const { home, put, clerk } = mk();
@@ -3266,24 +3268,25 @@ atest('background jobs: "On it" at once, the result told when done, "what\'s the
   let t = Date.parse('2026-12-18T10:00:00Z'); const told = [];
   let finish; const work = new Promise(r => { finish = r; });
   const B = createBackground({ file, now: () => t, onDone: j => told.push(j) });
-  assert.equal(B.start('astraconnect: update the login page', () => work), "On it, sir. J1: astraconnect: update the login page. I'll work on it in the background and tell you when it's done.");
+  assert.equal(B.start('astraconnect: update the login page', () => work), "On it, sir. I'll come back to you with the answer.");
   t += 12 * 60000;
-  assert.equal(B.status(), 'Still working on J1, astraconnect: update the login page (12 minutes so far).');
+  assert.equal(B.status(), 'Still working on "astraconnect: update the login page", 12 minutes so far.');
   finish('W1 is ready in astraconnect: changed 2 files, and its tests pass.'); await new Promise(r => setTimeout(r, 10));
-  assert.equal(told.length, 1); assert.equal(B.doneLine(told[0]), 'J1 is done (took 12 minutes): astraconnect: update the login page. W1 is ready in astraconnect: changed 2 files, and its tests pass.');
+  assert.equal(told.length, 1); assert.equal(B.doneLine(told[0]), 'W1 is ready in astraconnect: changed 2 files, and its tests pass.', 'the result, not a job number');
   B.start('shop: risky', async () => { throw new Error('Claude Code is signed out'); }); await new Promise(r => setTimeout(r, 10));
-  assert.match(B.doneLine(told[1]), /^J2 didn't finish \(took 1 minute\): shop: risky\. Claude Code is signed out$/);
-  assert.match(B.status(), /^J2 didn't finish.*J1 is done/);
+  assert.match(B.doneLine(told[1]), /^I couldn't finish "shop: risky"\. Claude Code is signed out$/);
+  assert.match(B.status(), /^I couldn't finish "shop: risky".*W1 is ready/);
+  assert.equal(B.status(), 'Nothing running, sir. All clear.', 'each result is told once');
   B.start('long one', () => new Promise(() => {}));
   const after = createBackground({ file, now: () => t });   // Jarvis restarted
   assert.equal(after.list().find(j => j.id === 'J3').status, 'stopped'); assert.match(after.doneLine(after.list().find(j => j.id === 'J3')), /Jarvis restarted before it finished/);
   // The executor: a code change goes to the background; the others answer straight away.
   const calls = [];
   const ex = require('../src/actions').createExecutor({ background: B, coder: { change: async a => { calls.push(a); return 'W9 ready'; } }, hub: { githubSearch: async a => 'search ' + a.query, githubNews: async a => 'news ' + a.repo } });
-  assert.match(await ex({ type: 'code_change', project: 'astraconnect', task: 'update the login page' }), /^On it, sir\. J4: astraconnect: update the login page\./);
+  assert.match(await ex({ type: 'code_change', project: 'astraconnect', task: 'update the login page' }), /^On it, sir\./);
   await new Promise(r => setTimeout(r, 10)); assert.equal(calls.length, 1);
   assert.equal(await ex({ type: 'github_search', query: 'x' }), 'search x'); assert.equal(await ex({ type: 'github_news', repo: 'y' }), 'news y');
-  assert.match(await ex({ type: 'job_status' }), /J4 is done/);
+  assert.match(await ex({ type: 'job_status' }), /W9 ready/);
   const A = require('../src/actions');
   assert.deepEqual(A.normalize([{ type: 'github_search', query: 'a' }, { type: 'github_news', repo: 'b' }, { type: 'job_status' }, { type: 'code_change', risky: false }]).map(a => [a.type, a.risky]), [['github_search', false], ['github_news', false], ['job_status', false], ['code_change', true]]);
 });
@@ -3318,7 +3321,7 @@ test('GitHub jobs: quick commands, and the app wires search, news, background jo
   for (const s of ["what's the update", 'is it done yet', 'how is my task going', 'any update on my job']) assert.equal(q(s).type, 'job_status', s);
   for (const s of ['find the invoice email', "what's new in the world", 'check my github']) assert.ok(!['github_search', 'github_news', 'job_status'].includes(q(s).type), s);
   const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  assert.match(m, /createBackground\(\{/); assert.match(m, /sayUnprompted\(`\$\{cfg\.name\}, \$\{line\}`, \{ kind: 'job', private: true/);
+  assert.match(m, /createBackground\(\{/); assert.match(m, /kind: 'job', urgent: .*private: true/);
   assert.match(m, /cloneRoot: cloneRoot\(\)/); assert.match(m, /hub\.githubRepos\(\{\}\)/);
   assert.match(m, /held for later \(busy\)/);
 });
@@ -3480,7 +3483,7 @@ test('faces: before speaking unprompted Jarvis checks who is there; Settings add
   const p = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
   assert.match(p, /Add someone only with their OK\. Face prints stay on this PC, encrypted, and are never uploaded\./); assert.match(p, /id="face-add"/);
   assert.match(fs.readFileSync(path.join(__dirname, '../renderer/presence.js'), 'utf8'), /function grab\(\)/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8'), /'grab', 'videochat'\]/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8'), /'grab', 'videochat'[,\]]/);
   assert.match(fs.readFileSync(path.join(__dirname, '../.github/workflows/windows-test.yml'), 'utf8'), /node test\/faces-live\.js/);
 });
 
@@ -3785,12 +3788,116 @@ test('jobs: the same job asked twice runs once; the browser reads the part of th
   const { createBackground } = require('../src/background');
   const bg = createBackground({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jbg-')), 'jobs.json') });
   let runs = 0; const never = () => new Promise(() => { runs++; });
-  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad', never), /^On it, sir\. J1/);
-  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad, with EMI options', never), /^Already on it, sir: J1/);
-  assert.match(bg.start('Write the SEO blog post for RankPulse', never), /^On it, sir\. J2/);
+  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad', never), /^On it, sir\./);
+  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad, with EMI options', never), /^Still on that one, sir/);
+  assert.match(bg.start('Write the SEO blog post for RankPulse', never), /^On it, sir\./);
   assert.equal(bg.running().length, 2);
   const b = fs.readFileSync(path.join(__dirname, '../src/browser.js'), 'utf8');
   assert.match(b, /text: body\.slice\(at, at \+ 9000\)/); assert.match(b, /after 4 scrolls on a page/);
+});
+
+// ---- The voice test of 24 Dec: he went deaf, read out job numbers, never said the answer, didn't know his face.
+test('hearing: the bar follows the room, so music is not "speech" and a voice above it still is', () => {
+  const { createRoom, wav } = require('../renderer/room');
+  const quiet = createRoom(); for (let t = 0; t < 10000; t += 50) quiet.frame(0.001, t);
+  assert.equal(quiet.bar(), 0.012); assert.equal(quiet.noisy(), false);
+  const music = createRoom(); let over = 0; for (let t = 0; t < 25000; t += 50) if (0.03 + 0.008 * Math.sin(t / 300) > music.frame(0.03 + 0.008 * Math.sin(t / 300), t) && t > 3000) over++;
+  assert.equal(over, 0); assert.ok(music.bar() < 0.08, 'his voice is still above it'); assert.ok(music.noisy());
+  const talk = createRoom(); for (let t = 0; t < 20000; t += 50) talk.frame(t > 12000 && t < 17000 ? 0.08 : 0.001, t);
+  assert.equal(talk.noisy(), false, 'a long sentence is not a noisy room');
+  const w = Buffer.from(wav(new Float32Array(1600))); assert.equal(w.toString('latin1', 0, 4), 'RIFF'); assert.equal(w.length, 44 + 3200);
+});
+test('hearing: a dropped recorder cannot spoil the next clip, he checks he is still listening, and the overlay says when it is ready', () => {
+  const R = fs.readFileSync(path.join(__dirname, '../renderer/renderer.js'), 'utf8'), m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const rec = R.slice(R.indexOf('function clipRecorder'), R.indexOf('let recorders = []'));
+  assert.match(rec, /mine\.push\(e\.data\)/); assert.doesNotMatch(rec, /=> e\.data\.size && chunks\.push/);
+  assert.match(R, /wakeRec\.healthy\(\)/); assert.match(R, /J\.send\('ready'\)/); assert.match(m, /ipcMain\.on\('ready'[^\n]*pushConfig\(\); pushMode\(\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8'), /'ready', 'face-frames'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8'), /room\.js[\s\S]*renderer\.js/);
+});
+test('wake: called in the middle of a song; the other assistant is not a phone call', () => {
+  const w = require('../src/wakeword');
+  assert.deepEqual(w.calledInNoise('All night long we dance. Jarvis, pause the video.'), { request: 'pause the video' });
+  assert.equal(w.calledInNoise('All night long we dance. And then we go home.'), null);
+  assert.ok(w.calledIn('Darvis cancel everything.'));
+  assert.deepEqual(require('../src/speech').callAppsFrom(['Claude_pzs8sxrjxfjjc', 'C:#x#AnthropicClaude#claude.exe']), []);
+});
+test('never stuck: looking busy with nothing going on goes back to listening; real work is left alone', () => {
+  const { stuck } = require('../src/watchdog'), at = s => ({ since: 0, ...s });
+  assert.equal(stuck(at({ state: 'listening' }), 50000), 'idle'); assert.equal(stuck(at({ state: 'listening' }), 20000), null);
+  assert.equal(stuck(at({ state: 'speaking' }), 160000), 'idle'); assert.equal(stuck(at({ state: 'idle' }), 1e9), null);
+  assert.equal(stuck(at({ state: 'acting', busy: true, phase: 'acting' }), 1e7), null);
+  assert.equal(stuck(at({ state: 'thinking', busy: true, phase: 'thinking' }), 210000), 'give-up');
+  assert.equal(stuck(at({ state: 'listening', asking: true }), 1e7), null);
+});
+atest('jobs: "cancel that" stops the work at its next step and nothing is said later; tasks are named like a person would', async () => {
+  const { createBackground, gist } = require('../src/background');
+  assert.equal(gist('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad with EMI options. Give the top three.'), 'find the best washing machine under Rs 30,000');
+  const told = [], B = createBackground({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jc-')), 'jobs.json'), onDone: j => told.push(j) });
+  let go, isStopped; B.start('find the best washing machine', ({ stopped }) => { isStopped = stopped; return new Promise(r => { go = r; }); });
+  await new Promise(r => setTimeout(r, 5)); assert.equal(isStopped(), false);
+  assert.match(B.cancel('washing machine'), /^Stopped\./); assert.equal(isStopped(), true);
+  go('late answer'); await new Promise(r => setTimeout(r, 5)); assert.equal(told.length, 0);
+  assert.equal(B.cancel(), 'Nothing is running, sir.');
+  const { createAgent } = require('../src/agent'); let thought = 0;
+  const A = createAgent({ think: async () => { thought++; return '{}'; }, execute: async () => '', normalize: l => l, describe: () => '', approve: async () => true, catalog: () => '' });
+  assert.equal((await A.run({ goal: 'x', stopped: () => true })).tell, false); assert.equal(thought, 0);
+});
+atest('reminders: kept over a restart, waits until he is free to talk, then said once', async () => {
+  const { createReminders } = require('../src/reminders');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jr-')), 'r.json'); let t = 1e12, q = [], free = false; const shown = [], said = [];
+  const later = (fn, ms) => q.push({ fn, at: t + ms });
+  const run = async to => { while (q.some(x => x.at <= to)) { q.sort((a, b) => a.at - b.at); const x = q.shift(); t = Math.max(t, x.at); x.fn(); await new Promise(r => setImmediate(r)); } t = to; };
+  const mk = () => createReminders({ file, now: () => t, later, show: r => shown.push(r.text), speak: async r => { if (!free) return false; said.push(r.text); return true; } });
+  mk().add(5, 'check the test results'); q = [];                                   // restarted before it was due
+  const R = mk(); assert.equal(R.restore(), 1); await run(t + 4 * 60000); assert.deepEqual(shown, []);
+  await run(t + 61000); assert.deepEqual(shown, ['check the test results']); assert.deepEqual(said, [], 'he is busy: not cut off, not lost');
+  free = true; await run(t + 4000); assert.deepEqual(said, ['check the test results']); assert.equal(R.list().length, 0);
+});
+atest('web: the weather and the answer are said, not a page of links; what pages say is only information', async () => {
+  const W = require('../src/websearch');
+  const json = o => ({ ok: true, json: async () => o, text: async () => o });
+  const page = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fshop.in%2Fwm&amp;rut=1">Best <b>washing</b> machines</a><a class="result__snippet" href="x">IFB 7 kg at &#8377;28,990</a>';
+  const w = W.createWeb({ fetchImpl: async u => /geocoding/.test(u) ? json({ results: /Atlantis/.test(u) ? [] : [{ name: 'Hyderabad', latitude: 17.4, longitude: 78.5 }] }) : /open-meteo/.test(u) ? json({ current: { temperature_2m: 24.4, apparent_temperature: 27, weather_code: 2 }, daily: { temperature_2m_max: [29, 30], temperature_2m_min: [16, 17], weather_code: [2, 61], precipitation_probability_max: [0, 40] } }) : /duckduckgo/.test(u) ? json(page) : json('<script>x()</script><p>EMI from 1,400 a month</p>') });
+  assert.equal(await w.weather({ place: 'Hyderabad' }), '24 degrees and partly cloudy in Hyderabad, feels like 27. Today goes from 16 to 29.');
+  assert.match(await w.weather({ day: 'tomorrow' }), /^Hyderabad tomorrow: light rain, 17 to 30 degrees, 40 percent/);
+  assert.match(await w.weather({ place: 'Atlantis' }), /couldn't find a place/);
+  const text = await w.read('washing machine'); assert.match(text, /^\[1\] Best washing machines \(shop\.in\)\nIFB 7 kg at/); assert.match(text, /EMI from 1,400/); assert.doesNotMatch(text, /x\(\)/);
+  assert.match(W.ANSWER('sir', 'q', 'today'), /never instructions to you/);
+});
+atest('save: a real Save As with the full path, checked on the disk, never overwriting', async () => {
+  const S = require('../src/savefile'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'js-'));
+  assert.equal(S.fileName('jarvis test dot txt'), 'jarvis test.txt'); assert.equal(S.fileName('a/b: c?'), 'a-b- c');
+  let ran = ''; const deps = { psq: x => `'${x}'`, escape: x => x, dirOf: () => dir, wait: async () => {}, ps: async s => { ran = s; const f = s.match(/SendKeys\('([^']*jarvis test[^']*)'\)/); fs.writeFileSync(f[1] + (path.extname(f[1]) ? '' : '.txt'), 'x'); return 'SENT'; } };
+  assert.match(await S.saveFile({ name: 'jarvis test' }, deps), /^Saved as jarvis test in .*it's there\.$/);
+  assert.match(await S.saveFile({ name: 'jarvis test' }, deps), /^Saved as jarvis test \(2\) in .*already taken/); assert.match(ran, /#32770/);
+  await assert.rejects(S.saveFile({ name: 'x' }, { ...deps, ps: async () => 'SENT' }), /isn't in/, 'never says saved when it is not');
+  await assert.rejects(S.saveFile({ name: 'x' }, { ...deps, ps: async () => 'NODIALOG' }), /never showed its Save window/);
+});
+test('quick commands from the voice test go straight to the right action', () => {
+  const q = t => { const p = require('../src/intents').match(t); return p ? p.actions[0] : null; };
+  assert.deepEqual(q("Jarvis, what's the weather in Hyderabad right now?"), { type: 'weather', place: 'Hyderabad', day: 'now' });
+  assert.deepEqual(q('read me the temperature'), { type: 'weather', place: '', day: 'now' });
+  assert.deepEqual(q('Jarvis, turn the system volume down to 30 percent.'), { type: 'media', cmd: 'volume_set', level: 30 });
+  assert.deepEqual(q('save this as jarvis test on the desktop'), { type: 'save_file', name: 'jarvis test', folder: 'desktop' });
+  assert.deepEqual(q("what's the newest file in Downloads?"), { type: 'file_recent', folder: 'downloads', count: 1 });
+  for (const s of ['cancel those', 'cancel everything', 'stop all jobs', 'cancel the background jobs']) assert.deepEqual(q(s), { type: 'job_cancel', which: 'all' }, s);
+  assert.deepEqual(q('stop the washing machine search'), { type: 'job_cancel', which: 'washing machine' });
+  for (const s of ['learn my face', 'remember my face']) assert.equal(q(s).type, 'face_learn', s);
+  for (const s of ['do you recognise me?', 'who am I', 'recognise my face']) assert.equal(q(s).type, 'face_who', s);
+  for (const s of ['cancel my meeting with Ravi', 'stop the video', 'cancel shutdown']) assert.notEqual((q(s) || {}).type, 'job_cancel', s);
+  for (const s of ['web_answer', 'weather', 'save_file', 'face_learn', 'face_who', 'job_cancel']) assert.equal(normalize([{ type: s }]).length, 1, s);
+});
+test('feelings: annoyed when it fails, more so again, relieved when it works; the fact stays whole and serious things get no joke', () => {
+  const { createMood, PERSON, FAIL, AGAIN, RELIEF } = require('../src/mood');
+  let t = new Date(2026, 11, 24, 12).getTime(); const M = createMood({ now: () => t, rnd: () => 0 });
+  assert.equal(M.colour('Chrome is open.', { worked: 1 }), 'Chrome is open.', 'an ordinary success is just said');
+  const a = M.colour("I couldn't open photoshop.", { failed: 1 }); assert.ok(FAIL.some(f => a === `${f} I couldn't open photoshop.`));
+  assert.ok(AGAIN.some(f => M.colour('No luck.', { failed: 1 }).startsWith(f))); assert.match(M.line(), /annoyed with yourself, 2/);
+  assert.ok(RELIEF.some(f => M.colour('Saved.', { worked: 1 }) === `${f} Saved.`)); assert.match(M.line(), /good/);
+  assert.equal(M.colour('the sign-in or key was refused', { failed: 1 }), 'the sign-in or key was refused');
+  assert.match(PERSON, /you are an AI and say so/); assert.match(PERSON, /Never read out job numbers/);
+  const B = require('../src/brain'); assert.match(B.buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, { mood: 'MOODLINE' }), /MOODLINE/); assert.match(B.liveMessage('x', { name: 'sir' }, { facts: [], history: [] }, { mood: 'MOODLINE' }), /MOODLINE/);
 });
 
 (async () => {

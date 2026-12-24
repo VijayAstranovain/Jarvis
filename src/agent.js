@@ -19,6 +19,7 @@ function agentPrompt({ goal, context = '', catalog, steps, name = 'sir', stepsLe
     catalog,
     '\nHow to work:',
     '- Find things out before you answer: search GitHub, open the website, read the mail. Never guess a fact you can check.',
+    '- A question about the world (best product, prices, news, comparisons): web_answer first; it reads several sites at once. Use the browser only for what that cannot answer.',
     '- Any app on this PC: operate_screen with that app (whatsapp, chrome, excel …). Websites he is already signed into: operate_screen with app "chrome" (his own browser).',
     '- Code changes: code_change. Phone messages, memory across days, routines: hermes.',
     '- Anything that sends, posts, pays, deletes or speaks for him is checked with him for you: just choose it when it is right.',
@@ -27,7 +28,7 @@ function agentPrompt({ goal, context = '', catalog, steps, name = 'sir', stepsLe
     steps.length ? `\nDone so far:\n${steps.map((s, i) => `${i + 1}. ${s.label} → ${s.status}${s.out ? ': ' + clip(s.out, 400) : ''}`).join('\n')}` : '',
     '\nReply with JSON only, one of:',
     '{"thought": "why, in a few words", "action": {"type": "...", ...}}',
-    '{"done": true, "summary": "one to three spoken sentences: what you did and found, and anything that waits for him", "tell": true}',
+    '{"done": true, "summary": "one to three spoken sentences, answer first: what you found (names, prices, why) or did, and anything that waits for him. Never the steps you took", "tell": true}',
     '("tell": false only when nothing happened that he needs to hear about.)'
   ].filter(Boolean).join('\n');
 }
@@ -36,16 +37,18 @@ function agentPrompt({ goal, context = '', catalog, steps, name = 'sir', stepsLe
 // approve(action, label, why) -> boolean (his OK); rules() -> trust rules; catalog() -> tools text; log
 function createAgent({ think, execute, normalize, describe, approve, rules = () => [], catalog, log = () => {}, name = () => 'sir', maxSteps = 20 }) {
   return {
-    async run({ goal, context = '', tools = null }) {
+    async run({ goal, context = '', tools = null, stopped = () => false }) {
       const steps = [];
       for (let i = 0; i < maxSteps; i++) {
         let raw;
+        if (stopped()) return { done: false, summary: 'Stopped, as you asked.', tell: false, steps };
         try { raw = await think(agentPrompt({ goal, context, catalog: catalog(tools), steps, name: name(), stepsLeft: maxSteps - i })); }
         catch (e) { return { done: false, summary: `I couldn't finish: my brain didn't answer (${clip(e.message, 120)}).`, tell: true, steps }; }
         const r = extractJSON(String(raw || '')) || {};
         if (r.done) return { done: true, summary: clip(r.summary || 'Done.', 600), tell: r.tell !== false, steps };
         const [a] = normalize([r.action]);
         if (!a || (tools && !tools.includes(a.type))) { steps.push({ label: `(unusable step: ${clip(JSON.stringify(r.action || r), 80)})`, status: 'skipped' }); continue; }
+        if (stopped()) return { done: false, summary: 'Stopped, as you asked.', tell: false, steps };
         const label = describe(a).split('\n')[0];
         const d = trust.decide(a, rules());
         if (d.ask) {

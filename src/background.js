@@ -16,6 +16,16 @@ function similar(a, b) {
   return both / Math.min(A.size, B.size) >= 0.6;
 }
 
+// The task the way a person would refer to it: "the washing machine search", not the whole order read back.
+// He asked for the result, not for job numbers (24 Dec), so J1, J2 are never spoken; they stay in the file and log.
+function gist(label) {
+  let t = String(label || '').replace(/^(?:hey |ok |okay )?(?:jarvis[, ]+)?(?:please |can you |could you |kindly )?/i, '');
+  t = t.replace(/^open (?:the )?(?:chrome|browser|edge|google)(?: browser)?(?:,? and |, )/i, '').split(/[.!?](?:\s|$)/)[0].trim();
+  const w = t.split(/\s+/);
+  t = w.length > 9 ? w.slice(0, 9).join(' ').replace(/\s+(?:the|a|an|in|on|of|for|to|and|with|that|which|under|about|from|at|by|is|are|can)$/i, '') : t;
+  return t.replace(/[,;:]+$/, '').replace(/^./, c => c.toLowerCase());
+}
+
 // onDone(job): called once when a job finishes or fails (to tell him). now(): for tests.
 function createBackground({ file, onDone = () => {}, log = () => {}, now = () => Date.now() }) {
   const load = () => { try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
@@ -32,36 +42,52 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
       // The same job asked twice ("okay, go ahead, do it" after he already said it): one job, not two fighting
       // over the browser (Dec 24: two washing-machine searches at once).
       const same = l.find(j => j.status === 'working' && similar(j.label, label));
-      if (same) { log(`job ${same.id} already running, not started twice`); return `Already on it, sir: ${same.id}, ${same.label}. I'll tell you when it's done.`; }
+      if (same) { log(`job ${same.id} already running, not started twice`); return "Still on that one, sir. You'll have it as soon as it's ready."; }
       const id = 'J' + (l.reduce((m, j) => Math.max(m, Number(String(j.id).slice(1)) || 0), 0) + 1);
       const job = { id, label: clip(label, 160), status: 'working', start: now() };
       save(l.concat(job));
       log(`job ${id} started: ${job.label}`);
-      Promise.resolve().then(fn).then(
-        out => { const j = update(id, { status: 'done', result: clip(out, 700), end: now() }); log(`job ${id} done`); onDone(j); },
-        e => { const j = update(id, { status: 'failed', error: clip(e && e.message || e, 300), end: now() }); log(`job ${id} failed: ${j && j.error}`); onDone(j); });
-      return `On it, sir. ${id}: ${job.label}. I'll work on it in the background and tell you when it's done.`;
+      const stopped = () => (load().find(x => x.id === id) || {}).status !== 'working';
+      Promise.resolve().then(() => fn({ stopped })).then(
+        out => { if (stopped()) return; const j = update(id, { status: 'done', result: clip(out, 700), end: now() }); log(`job ${id} done`); onDone(j); },
+        e => { if (stopped()) return; const j = update(id, { status: 'failed', error: clip(e && e.message || e, 300), end: now() }); log(`job ${id} failed: ${j && j.error}`); onDone(j); });
+      return "On it, sir. I'll come back to you with the answer.";
+    },
+    // "Cancel that", "stop everything": the work stops at its next step and nothing more is said about it.
+    cancel(which = '') {
+      const l = load(), running = l.filter(j => j.status === 'working');
+      if (!running.length) return 'Nothing is running, sir.';
+      const w = String(which || '').trim();
+      const pick = !w || /^(all|everything|them|those|these|both|jobs?|tasks?)$/i.test(w) ? running
+        : /^(it|that|this|last|the last one)$/i.test(w) ? running.slice(-1)
+        : running.filter(j => j.id.toLowerCase() === w.toLowerCase() || similar(w, j.label));
+      if (!pick.length) return `I'm not working on that. ${this.status()}`;
+      for (const j of pick) { update(j.id, { status: 'cancelled', end: now(), told: true }); log(`job ${j.id} cancelled`); }
+      return pick.length === 1 ? `Stopped. I've dropped "${gist(pick[0].label)}".` : `Stopped, all ${pick.length} of them.`;
     },
     // What to say when it finishes.
     doneLine(j) {
       if (!j) return '';
-      const took = j.end && j.start ? ` (took ${mins(j.end - j.start)})` : '';
-      return j.status === 'done' ? `${j.id} is done${took}: ${j.label}. ${j.result || ''}`.trim()
-        : `${j.id} didn't finish${took}: ${j.label}. ${j.error || ''}`.trim();
+      if (j.status === 'done') return String(j.result || '').trim() || `Done: ${gist(j.label)}.`;
+      if (j.status === 'cancelled') return `You stopped "${gist(j.label)}".`;
+      return `I couldn't finish "${gist(j.label)}". ${j.error || ''}`.trim();
     },
     // "What's the update?": running jobs first, then what finished in the last day.
     status() {
       const l = load(), t = now();
       const running = l.filter(j => j.status === 'working');
-      const recent = l.filter(j => j.status !== 'working' && j.end && t - j.end < 24 * 3600000).slice(-3).reverse();
-      if (!running.length && !recent.length) return 'No background jobs today, sir. Give me one any time.';
+      const recent = l.filter(j => !['working', 'cancelled'].includes(j.status) && !j.told && j.end && t - j.end < 24 * 3600000).slice(-3).reverse();
+      if (recent.length) save(l.map(j => recent.some(x => x.id === j.id) ? { ...j, told: true } : j));   // each result is told once
+      if (!running.length && !recent.length) return 'Nothing running, sir. All clear.';
       const parts = [];
-      if (running.length) parts.push(`${running.length === 1 ? 'Still working on' : running.length + ' jobs running:'} ${joinAnd(running.map(j => `${j.id}, ${j.label} (${mins(t - j.start)} so far)`))}.`);
+      if (running.length) parts.push(`Still working on ${joinAnd(running.map(j => `"${gist(j.label)}", ${mins(t - j.start)} so far`))}.`);
       for (const j of recent) parts.push(this.doneLine(j).replace(/([^.!?])$/, '$1.'));
       return parts.join(' ');
     },
+    told: id => update(id, { told: true }),
+    gist,
     running: () => load().filter(j => j.status === 'working')
   };
 }
 
-module.exports = { createBackground, similar };
+module.exports = { createBackground, similar, gist };

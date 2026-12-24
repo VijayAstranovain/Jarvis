@@ -27,7 +27,12 @@ const CATALOG = {
   whatsapp_draft: { risky: false, fields: '{"to": "name, or phone like 91XXXXXXXXXX", "text": ""} opens a WhatsApp draft; with only a name he picks the chat; the user presses send' },
   type_text:   { risky: false, fields: '{"text": "..."} types into the focused window' },
   keys:        { risky: false, fields: '{"combo": "ctrl+s | alt+tab | win+d | enter"}' },
-  media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down"}' },
+  media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down | volume_set", "level": "0 to 100, only for volume_set"}' },
+  save_file:   { risky: false, fields: '{"name": "jarvis test", "folder": "desktop | documents | downloads", "app": "notepad, word …, or empty for the window in front"} saves the open document under a new name with Save As, and checks the file is really there; never overwrites' },
+  web_answer:  { risky: false, fields: '{"question": "his full question with every detail: budget, shops, place"} looks on the web, reads several pages and tells him the answer (best product with price, news, facts, comparisons)' },
+  weather:     { risky: false, fields: '{"place": "city", "day": "now | tomorrow"} says the weather and temperature' },
+  face_learn:  { risky: false, fields: '{"name": "his own first name if you know it"} learns HIS face with the camera ("learn my face", "remember my face"), so you recognise him' },
+  face_who:    { risky: false, fields: '{} looks with the camera and says who it is ("do you recognise me", "who am I", "who is here")' },
   open_path:   { risky: false, fields: '{"path": "C:\\\\Users\\\\...\\\\file or folder"}' },
   note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
   calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
@@ -36,7 +41,7 @@ const CATALOG = {
   operate_screen: { risky: false, fields: '{"goal": "what to get done in the app, in plain words", "app": "the app or window (excel, tally, notepad, settings), or empty for the one in front"} works inside any desktop app by reading its window: clicks, fills boxes, presses keys, one step at a time, asking his OK before each step; never types passwords' },
   learn_me:    { risky: false, fields: '{"text": "a message or a few sentences in his own words, if he gave some"} learns how he writes from his own sent mail (and anything he says or pastes), so drafts and replies sound like him ("learn how I write", "write like me")' },
   file_find:   { risky: false, fields: '{"query": "words from the name, or what it is (GST invoice, Aadhaar, offer letter)", "kind": "pdf | image | video | audio | document | sheet | slides | archive | installer, if he said", "folder": "downloads | desktop | documents | pictures, if he said", "days": "how recent, e.g. 1 for today, 7 for last week"} finds files in his own folders, newest first; each gets a ref like D2' },
-  file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1} what came in lately ("what did I download today")' },
+  file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1, "count": "1 for only the newest file"} what came in lately ("what did I download today")' },
   file_open:   { risky: false, fields: '{"ref": "D2, or the first one, or that", "show": true to show it selected in its folder instead of opening it} (installers are only shown, never run)' },
   file_rename: { risky: false, fields: '{"ref": "D2 or that", "to": "the new name; the type (.pdf) is kept"} renames a file; "undo that" puts it back' },
   file_move:   { risky: false, fields: '{"ref": "D2 or that", "to": "downloads | documents | desktop | a folder name like Invoices"} moves a file; "undo that" puts it back' },
@@ -128,6 +133,7 @@ const CATALOG = {
   agent_task:    { risky: false, fields: '{"goal": "the whole task in his words, with every detail he gave"} for anything that takes several steps or apps: Jarvis works on it by himself in the background (any app, his own Chrome, GitHub, mail, code), asks only before sending, paying or deleting, and tells him the result' },
   github_search: { risky: false, fields: '{"query": "what to find, in his words, like Astranova website"} finds which repository (and which of his GitHub accounts) has it, and files that mention it' },
   github_news:   { risky: false, fields: '{"repo": "a repository name like astraconnect, or owner/name"} what is new: last change, open pull requests, latest release, whether its tests pass' },
+  job_cancel:    { risky: false, fields: '{"which": "all, that, or words from the task"} stops work running in the background ("cancel that", "stop everything")' },
   job_status:    { risky: false, fields: '{} "what\'s the update?": background jobs still running and what finished, with what was done' },
   github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""} always asks first' },
   azure_overview: { risky: false, fields: '{"account": "all | label"} VMs, web apps and resources per subscription' },
@@ -271,6 +277,12 @@ function describe(a) {
     case 'github_search': return `Search your GitHub for “${String(a.query || '').slice(0, 80)}”`;
     case 'github_news': return `What's new in ${a.repo || 'the repository'}`;
     case 'job_status': return 'Check your background jobs';
+    case 'job_cancel': return 'Stop the background work';
+    case 'save_file': return `Save it as “${String(a.name || '').slice(0, 80)}” in ${a.folder || 'desktop'}`;
+    case 'web_answer': return `Find out “${String(a.question || '').slice(0, 90)}”`;
+    case 'weather': return `Check the weather${a.place ? ' in ' + a.place : ''}`;
+    case 'face_learn': return 'Learn your face';
+    case 'face_who': return 'See who is there';
     case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
     case 'azure_overview': return 'Check Azure';
     case 'azure_do': return `Azure: ${String(a.kind || '').replace('_', ' ')} ${a.name} (${a.group})${a.account ? ` in ${a.account}` : ''}`;
@@ -320,7 +332,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -339,6 +351,12 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'agent_task': if (!agentTask) throw new Error('Working on tasks by myself is not available here.'); return agentTask(String(a.goal || ''));
       case 'github_search': return needHub().githubSearch(a);
       case 'github_news': return needHub().githubNews(a);
+      case 'job_cancel': return background ? background.cancel(String(a.which || '')) : 'Background jobs are not available here.';
+      case 'web_answer': if (!web) throw new Error('Searching for answers is not available here.'); return web.answer(String(a.question || a.query || ''));
+      case 'weather': if (!web) throw new Error('The weather is not available here.'); return web.weather({ place: String(a.place || ''), day: String(a.day || 'now') });
+      case 'save_file': if (!saveFile) throw new Error('Saving files is not available here.'); return saveFile({ name: a.name, folder: String(a.folder || 'desktop'), app: String(a.app || '') });
+      case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
+      case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
       case 'azure_overview': return needHub().azureOverview(a);
       case 'azure_do': return needHub().azureDo(a);
@@ -460,6 +478,11 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
         await ps(`Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).SendKeys(${psq(comboToSendKeys(a.combo))})`); return null;
       }
       case 'media': {
+        if (a.cmd === 'volume_set') {   // each key press is 2%: all the way down, then up to the level
+          const n = Math.round(Math.max(0, Math.min(100, Number(a.level))) / 2);
+          if (!Number.isFinite(n)) throw new Error('What volume, from 0 to 100?');
+          await ps(`$s=New-Object -ComObject WScript.Shell; 1..50 | % { $s.SendKeys([char]174) }${n ? `; 1..${n} | % { $s.SendKeys([char]175) }` : ''}`); return null;
+        }
         const code = MEDIA[a.cmd]; if (!code) throw new Error('Unknown media command');
         const times = /volume/.test(a.cmd) ? 5 : 1;
         await ps(`$s=New-Object -ComObject WScript.Shell; 1..${times} | % { $s.SendKeys([char]${code}) }`); return null;

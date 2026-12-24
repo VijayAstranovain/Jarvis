@@ -26,7 +26,7 @@ const CALL_APPS = [
   [/slack/i, 'Slack'], [/webex/i, 'Webex'], [/telegram/i, 'Telegram'], [/phoneexperiencehost|yourphone|phonelink/i, 'Phone Link'],
   [/chrome|msedge|firefox|brave|opera/i, 'browser']
 ];
-const OWN = /electron\.exe$|jarvis|powershell|pwsh|python|audiodg|voiceaccess|soundrecorder/i;
+const OWN = /electron\.exe$|jarvis|powershell|pwsh|python|audiodg|voiceaccess|soundrecorder|claude|anthropic|chatgpt|openai|copilot/i;   // talking to another assistant is not a call with people (24 Dec)
 function callAppsFrom(lines) {
   const apps = new Set();
   for (const raw of lines) {

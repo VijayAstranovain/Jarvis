@@ -289,6 +289,21 @@ public class SmokeForm : Form {
         try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
       }
     }
+    // Save a real Notepad document by name (24 Dec: he typed ".txt" into the note and said "typed it").
+    if (process.platform === 'win32') {
+      const A = require('../src/actions'), S = require('../src/savefile'), dir = path.join(out, 'saves'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+      const np = require('child_process').spawn('notepad.exe', [], { stdio: 'ignore' }); np.on('error', e => say('NOTE notepad: ' + e.message));
+      await wait(4000);
+      try {
+        await A.ps("$s=New-Object -ComObject WScript.Shell; [void]$s.AppActivate('Notepad'); Start-Sleep -Milliseconds 500; $s.SendKeys('Jarvis test one')");
+        const said = await S.saveFile({ name: 'jarvis test', app: 'notepad' }, { ps: A.ps, psq: A.psq, escape: A.sendKeysEscape, dirOf: () => dir });
+        const f = fs.readdirSync(dir)[0] || '';
+        ok(/^Saved as jarvis test/.test(said) && /Jarvis test one/.test(fs.readFileSync(path.join(dir, f), 'utf8')), 'saves a real Notepad document by name, with its text (' + f + ')');
+      } catch (e) { ok(false, 'saves a real Notepad document by name (' + e.message.slice(0, 200) + ')'); }
+      try { require('child_process').execSync('taskkill /f /im notepad.exe', { stdio: 'ignore' }); } catch {}
+    }
+    // His ears: the overlay said it was ready, and was then told to listen (some starts lost that, and he was deaf).
+    { let l = ''; try { l = fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8'); } catch {} ok(/overlay is ready/.test(l), 'the overlay reports that it is listening after start-up'); }
     // #18 Website security check: one visit to a local test site, a report saved, General page asks for his name.
     {
       const http = require('http');
