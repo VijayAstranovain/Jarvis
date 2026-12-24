@@ -2299,9 +2299,9 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.match(describe({ type: 'operate_screen', app: 'excel', goal: 'add a total row' }), /^Work in excel: add a total row$/);
     assert.match(require('../src/brain').buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }, {}), /"operate_screen"/);
     assert.match(fs.readFileSync(path.join(__dirname, '../src/live.js'), 'utf8'), /"operate_screen"/);
-    assert.equal(require('../config.example.json').screenAskEach, true);
+    assert.equal(require('../config.example.json').screenAskEach, false);   // off: one task runs to the end, risky steps still ask
     const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(main, /askEach: askEach \?\? cfg\.screenAskEach !== false/); assert.match(main, /screenAskEach: 'bool'/);
+    assert.match(main, /askEach: askEach \?\? cfg\.screenAskEach === true/); assert.match(main, /screenAskEach: 'bool'/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('screenAskEach'\)/);
   });
   atest('screen: the executor runs the screen operator', async () => {
@@ -3718,6 +3718,18 @@ test('wake: the way the PC model hears an Indian "Jarvis" still wakes him; "Davi
   for (const t of ['Hey Davis.', 'Rejaviss.', 'Ya vis.', 'Javiss what time is it', 'jarvish', 'Hey service']) assert.ok(w.calledIn(t), t);
   for (const t of ['I met Mr Davis today', 'Davis called', 'The service was good', 'We have time.', 'Yeah.']) assert.equal(w.calledIn(t), null, t);
   assert.deepEqual(w.calledIn('Javiss, open notepad'), { request: 'open notepad' });
+});
+
+test('jobs: the same job asked twice runs once; the browser reads the part of the page it scrolled to', () => {
+  const { createBackground } = require('../src/background');
+  const bg = createBackground({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jbg-')), 'jobs.json') });
+  let runs = 0; const never = () => new Promise(() => { runs++; });
+  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad', never), /^On it, sir\. J1/);
+  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad, with EMI options', never), /^Already on it, sir: J1/);
+  assert.match(bg.start('Write the SEO blog post for RankPulse', never), /^On it, sir\. J2/);
+  assert.equal(bg.running().length, 2);
+  const b = fs.readFileSync(path.join(__dirname, '../src/browser.js'), 'utf8');
+  assert.match(b, /text: body\.slice\(at, at \+ 9000\)/); assert.match(b, /after 4 scrolls on a page/);
 });
 
 (async () => {

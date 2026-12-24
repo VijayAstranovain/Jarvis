@@ -987,7 +987,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn,
   try {
     if (guard) guard.start();
     return await screenOp.operate({ goal, app }, {
-      screen: scr || realScreen(), guard, log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach !== false,
+      screen: scr || realScreen(), guard, log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach === true,   // one task, finished: only risky steps ask (he asked for this, Dec 24)
       logins: accounts.list('login').map(a => ({ label: a.label, user: (a.meta || {}).username || '', site: (a.meta || {}).site || '' })),
       secretFor: async (label, part) => { const a = accounts.list('login').find(x => x.label.toLowerCase() === String(label).toLowerCase()); if (!a) return ''; return part === 'password' ? accounts.secret(a.id) : ((a.meta || {}).username || ''); },
       think: think || (prompt => brain.complete(prompt, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, { maxTokens: 400, timeoutMs: 90000 })),

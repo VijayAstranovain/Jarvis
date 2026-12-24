@@ -49,6 +49,7 @@ Choose the ONE next step. Reply with only JSON, one of:
 {"do":"login","say":"..."}       (the page needs ${name} to sign in: he types the password himself)
 {"do":"done","answer":"one or two spoken sentences: what was done, or what you found"}
 {"do":"ask","question":"one short question, when you need a detail only ${name} knows"}
+Finding or comparing things (products, prices, reviews): read them from the page text above; scroll only to read further; once you have enough (or after 4 scrolls on a page), say done with the answer: names, prices and why.
 Rules: only use refs from the list. Fill a form completely before the button that sends it. If the goal is reached or it is waiting on the final send/pay/post button and he already approved it, say done. Never invent details (addresses, card numbers): ask.`;
 }
 
@@ -188,7 +189,10 @@ const PAGE_JS = {
     }
     const strip = document.getElementById('jarvis-strip');
     const body = document.body ? txt(String(document.body.innerText || '').replace(strip ? strip.innerText : '\\u0000', '')) : '';
-    return { url: location.href, title: document.title, text: body.slice(0, 4000), items };
+    /* The text around where the page is scrolled to, so scrolling shows him new results (the first 4,000
+       characters never changed, and he scrolled a shop's list fifteen times looking for prices: Dec 24). */
+    const at = Math.max(0, Math.floor(body.length * (scrollY / Math.max(1, document.documentElement.scrollHeight)) - 1500));
+    return { url: location.href, title: document.title, text: body.slice(at, at + 9000), items };
   })()`,
   find: ref => `document.querySelector('[data-jarvis-ref="${Number(ref)}"]')`,
   click: ref => `(() => { const el = ${PAGE_JS.find(ref)}; if (!el) throw new Error('not on the page'); el.scrollIntoView({ block: 'center' }); el.focus && el.focus(); el.click(); return true; })()`,
