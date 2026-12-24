@@ -3720,6 +3720,18 @@ test('wake: the way the PC model hears an Indian "Jarvis" still wakes him; "Davi
   assert.deepEqual(w.calledIn('Javiss, open notepad'), { request: 'open notepad' });
 });
 
+test('jobs: the same job asked twice runs once; the browser reads the part of the page it scrolled to', () => {
+  const { createBackground } = require('../src/background');
+  const bg = createBackground({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jbg-')), 'jobs.json') });
+  let runs = 0; const never = () => new Promise(() => { runs++; });
+  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad', never), /^On it, sir\. J1/);
+  assert.match(bg.start('Open Chrome and find the best washing machine under Rs 30,000 in Hyderabad, with EMI options', never), /^Already on it, sir: J1/);
+  assert.match(bg.start('Write the SEO blog post for RankPulse', never), /^On it, sir\. J2/);
+  assert.equal(bg.running().length, 2);
+  const b = fs.readFileSync(path.join(__dirname, '../src/browser.js'), 'utf8');
+  assert.match(b, /text: body\.slice\(at, at \+ 9000\)/); assert.match(b, /after 4 scrolls on a page/);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

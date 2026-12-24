@@ -8,6 +8,14 @@ const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return
 const joinAnd = l => l.length <= 1 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
 const mins = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.round(m / 6) / 10} hours`; };
 
+// Two job labels mean the same work when most of their words match.
+const words = s => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3));
+function similar(a, b) {
+  const A = words(a), B = words(clip(b, 160)); if (!A.size || !B.size) return false;
+  let both = 0; for (const w of A) if (B.has(w)) both++;
+  return both / Math.min(A.size, B.size) >= 0.6;
+}
+
 // onDone(job): called once when a job finishes or fails (to tell him). now(): for tests.
 function createBackground({ file, onDone = () => {}, log = () => {}, now = () => Date.now() }) {
   const load = () => { try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
@@ -21,6 +29,10 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
     // Starts fn() in the background and returns at once with what to say now.
     start(label, fn) {
       const l = load();
+      // The same job asked twice ("okay, go ahead, do it" after he already said it): one job, not two fighting
+      // over the browser (Dec 24: two washing-machine searches at once).
+      const same = l.find(j => j.status === 'working' && similar(j.label, label));
+      if (same) { log(`job ${same.id} already running, not started twice`); return `Already on it, sir: ${same.id}, ${same.label}. I'll tell you when it's done.`; }
       const id = 'J' + (l.reduce((m, j) => Math.max(m, Number(String(j.id).slice(1)) || 0), 0) + 1);
       const job = { id, label: clip(label, 160), status: 'working', start: now() };
       save(l.concat(job));
@@ -52,4 +64,4 @@ function createBackground({ file, onDone = () => {}, log = () => {}, now = () =>
   };
 }
 
-module.exports = { createBackground };
+module.exports = { createBackground, similar };
