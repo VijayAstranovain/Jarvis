@@ -295,7 +295,7 @@ public class SmokeForm : Form {
       const np = require('child_process').spawn('notepad.exe', [], { stdio: 'ignore' }); np.on('error', e => say('NOTE notepad: ' + e.message));
       await wait(4000);
       try {
-        await A.ps("$s=New-Object -ComObject WScript.Shell; [void]$s.AppActivate('Notepad'); Start-Sleep -Milliseconds 500; $s.SendKeys('Jarvis test one')");
+        await A.ps("$s=New-Object -ComObject WScript.Shell; [void]$s.AppActivate('Notepad'); Start-Sleep -Milliseconds 500; $s.SendKeys('Jarvis test one')", 90000);
         const said = await S.saveFile({ name: 'jarvis test', app: 'notepad' }, { ps: A.ps, psq: A.psq, escape: A.sendKeysEscape, dirOf: () => dir });
         const f = fs.readdirSync(dir)[0] || '';
         ok(/^Saved as jarvis test/.test(said) && /Jarvis test one/.test(fs.readFileSync(path.join(dir, f), 'utf8')), 'saves a real Notepad document by name, with its text (' + f + ')');

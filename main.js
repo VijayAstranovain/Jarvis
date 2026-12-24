@@ -1016,21 +1016,21 @@ function realScreen() {
       const read = async () => { const o = JSON.parse(String(await ps(screenOp.SCREEN_PS.snapshot(target), 90000)).trim() || '{}'); o.items = [].concat(o.items || []); return o; };
       try { return await read(); } catch (e) { log('screen: read again after ' + e.message.slice(0, 160)); return read(); }   // a busy PC: once more
     },
-    click: item => ps(screenOp.SCREEN_PS.act(target, item, 'click'), 45000),
-    type: (item, text) => ps(screenOp.SCREEN_PS.act(target, item, 'type', text), 45000),
-    keys: combo => ps(screenOp.SCREEN_PS.keys(target, actions.comboToSendKeys(combo))),
-    text: t => ps(screenOp.SCREEN_PS.keys(target, actions.sendKeysEscape(t))),
+    click: item => ps(screenOp.SCREEN_PS.act(target, item, 'click'), 90000),
+    type: (item, text) => ps(screenOp.SCREEN_PS.act(target, item, 'type', text), 90000),
+    keys: combo => ps(screenOp.SCREEN_PS.keys(target, actions.comboToSendKeys(combo)), 90000),
+    text: t => ps(screenOp.SCREEN_PS.keys(target, actions.sendKeysEscape(t)), 90000),
     settle: () => wait(800),
     look: goal => look('screen', `Describe the app window in front so someone can operate it to: ${goal}. Name the buttons, boxes and menus you can see.`),
     // No readable buttons: a screenshot with a faint grid, and he points at the spot (0–1000 across and down).
     see: async prompt => { const jpeg = gridded(await captureScreen()); setState('thinking'); return brain.see(prompt, jpeg, { ...cfg, claudeModel: cfg.liveModel || 'haiku' }, 'screen', { raw: true }); },
-    clickAt: (x, y) => ps(screenOp.SCREEN_PS.clickAt(x, y), 30000),
+    clickAt: (x, y) => ps(screenOp.SCREEN_PS.clickAt(x, y), 90000),
     // Words read off the window with Windows' own OCR, when it has no readable controls (idea from AutoCua).
     read: async () => { const r = JSON.parse(String(await ps(screenOp.SCREEN_PS.ocr(target), 90000)).trim() || '[]'); return [].concat(r || []).filter(w => w && String(w.text || '').trim()); },
-    clickPx: (x, y) => ps(screenOp.SCREEN_PS.clickPx(x, y), 30000),
+    clickPx: (x, y) => ps(screenOp.SCREEN_PS.clickPx(x, y), 90000),
     // Saved logins: the value travels from the vault to the app through the environment only.
-    typeSecret: (item, value) => ps(screenOp.SCREEN_PS.act(target, item, 'type', '', { secret: true }), 45000, { JARVIS_SECRET: value }),
-    textSecret: value => ps(screenOp.SCREEN_PS.textSecret(target), 45000, { JARVIS_SECRET: value }),
+    typeSecret: (item, value) => ps(screenOp.SCREEN_PS.act(target, item, 'type', '', { secret: true }), 90000, { JARVIS_SECRET: value }),
+    textSecret: value => ps(screenOp.SCREEN_PS.textSecret(target), 90000, { JARVIS_SECRET: value }),
     show: t => send('working', t)
   };
 }

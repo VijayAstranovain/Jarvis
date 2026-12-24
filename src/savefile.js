@@ -47,7 +47,7 @@ async function saveFile({ name, folder = 'desktop', app = '' }, { ps, psq, escap
   const dir = dirOf(folder);
   if (!dir) throw new Error(`I couldn't find a folder called ${folder}.`);
   const n = freeName(dir, want);
-  const out = String(await ps(script(String(app || '').replace(/\.exe$/i, '').trim(), escape(path.join(dir, n)), psq), 30000)).trim();
+  const out = String(await ps(script(String(app || '').replace(/\.exe$/i, '').trim(), escape(path.join(dir, n)), psq), 90000)).trim();
   if (/NOAPP/.test(out)) throw new Error(`I couldn't find ${app} open.`);
   if (/NODIALOG/.test(out)) throw new Error('that app never showed its Save window');
   let got = '';
