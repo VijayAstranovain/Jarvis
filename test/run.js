@@ -1417,6 +1417,10 @@ test('he remembers everything: kept locked, never trimmed, brought back by subje
   assert.deepEqual([d('on Monday'), d('3 days ago'), d('on 12 December'), d('in October'), d('last Thursday'), d('hello')], [[21, 12], [21, 12], [12, 12], [1, 10], [17, 12], null]);
   const f = Array.from({ length: 200 }, (_, i) => `fact ${i}`).concat('likes filter coffee'); f[60] = 'his dentist is Dr Rao'; assert.ok(pickFacts(f, 'call the dentist').includes('his dentist is Dr Rao')); assert.ok(pickFacts(f, 'x').length <= 45);
 });
+test('orders wait their turn: none is lost, and each keeps who said it; while he only reports, the new one goes first', () => {
+  const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(m, /queued\.push\(\{ text, force, image, voice, speaker, unsure \}\)/); assert.match(m, /queued\.shift\(\)/); assert.match(m, /phase === 'telling'\) \{ gen\+\+/);
+});
 test('for his grandchildren: his words and voice as a page, and a locked copy that opens without Jarvis', () => {
   const { createLegacy, open } = require('../src/legacy'), { createLife } = require('../src/life'); const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'leg-')), 'My life'), usb = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-'));
   let pw = ''; const G = createLegacy({ dir, name: () => 'Vijay', password: () => pw, copyTo: () => usb });

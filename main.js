@@ -1208,7 +1208,7 @@ async function introduce(p, text) {
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
 let stopList = false;   // "stop" while he is doing things: the steps still to come are dropped
-let gen = 0, phase = 'idle', queued = null, thinkingOn = null;   // thinkingOn: the request being thought about now { text, at }
+let gen = 0, phase = 'idle', queued = [], thinkingOn = null;   // thinkingOn: the request being thought about now { text, at }
 let lastVideo = '';
 const autoLearned = [];   // when Jarvis added skills to his list by himself (a few a day at most)   // the last YouTube link he gave or Jarvis opened, for "watch that video"
 const ACK = /^(?:ok(?:ay)?|okey|go ahead|do it|yes|yeah|yep|fine|sure|right|alright|all right|good|great|nice|hmm+|mm+|haan|ha|accha|achha|thik hai|theek hai)(?:[ ,]+(?:ok(?:ay)?|go ahead|do it|please|sir|jarvis|then|fine))*[.!?]*$/i;
@@ -1265,7 +1265,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); goToSleep('voice'); return; }
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(quit|exit|close yourself|shut yourself down|quit (?:jarvis|${nameRx()}))( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); quitJarvis(); return; }
   if (/^(stop|cancel|never ?mind|shut up)\.?$/i.test(text) && !image) {
-    speech.stopSpeaking(); stopList = true; if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState(busy ? 'acting' : 'idle'); return;
+    speech.stopSpeaking(); stopList = true; queued = []; if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState(busy ? 'acting' : 'idle'); return;
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
   if (!guest && !unsure) mood.hear(text);
@@ -1275,7 +1275,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
   if (busy) {
     if (phase === 'thinking') { gen++; live.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); if (thinkingOn && !image) earlier = { text: thinkingOn.text, age: Date.now() - thinkingOn.at }; }
-    else { queued = { text, force, image, voice }; send('heard', text); send('working', 'Got it. Right after this.'); log('queued until the current task is done: ' + JSON.stringify(text.slice(0, 120))); return; }
+    else if (phase === 'telling') { gen++; speech.stopSpeaking(); log('he was only telling how it went: the new request goes first'); }
+    else { if (queued.length < 10) queued.push({ text, force, image, voice, speaker, unsure });   // every order, in turn, with who said it
+      send('heard', text); send('working', 'Got it. Right after this.'); log('queued until the current task is done: ' + JSON.stringify(text.slice(0, 120))); return; }
   }
   const my = ++gen;
   const current = () => my === gen;
@@ -1360,6 +1362,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // He said he would, but no action ever came: say so instead of leaving him to believe it.
     if (plan.empty && current()) { const t = mood.colour('I said that, but nothing actually happened. Say it once more for me?', { failed: 1 }); memory.history.push({ role: 'jarvis', text: t }); await say(t); }
     const confirmation = mood.colour(reply.confirm(outcomes.filter(o => !o.told)), { failed: outcomes.filter(o => o.status === 'failed').length, worked: outcomes.filter(o => o.status === 'done').length });
+    phase = 'telling';
     if (confirmation && current()) { memory.history.push({ role: 'jarvis', text: confirmation }); store.saveMemory(memory); await say(confirmation); }
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
     followUp = voice || /\?\s*$/.test(plan.say);
@@ -1373,7 +1376,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   } finally {
     if (current()) {
       busy = false; phase = 'idle'; thinkingOn = null; if (!bargeCapturing) setState('idle');
-      if (queued) { const q = queued; queued = null; setTimeout(() => handle(q.text, q), 50); }
+      if (queued.length) { const q = queued.shift(); setTimeout(() => handle(q.text, q), 50); }
       else if (followUp && !remoteTurn && !bargeCapturing && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
     }
   }

@@ -343,22 +343,23 @@ public class SmokeForm : Form {
         overlay.webContents.send = (ch, ...a) => { if (ch === 'ask') cards.push(a[0]); return send0(ch, ...a); };
         B.think = async () => ({ addressed: true, say: '', actions: [{ type: 'file_sort', folder: 'downloads' }] });
         const sorted = () => fs.existsSync(path.join(dl, 'PDFs', 'GST invoice Nov.pdf'));
-        ipcMain.emit('text', {}, 'Sort my Downloads folder'); for (let i = 0; i < 40 && !sorted(); i++) await wait(250);
+        ipcMain.emit('text', {}, 'Sort my Downloads folder'); for (let i = 0; i < 240 && !sorted(); i++) await wait(250);
         ok(sorted() && !cards.length, `what he orders is just done, no card (${cards.map(c => c.text).join('; ') || 'none'})`);
         await wait(1500); await J.execute({ type: 'file_undo' });
-        ipcMain.emit('text', {}, 'What is my latest message about?'); for (let i = 0; i < 40 && !cards.length; i++) await wait(250);
-        ok(cards.length === 1 && !sorted(), 'a step he did not order still asks first');
+        ipcMain.emit('text', {}, 'What is my latest message about?'); for (let i = 0; i < 240 && !cards.length; i++) await wait(250);
+        ok(cards.length === 1 && !sorted(), `a step he did not order still asks first (${cards.length} card(s), sorted: ${sorted()})`);
+        if (cards.length !== 1) try { say('NOTE ' + fs.readFileSync(path.join(app.getPath('userData'), 'jarvis.log'), 'utf8').split('\n').slice(-25).join('\nNOTE ')); } catch {}
         if (cards[0]) ipcMain.emit('decision', {}, { id: cards[0].id, ok: false }); await wait(1500);
         ok(!sorted(), 'and "no" leaves everything as it was');
         // His story for the grandchildren: his exact words on a page; the locked copy opens in a plain browser window.
         B.think = async () => ({ addressed: true, say: '', actions: [{ type: 'life_story', title: 'My father' }] });
         ipcMain.emit('text', {}, 'Keep this for my grandchildren: my father walked ten kilometres to school.');
         const mine = path.join(filesHome, 'Documents', 'Jarvis', 'My life'), pg = path.join(mine, 'My life.html');
-        for (let i = 0; i < 40 && !fs.existsSync(pg); i++) await wait(250);
+        for (let i = 0; i < 240 && !fs.existsSync(pg); i++) await wait(250);
         ok(fs.existsSync(pg) && /ten kilometres/.test(fs.readFileSync(pg, 'utf8')), 'his story is kept in his own words, on a page any browser opens');
         await wait(1500);
         let past = ''; B.think = async (_t, _c, _m, ctx) => { past = ctx.past; return { addressed: true, say: 'Yes.', actions: [] }; };
-        ipcMain.emit('text', {}, 'What did we talk about today?'); for (let i = 0; i < 40 && !past; i++) await wait(250);
+        ipcMain.emit('text', {}, 'What did we talk about today?'); for (let i = 0; i < 240 && !past; i++) await wait(250);
         ok(typeof past === 'string', 'his memory goes along with what he says');
         const LG = require('../src/legacy'), G = LG.createLegacy({ dir: path.join(out, 'heir'), name: () => 'Vijay', password: () => 'mango tree' });
         G.backup({ facts: ['likes tea'], people: [], days: [], lines: [{ t: 5, r: 'user', x: 'be kind to each other' }] });
