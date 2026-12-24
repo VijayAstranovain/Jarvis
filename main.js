@@ -19,6 +19,8 @@ const { createLagTimer } = require('./src/lag');
 const reply = require('./src/reply');
 const people = require('./src/people');
 const { isEcho } = require('./renderer/bargein');
+const turns = require('./src/turns');
+const turnGate = turns.createTurnGate();
 const notify = require('./src/notify');
 const wakeword = require('./src/wakeword');
 const services = { email: require('./src/services/mail'), github: require('./src/services/github'), azure: require('./src/services/azure'), hostinger: require('./src/services/hostinger') };
@@ -1036,7 +1038,7 @@ async function introduce(p, text) {
 
 // A conversation, not a queue: a new request while Jarvis is still thinking replaces the old one;
 // while he's in the middle of doing things, it waits and runs right after.
-let gen = 0, phase = 'idle', queued = null;
+let gen = 0, phase = 'idle', queued = null, thinkingOn = null;   // thinkingOn: the request being thought about now { text, at }
 let lastVideo = '';
 const autoLearned = [];   // when Jarvis added skills to his list by himself (a few a day at most)   // the last YouTube link he gave or Jarvis opened, for "watch that video"
 async function handle(text, { force = false, image = null, voice = false, speaker = null } = {}) {
@@ -1052,9 +1054,10 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
   // In a video chat, a question about what he sees is answered from the camera at that moment.
+  let fromCamera = false;
   if (videoChat && !image && voice && SEEING.test(text) && !/\b(video chat)\b/i.test(text)) {
     clearTimeout(videoChatTimer); videoChatTimer = setTimeout(() => { if (videoChat) setVideoChat(false); }, 15 * 60000);
-    try { image = (await captureCamera()).toString('base64'); } catch (e) { log('video chat: ' + e.message); }
+    try { image = (await captureCamera()).toString('base64'); fromCamera = true; } catch (e) { log('video chat: ' + e.message); }
   }
   // Sleep and quit never wait on the brain.
   if (!image && new RegExp(`^((?:hey )?(?:jarvis|${nameRx()})[, ]+)?(go to sleep|sleep|go sleep|sleep now|good ?night)( (?:jarvis|${nameRx()}))?[.!]?$`, 'i').test(text)) { send('heard', text); goToSleep('voice'); return; }
@@ -1063,15 +1066,16 @@ async function handle(text, { force = false, image = null, voice = false, speake
     speech.stopSpeaking(); if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState('idle'); return;
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
+  let earlier = null;   // set below when this request replaces one that was never answered
   const intro = !image && !guest && !busy ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
   if (busy) {
-    if (phase === 'thinking') { gen++; live.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); }
-    else { queued = { text, force, image, voice }; send('heard', text); send('working', 'Got it. Right after this.'); return; }
+    if (phase === 'thinking') { gen++; live.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); if (thinkingOn && !image) earlier = { text: thinkingOn.text, age: Date.now() - thinkingOn.at }; }
+    else { queued = { text, force, image, voice }; send('heard', text); send('working', 'Got it. Right after this.'); log('queued until the current task is done: ' + JSON.stringify(text.slice(0, 120))); return; }
   }
   const my = ++gen;
   const current = () => my === gen;
-  busy = true; phase = 'thinking';
+  busy = true; phase = 'thinking'; thinkingOn = { text, at: Date.now() };
   lag.mark('heard');
   send('heard', image ? (text ? `${text}  📎 picture` : '📎 picture') : text);
   setState(image ? 'looking' : 'thinking');
@@ -1079,7 +1083,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   try {
     if (image) {
       // A picture you pasted or dropped: Jarvis looks at it and answers your question about it.
-      const answer = await brain.see(text || 'What is this? Point out anything important or wrong.', Buffer.from(image, 'base64'), cfg, 'picture');
+      const answer = await brain.see(text || 'What is this? Point out anything important or wrong.', Buffer.from(image, 'base64'), cfg, fromCamera ? 'camera' : 'picture');
       if (!current()) return;
       memory.history.push({ role: 'user', text: (text || 'Look at this picture') + ' [picture]' }, { role: 'jarvis', text: answer });
       store.saveMemory(memory);
@@ -1100,7 +1104,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
+    const plan = quick || await brain.think(earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, memory, { speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name) },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -1156,7 +1160,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (remoteTurn) remoteTurn.reply(hint); else { send('error', hint); speech.speak(hint); }
   } finally {
     if (current()) {
-      busy = false; phase = 'idle'; if (!bargeCapturing) setState('idle');
+      busy = false; phase = 'idle'; thinkingOn = null; if (!bargeCapturing) setState('idle');
       if (queued) { const q = queued; queued = null; setTimeout(() => handle(q.text, q), 50); }
       else if (followUp && !remoteTurn && !bargeCapturing && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
     }
@@ -1172,7 +1176,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
 // sees ("how do I look?", "read this", "what am I holding?") he looks at that moment. Ends when asked, or after
 // 15 quiet minutes. Faces are recognised on this PC; a picture he looks at goes to the brain to be understood.
 let videoChat = false, videoChatTimer = null;
-const SEEING = /\b(see|seeing|look|looks|looking|watch|holding|wearing|in my hand|show(?:ing)? you|read this|what(?:'s| is) (?:this|that)|how do i look|my face|my shirt|behind me|in front of you)\b/i;
+const SEEING = /\b(see|seeing|look|looks|looking|watch|holding|wearing|in my hand|show(?:ing)? you|read this|what(?:'s| is) (?:this|that)|how do i look|my face|my shirt|behind me|in front of you|what am i doing|what i(?:'m| am) doing|what (?:have i|i have) (?:been )?done|recogni[sz]e|this (?:object|thing|person)|who is (?:she|he|this)|focus on me|on (?:the )?camera)\b/i;
 function setVideoChat(on) {
   videoChat = Boolean(on);
   clearTimeout(videoChatTimer);
@@ -1647,6 +1651,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.012)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
     const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes), { pcm: clip })]);
     log(`transcribed (heard by ${speech.lastEngine()}): ` + JSON.stringify(String(text || '').slice(0, 200)));
+    if (!learner.active() && !turnGate.accept(text, 'audio')) { log('same sentence as the barge-in clip, handled once'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.
     if (learner.active()) {
       if (who.known && who.role === 'owner' && /^(stop|cancel|never ?mind|forget it|leave it)\b/i.test(String(text || '').trim())) { learner.stop(); setState('idle'); await say('Okay.'); return; }
@@ -1705,6 +1710,7 @@ ipcMain.on('barge-audio', async (_e, bytes) => {
     log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
     if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+    if (!turnGate.accept(text, 'barge')) { log('same sentence as the recording, handled once'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     handle(text, { voice: true });
   } catch (e) { setState(busy ? 'acting' : 'idle'); log('barge-in hearing failed: ' + e.message); }
 });

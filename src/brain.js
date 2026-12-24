@@ -374,7 +374,7 @@ async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
 // Video chat (19 Dec): what the camera sees right now, from the offline look (src/scene.js), so he talks like a
 // colleague sitting beside him. Details ("read this", "what colour is it") still need a real look with the camera.
 function cameraLine(cfg, seen) {
-  return `You are on a video chat with ${cfg.name}: you see him through the camera, like a colleague sitting beside him. In view right now: ${seen}. Bring it up only when it fits naturally; never list it. For details you can't know from that (reading text, colours, faces, expressions), look with the camera.`;
+  return `You are on a video chat with ${cfg.name}: you see him through the camera, like a colleague sitting beside him. In view right now: ${seen}. Bring it up only when it fits naturally; never list it. He matters, not the room: never describe the wall or furniture unless he asks. For what he is doing, holding or showing, who is with him, or details you can't know from that (reading text, colours, faces, expressions), use "look" with source camera.`;
 }
 function liveMessage(text, cfg, memory, ctx = {}) {
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' });
@@ -475,8 +475,9 @@ async function see(question, jpeg, cfg, what = 'camera', { raw = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-look-'));
   const file = path.join(dir, 'look.jpg');
   fs.writeFileSync(file, jpeg);
-  const spoken = `This image is ${what === 'screen' ? "a screenshot of the user's screen" : what === 'picture' ? 'a picture the user shared with you (often a screenshot)' : "a photo from the user's webcam, so the user is probably in it"}.
+  const spoken = `This image is ${what === 'screen' ? "a screenshot of the user's screen" : what === 'picture' ? 'a picture the user shared with you (often a screenshot)' : "a photo from the user's webcam on a video chat. Look at the person first: what they are doing, holding, showing or wearing, and their expression. Mention the room or background only if the question is about it"}.
 Answer ${cfg.name}'s question in one to three short spoken sentences, no markdown. If text is visible and relevant, read it out accurately.
+If someone other than ${cfg.name} is in it and you don't know who they are, describe them without guessing a name.
 Question: ${question || 'What do you see?'}`;
   const ask = raw ? `This image is a screenshot of the user's screen.\n\n${question}` : spoken;
   try {
