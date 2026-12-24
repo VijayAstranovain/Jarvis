@@ -83,6 +83,18 @@ function match(raw, name = 'Jarvis') {
   // Video chat with Jarvis himself: the camera stays on and he looks when you ask about what he sees.
   if (/^(?:(?:ok|okay|so) )?(?:can|could|shall) (?:we|you) (?:have|do|start) (?:a )?video chat(?: with me)?$|^(?:start |let'?s (?:do |have )?)(?:a )?video chat(?: with me)?$|^video chat(?: with me)?$|^(?:turn|switch) on (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: true }]);
   if (/^(?:stop|end|close|finish|turn off|switch off) (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: false }]);
+  // Everyday commands: done at once, whatever brain he uses.
+  if (/^(?:please )?(?:take|grab|capture)(?: me)? (?:a |the )?screen ?shot(?: now)?$/i.test(t)) return plan('', [{ type: 'screenshot' }]);
+  if (/^(?:please )?(?:lock)(?: (?:my|the|this))? (?:computer|pc|laptop|screen|system)$/i.test(t)) return plan('', [{ type: 'lock' }]);
+  if ((m = t.match(/^(?:please )?(?:turn|put|bring)(?: (?:the|my))? volume (up|down)$|^(?:please )?(?:turn|put) (up|down) (?:the |my )?volume$|^(?:please )?(raise|increase|lower|decrease|reduce) (?:the |my )?volume$|^volume (up|down)$/i))) return plan('', [{ type: 'media', cmd: /up|raise|increase/i.test(m[1] || m[2] || m[3] || m[4]) ? 'volume_up' : 'volume_down' }]);
+  if (/^(?:please )?close (?:this|the|that)(?: current)? window$/i.test(t)) return plan('', [{ type: 'close_window', app: 'this' }]);
+  if (/^(?:please )?(?:start|begin) (?:taking )?(?:the )?(?:meeting )?notes$|^(?:please )?take (?:meeting )?notes$/i.test(t)) return plan('', [{ type: 'meeting_start' }]);
+  if (/^(?:please )?(?:stop|end|finish) (?:taking )?(?:the )?(?:meeting )?notes$/i.test(t)) return plan('', [{ type: 'meeting_stop' }]);
+  if ((m = t.match(/^(?:please )?(?:set (?:a |an )?reminder|remind me) (?:in|for|after) (?:about )?(\d{1,3}|an?|one|two|three|five|ten|fifteen|twenty|thirty|half an) ?(minutes?|mins?|hours?)(?: from now)?(?:[:,]? ?(?:to|that|about)? (.{2,200}))?$/i)) || ((m = t.match(/^(?:please )?(?:remind me|set (?:a |an )?reminder) (?:to |about |for )?(.{2,200}?) (?:in|after) (\d{1,3}|an?|one|two|three|five|ten|fifteen|twenty|thirty|half an) ?(minutes?|mins?|hours?)$/i)) && (m = [m[0], m[2], m[3], m[1]]))) {
+    const n = { a: 1, an: 1, one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, 'half an': 0.5 }[m[1].toLowerCase()] ?? Number(m[1]);
+    return plan('', [{ type: 'reminder', minutes: Math.max(1, Math.round(n * (/hour/i.test(m[2]) ? 60 : 1))), text: (m[3] || 'Time is up').trim() }]);
+  }
+  if ((m = t.match(/^(?:please )?(?:note (?:this|that)(?: down)?|make a note|take a note|write (?:this|that) down)(?:[:,]| that| of)? (.{3,400})$/i))) return plan('', [{ type: 'note', title: m[1].split(/\s+/).slice(0, 6).join(' '), text: m[1] }]);
   // "Cancel those jobs", "stop everything", "stop the washing machine search".
   if ((m = t.match(/^(?:please )?(?:cancel|stop|drop|abort)(?: (?:all|both|the|those|these|that|my|every))*(?: (?:running|background|old))* ?(?:jobs?|tasks?|searche?s?|everything|work)(?: (?:you'?re|you are) (?:doing|running))?$/i)) || /^(?:please )?(?:cancel|stop) (?:those|them|all|all of them|everything)$/i.test(t)) return plan('', [{ type: 'job_cancel', which: /\b(?:all|both|those|these|them|jobs|tasks|every|everything)\b/i.test(t) ? 'all' : 'that' }]);
   if ((m = t.match(/^(?:please )?(?:cancel|stop) (?:the |that |my )?(.{4,60}?) (?:search|job|task|research)$/i))) return plan('', [{ type: 'job_cancel', which: m[1] }]);

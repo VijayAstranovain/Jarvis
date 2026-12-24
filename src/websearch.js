@@ -56,7 +56,10 @@ function createWeb({ fetchImpl = (...a) => fetch(...a), log = () => {} } = {}) {
   async function search(query) {
     const q = encodeURIComponent(query);
     for (const [name, url, parse] of [['duckduckgo', 'https://html.duckduckgo.com/html/?kl=in-en&q=' + q, parseResults], ['bing', 'https://www.bing.com/search?cc=IN&setlang=en&q=' + q, parseBing]]) {
-      try { const r = parse(await (await get(url)).text()); log(`web: ${r.length} results from ${name}`); if (r.length) return r; }
+      // Some engines answer a script with pages about nothing he asked: keep only results that mention his words.
+      const words = String(query).toLowerCase().match(/[\p{L}\d]{4,}/gu) || [];
+      const fits = x => { const h = `${x.title} ${x.snippet} ${x.url}`.toLowerCase(); return words.filter(w => h.includes(w)).length >= Math.min(2, words.length); };
+      try { const all = parse(await (await get(url)).text()), r = all.filter(fits); log(`web: ${r.length} useful of ${all.length} results from ${name}`); if (r.length) return r; }
       catch (e) { log(`web: ${name}: ${e.message}`); }
     }
     return [];

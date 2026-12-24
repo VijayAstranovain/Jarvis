@@ -339,9 +339,35 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
   throw last;
 }
 
+// The conversation so far, for a chat model. It copies the shape of its own earlier answers, so those are shown whole,
+// with the action they carried. Shown as bare sentences ("Reminder set.") it soon answered in bare sentences too:
+// about 12 of 47 requests in the conversation test were only talk (24 Dec).
+function cloudHistory(list) {
+  return (list || []).map(h => {
+    const text = String(h.text || '');
+    if (h.role === 'user') return { role: 'user', content: text };
+    if (Array.isArray(h.actions)) return { role: 'assistant', content: `TO_ME: yes\nSAY: ${text.replace(/\s+/g, ' ')}\nJSON: ${JSON.stringify({ actions: h.actions, remember: '' }).slice(0, 1500)}` };
+    return { role: 'user', content: `(Note, not said by the user. ${/^\[what I did/.test(text) ? text : `You said: "${text.slice(0, 600)}"`})` };
+  });
+}
+// He says he is doing something, but no action came with it: nothing would happen.
+const PROMISE = /^(?:(?:okay|sure|right|got it|on it|will do|yes)[,.!]?\s*(?:sir[,.!]?\s*)?)?(?:i(?:'m| am|'ll| will|'ve| have)\s+(?:now\s+|just\s+)?)?(?:open|clos|check|set|sav|tak|start|stop|turn|lower|rais|search|find|look|add|creat|play|delet|mov|renam|send|draft|schedul|plan|book|lock|mut|paus|cancel|remind|not|record|adjust|launch|mark|remov|updat|sort|call|reply|writ|download|captur|grabb?|switch|pull)(?:t?ing|ped|ed|e|n|d)?\b|^(?:the )?(?:reminder|note|timer|screenshot|event|task) (?:is )?(?:set|saved|taken|added|noted|created)|^(?:done|on it)\b/i;
+const onlyTalk = p => Boolean(p && p.addressed !== false && !(p.actions || []).length && !p.remember && p.say && !/\?\s*$/.test(p.say) && PROMISE.test(p.say.trim()));
+async function keepPromise(text, p, cfg, memory, ctx, log) {
+  if (!onlyTalk(p)) return p;
+  log(`brain: said ${JSON.stringify(p.say.slice(0, 80))} without an action; asking for it`);
+  let fixed = null;
+  try {
+    const raw = await complete(`${systemPrompt(cfg)}\n\n${liveMessage(text, cfg, memory, ctx)}\n\nYou just answered him: "${p.say}" but gave no action, so NOTHING happened. Give the action that really does it, in the same three lines, with "actions" filled in. If no action fits, or he was only talking, leave "actions" empty.`, cfg, { maxTokens: 500, timeoutMs: 30000 });
+    fixed = planFrom(raw);
+  } catch (e) { log('brain: no action came: ' + e.message); }
+  if (fixed && fixed.actions.length) return { ...p, actions: fixed.actions, remember: fixed.remember || p.remember };
+  return { ...p, empty: true };   // main tells him nothing was done
+}
+
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
-  const history = memory.history.slice(-24).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text }));
+  const history = cloudHistory(memory.history.slice(-24));
   const stream = createSentenceStream(s => onSay && onSay(s));
   const other = which === 'groq' ? 'openrouter' : 'groq';
   const ask = (w, opts) => askChat(w, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], opts);
@@ -429,7 +455,7 @@ function planFrom(raw) {
 async function think(text, cfg, memory, ctx, opts = {}) {
   const log = opts.log || (() => {});
   if (cfg.brain === 'local') return thinkLocal(text, cfg, memory);
-  try { return await thinkOnline(text, cfg, memory, ctx, opts); }
+  try { return await keepPromise(text, await thinkOnline(text, cfg, memory, ctx, opts), cfg, memory, ctx || {}, log); }
   catch (e) {
     if (e.message === 'cancelled' || !localOn(cfg) || /Add your .* key/.test(e.message)) throw e;
     log('brain fell back to this PC: ' + e.message);
@@ -572,4 +598,4 @@ async function codeTask(prompt, cfg, workDir) {
   return String(raw).trim();
 }
 
-module.exports = { webAnswer, askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { cloudHistory, onlyTalk, webAnswer, askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

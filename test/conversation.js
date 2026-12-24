@@ -70,11 +70,11 @@ const TURNS = [
   for (const [said, want, skill] of TURNS) {
     await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
     let plan, err = '', ms = Date.now();
-    try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
+    try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, { log: m => console.log('        ' + m.slice(0, 200)) }); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
     if (!plan) { dead++; rows.push([skill, said, '—', `no answer: ${err}`, 'BROKEN', ms]); console.log(`BROKEN  ${skill}: ${err}`); continue; }
     const acts = normalize(plan.actions);
-    memory.history.push({ role: 'user', text: said }, { role: 'jarvis', text: plan.say || '' });
+    memory.history.push({ role: 'user', text: said }, { role: 'jarvis', text: plan.say || '', actions: plan.actions || [] });
     const types = acts.map(a => a.type);
     const ok = want.length ? types.some(t => want.includes(t)) : Boolean(plan.say);
     // Anything that sends, deletes or changes something must be marked risky so Jarvis asks first.

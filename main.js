@@ -1196,7 +1196,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (!current()) return;
     if (early && plan.addressed && plan.say) send('reply', plan.say);
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
-    memory.history.push({ role: 'user', text }); if (plan.say) memory.history.push({ role: 'jarvis', text: plan.say });
+    memory.history.push({ role: 'user', text }); if (plan.say) memory.history.push({ role: 'jarvis', text: plan.say, actions: (plan.actions || []).slice(0, 4) });
     if (plan.remember) memory.facts.push(plan.remember);
     store.saveMemory(memory);
 
@@ -1236,6 +1236,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Always say what was done, or what went wrong (#4). Quiet actions (volume, sleep, lock) say nothing.
     // What he actually did goes into the conversation too, so "you opened them but didn't compare" makes sense next turn.
     if (outcomes.length) { memory.history.push({ role: 'jarvis', text: '[what I did: ' + outcomes.map(o => `${actions.describe(o.a).split('\n')[0]} → ${o.status}${o.status === 'done' && o.out ? ': ' + String(o.out).slice(0, 160) : o.error ? ': ' + o.error.message.slice(0, 120) : ''}`).join('; ').slice(0, 700) + ']' }); store.saveMemory(memory); }
+    // He said he would, but no action ever came: say so instead of leaving him to believe it.
+    if (plan.empty && current()) { const t = mood.colour('I said that, but nothing actually happened. Say it once more for me?', { failed: 1 }); memory.history.push({ role: 'jarvis', text: t }); await say(t); }
     const confirmation = mood.colour(reply.confirm(outcomes), { failed: outcomes.filter(o => o.status === 'failed').length, worked: outcomes.filter(o => o.status === 'done').length });
     if (confirmation && current()) { memory.history.push({ role: 'jarvis', text: confirmation }); store.saveMemory(memory); await say(confirmation); }
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.

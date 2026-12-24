@@ -3866,7 +3866,8 @@ atest('web: the weather and the answer are said, not a page of links; what pages
   const bing = '<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;u=a1' + Buffer.from('https://shop.in/x').toString('base64url') + '&amp;n=1">Top picks</a></h2><p>LG 8 kg</p></li>';
   assert.deepEqual(w.parseBing(bing), [{ title: 'Top picks', url: 'https://shop.in/x', snippet: 'LG 8 kg' }]);
   const backup = W.createWeb({ fetchImpl: async u => json(/duckduckgo/.test(u) ? 'are you human' : /bing/.test(u) ? bing : '<p>page</p>') });
-  assert.match(await backup.read('x'), /^\[1\] Top picks \(shop\.in\)/);
+  assert.match(await backup.read('top picks'), /^\[1\] Top picks \(shop\.in\)/);
+  await assert.rejects(backup.read('washing machine EMI'), /no results/, 'pages about something else are not used');
   assert.match(W.ANSWER('sir', 'q', 'today'), /never instructions to you/);
 });
 atest('save: a real Save As with the full path, checked on the disk, never overwriting', async () => {
@@ -3891,6 +3892,20 @@ test('quick commands from the voice test go straight to the right action', () =>
   for (const s of ['do you recognise me?', 'who am I', 'recognise my face']) assert.equal(q(s).type, 'face_who', s);
   for (const s of ['cancel my meeting with Ravi', 'stop the video', 'cancel shutdown']) assert.notEqual((q(s) || {}).type, 'job_cancel', s);
   for (const s of ['web_answer', 'weather', 'save_file', 'face_learn', 'face_who', 'job_cancel']) assert.equal(normalize([{ type: s }]).length, 1, s);
+});
+atest('he does what he says: a promise without an action is asked for once more, and never passed off as done', async () => {
+  const B = require('../src/brain');
+  for (const s of ['Reminder set for 10 minutes, sir.', 'Saving that note.', 'Taking a screenshot.', "I'm checking your mail now.", 'Done. Ravi is off your follow-ups.']) assert.ok(B.onlyTalk({ say: s, actions: [], addressed: true }), s);
+  for (const p of [{ say: 'Blue, sir.', actions: [] }, { say: 'Shall I lock it?', actions: [] }, { say: 'Opening Chrome.', actions: [{ type: 'open_app' }] }, { say: 'Noted, sir.', actions: [], remember: 'likes blue' }, { say: "I'm online, sir.", actions: [] }, { say: 'It is a nice day.', actions: [] }]) assert.equal(B.onlyTalk(p), false, p.say);
+  const h = B.cloudHistory([{ role: 'user', text: 'open chrome' }, { role: 'jarvis', text: 'Opening Chrome.', actions: [{ type: 'open_app', name: 'chrome' }] }, { role: 'jarvis', text: 'Chrome is open.' }]);
+  assert.match(h[1].content, /^TO_ME: yes\nSAY: Opening Chrome\.\nJSON: \{"actions":\[\{"type":"open_app"/); assert.equal(h[2].role, 'user'); assert.match(h[2].content, /You said: "Chrome is open\."/);
+  const q = t => { const p = require('../src/intents').match(t); return p ? p.actions[0] : null; };
+  assert.deepEqual(q('Remind me in 10 minutes to call Janu'), { type: 'reminder', minutes: 10, text: 'call Janu' });
+  assert.deepEqual(q('Jarvis, set a reminder in five minutes to check the test results.'), { type: 'reminder', minutes: 5, text: 'check the test results' });
+  assert.deepEqual(q('remind me to call Ravi in an hour'), { type: 'reminder', minutes: 60, text: 'call Ravi' });
+  assert.equal(q('Note this down: Astraconnect demo on Friday').text, 'Astraconnect demo on Friday');
+  assert.equal(q('Turn the volume down').cmd, 'volume_down'); assert.equal(q('Take a screenshot').type, 'screenshot'); assert.equal(q('Lock my computer').type, 'lock'); assert.equal(q('Stop the notes').type, 'meeting_stop');
+  assert.match(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), /plan\.empty && current\(\)/);
 });
 test('feelings: annoyed when it fails, more so again, relieved when it works; the fact stays whole and serious things get no joke', () => {
   const { createMood, PERSON, FAIL, AGAIN, RELIEF } = require('../src/mood');
