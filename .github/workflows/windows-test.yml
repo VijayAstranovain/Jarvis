@@ -87,6 +87,9 @@ jobs:
           OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
           SMOKE_SHOT: test/out/settings-hearing.png
         run: node test/live-cloud.js
+      - name: Weather and web answers (real services)
+        if: always()
+        run: node test/web-live.js
       - name: Knows who is speaking (real voice model, two Windows voices)
         run: node test/voiceprint-live.js
       - name: Hears on this PC (real Parakeet model, two Windows voices, no online service)

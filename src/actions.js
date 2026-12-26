@@ -24,37 +24,46 @@ const CATALOG = {
   watch_video: { risky: false, fields: '{"url": "a YouTube link, or last for the video he just shared or opened", "question": "what he wants to know, if anything"} watches (reads) a YouTube video and tells him what it is about' },
   youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
   email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
-  whatsapp_draft: { risky: false, fields: '{"to": "name, or phone like 91XXXXXXXXXX", "text": ""} opens a WhatsApp draft; with only a name he picks the chat; the user presses send' },
+  whatsapp_draft: { risky: false, fields: '{"to": "name, or phone like 91XXXXXXXXXX", "text": ""} only when he says "draft": opens a WhatsApp draft and he presses send. To really send one: operate_screen with app whatsapp' },
   type_text:   { risky: false, fields: '{"text": "..."} types into the focused window' },
   keys:        { risky: false, fields: '{"combo": "ctrl+s | alt+tab | win+d | enter"}' },
-  media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down"}' },
+  media:       { risky: false, fields: '{"cmd": "play_pause | next | previous | mute | volume_up | volume_down | volume_set", "level": "0 to 100, only for volume_set"}' },
+  save_file:   { risky: false, fields: '{"name": "jarvis test", "folder": "desktop | documents | downloads", "app": "notepad, word …, or empty for the window in front"} saves the open document under a new name with Save As, and checks the file is really there; never overwrites' },
+  web_answer:  { risky: false, fields: '{"question": "his full question with every detail: budget, shops, place"} looks on the web, reads several pages and tells him the answer (best product with price, news, facts, comparisons)' },
+  weather:     { risky: false, fields: '{"place": "city", "day": "now | tomorrow"} says the weather and temperature' },
+  face_learn:  { risky: false, fields: '{"name": "his own first name if you know it"} learns HIS face with the camera ("learn my face", "remember my face"), so you recognise him' },
+  face_who:    { risky: false, fields: '{} looks with the camera and says who it is ("do you recognise me", "who am I", "who is here")' },
   open_path:   { risky: false, fields: '{"path": "C:\\\\Users\\\\...\\\\file or folder"}' },
   note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
   calendar_check: { risky: false, fields: '{"day": "today | tomorrow | week | monday | 2026-12-14"} says what is on his calendar' },
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
   site_audit:  { risky: false, fields: '{"url": "the website, like acme.in"} checks only what any visitor can see (certificate, security settings, visible software versions, mixed content, SPF and DMARC) and writes a polite report he can send as an offer; never breaks in' },
   operate_screen: { risky: false, fields: '{"goal": "what to get done in the app, in plain words", "app": "the app or window (excel, tally, notepad, settings), or empty for the one in front"} works inside any desktop app by reading its window: clicks, fills boxes, presses keys, one step at a time, asking his OK before each step; never types passwords' },
+  life_story:  { risky: false, fields: '{"title": "a short title", "question": "the question he is answering, if you asked one"} keeps what he JUST told you (his exact words and voice are taken by themselves) in "My life" for his children and grandchildren: when he tells a story about his life, a belief, a lesson or a message for them, or says keep this for my family' },
+  life_ask:    { risky: false, fields: '{} asks him the next question about his life ("ask me about my life", or after an answer when he wants to go on)' },
+  recall:      { risky: false, fields: '{"about": "the subject and when, in his words, e.g. washing machine last week"} looks through everything you two ever said and answers from it. Only when what you were given above is not enough' },
+  forget_talk: { risky: false, fields: '{"about": "the subject, one or two words, and when if he said it"} wipes that from your memory, only when he says forget it / delete it from your memory' },
   learn_me:    { risky: false, fields: '{"text": "a message or a few sentences in his own words, if he gave some"} learns how he writes from his own sent mail (and anything he says or pastes), so drafts and replies sound like him ("learn how I write", "write like me")' },
   file_find:   { risky: false, fields: '{"query": "words from the name, or what it is (GST invoice, Aadhaar, offer letter)", "kind": "pdf | image | video | audio | document | sheet | slides | archive | installer, if he said", "folder": "downloads | desktop | documents | pictures, if he said", "days": "how recent, e.g. 1 for today, 7 for last week"} finds files in his own folders, newest first; each gets a ref like D2' },
-  file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1} what came in lately ("what did I download today")' },
+  file_recent: { risky: false, fields: '{"folder": "downloads | desktop | documents", "days": 1, "count": "1 for only the newest file"} what came in lately ("what did I download today")' },
   file_open:   { risky: false, fields: '{"ref": "D2, or the first one, or that", "show": true to show it selected in its folder instead of opening it} (installers are only shown, never run)' },
   file_rename: { risky: false, fields: '{"ref": "D2 or that", "to": "the new name; the type (.pdf) is kept"} renames a file; "undo that" puts it back' },
   file_move:   { risky: false, fields: '{"ref": "D2 or that", "to": "downloads | documents | desktop | a folder name like Invoices"} moves a file; "undo that" puts it back' },
   file_sort:   { risky: false, fields: '{"folder": "downloads | desktop | documents", "by": "type | month", "older": "days, only files older than this (0 = all)"} tidies the loose files of a folder into PDFs, Images, Documents … folders; shows what will move and asks first; "undo that" puts them back' },
-  file_delete: { risky: true,  fields: '{"ref": "D2, or D1, D3, or that"} moves files to the Recycle Bin; always asks first' },
+  file_delete: { risky: true,  fields: '{"ref": "D2, or D1, D3, or that"} moves files to the Recycle Bin' },
   file_undo:   { risky: false, fields: '{} undoes the last rename, move or sort' },
   guard_check: { risky: false, fields: '{"what": "all | pc | domains | servers | leaks"} his own security: this PC (virus protection, firewall, updates, failed sign-ins), his own domains (certificate and domain expiry), his own servers (risky open doors), his email addresses in known leaks' },
   pentest_scope: { risky: false, fields: '{"action":"show | use | define | remove", "id":"engagement name", "mode":"own | client | lab", "targets":"comma list of hosts/IPs/CIDRs", "intensity":"passive | safe | active", "authorized_by":"", "contact":"", "document":"", "signed_date":"", "allow_active": false} set up or show an authorized-testing scope; own = his own assets, client = needs written authorization, lab = private machines only' },
   pentest_run: { risky: false, fields: '{"steps":"comma list: recon_dns, recon_surface, port_scan, tls_check, vuln_scan, web_scan, dir_brute, exploit_verify", "target":"one target, or blank for all in scope"} runs security scans, but ONLY on targets the active engagement authorizes; refuses anything out of scope and says why' },
-  guard_fix:   { risky: true,  fields: '{"fix": "defender_update | defender_scan | windows_update | firewall"} fixes something the security check found on this PC; always asks first' },
+  guard_fix:   { risky: true,  fields: '{"fix": "defender_update | defender_scan | windows_update | firewall"} fixes something the security check found on this PC' },
   followup_add:  { risky: false, fields: '{"name": "who", "phone": "their number if he said it", "about": "what it is about", "when": "today | tomorrow | friday | in 3 days | 2026-12-14", "kind": "lead | client"} puts someone on his WhatsApp follow-up list (on this PC)' },
   followup_list: { risky: false, fields: '{} says which follow-ups are due' },
-  followup_send: { risky: true,  fields: '{"ref": "due for all that are due, or F2, or the person\'s name", "text": "the full message, or empty to use the usual follow-up"} sends a WhatsApp follow-up; always asks first' },
+  followup_send: { risky: true,  fields: '{"ref": "due for all that are due, or F2, or the person\'s name", "text": "the full message, or empty to use the usual follow-up"} sends a WhatsApp follow-up' },
   followup_done: { risky: false, fields: '{"ref": "F2 or the person\'s name"} takes someone off the follow-up list (they replied, deal done)' },
   social_check:    { risky: false, fields: '{"platform": "all | youtube | facebook"} his YouTube channel and Facebook Page: followers, latest video, comments waiting, scheduled posts' },
   social_comments: { risky: false, fields: '{"platform": "all | youtube | facebook"} reads out comments still waiting for an answer (each gets a ref like C2)' },
-  social_reply:    { risky: true,  fields: '{"ref": "C2, or the commenter\'s name, or that", "text": "the full reply"} answers a comment he heard about; always asks first' },
-  social_post:     { risky: true,  fields: '{"platform": "facebook", "text": "the full post", "when": "2026-12-14T18:00 in his own time to schedule, or now", "link": "optional URL"} posts or schedules on his Facebook Page; always asks first' },
+  social_reply:    { risky: true,  fields: '{"ref": "C2, or the commenter\'s name, or that", "text": "the full reply"} answers a comment he heard about' },
+  social_post:     { risky: true,  fields: '{"platform": "facebook", "text": "the full post", "when": "2026-12-14T18:00 in his own time to schedule, or now", "link": "optional URL"} posts or schedules on his Facebook Page' },
   content_plan:    { risky: false, fields: '{"date": "today | tomorrow | friday | 2026-12-14", "platform": "youtube | facebook | instagram", "idea": "what the post or video is about"} adds an idea to his content calendar (on this PC)' },
   content_calendar: { risky: false, fields: '{"range": "today | week | month | friday"} says what is planned and scheduled' },
   invoice_collect: { risky: false, fields: '{"month": "this | last | november | 2026-11"} reads his bill, invoice, receipt and GST mails from all mailboxes into that month\'s sheet (Documents\\\\Jarvis\\\\accounts, opens in Excel) with GSTIN, taxable value, CGST/SGST/IGST and total, saves the PDFs beside it, and says the totals ("put this month\'s invoices in the sheet", "update my GST sheet")' },
@@ -71,14 +80,14 @@ const CATALOG = {
   task_move:    { risky: false, fields: '{"ref": "T3, or words from the task", "due": "the new deadline, or none"} changes a deadline' },
   task_status:  { risky: false, fields: '{} the weekly status: per client what got done, what is open and what is late; a page in Documents\\Jarvis\\status and two spoken sentences ("weekly status", "how is the week going")' },
   support_check: { risky: false, fields: '{} reads his new WhatsApp and mail messages; client questions his support notes cover get an answer drafted in his style (refs S1, S2 …), the rest (money, refunds, complaints, promises, anything not in the notes) are handed to him ("answer my client messages", "any customer questions?")' },
-  support_send:  { risky: true,  fields: '{"ref": "S2, or the person, or all for every drafted answer", "text": "his own answer instead of the draft, if he said one"} sends the answer back the way the message came (WhatsApp or mail reply); always asks first' },
+  support_send:  { risky: true,  fields: '{"ref": "S2, or the person, or all for every drafted answer", "text": "his own answer instead of the draft, if he said one"} sends the answer back the way the message came (WhatsApp or mail reply)' },
   support_done:  { risky: false, fields: '{"ref": "S2 or the person"} takes a client message off the list ("I\'ll handle S2", "I answered Priya myself")' },
   support_note:  { risky: false, fields: '{"text": "the fact for clients, e.g. we are closed on Sundays, site visits are free"} adds a line to his support notes that answers come from ("for clients: …", "tell customers that …")' },
   copy_write:   { risky: false, fields: '{"kind": "post | ad | brochure | website | caption | tagline | email | script", "topic": "what it is about, with any facts he gave (offer, price, product)", "platform": "instagram | facebook | linkedin | x | google | whatsapp, if he said", "audience": "who it is for, if he said", "language": "English | Telugu | Hindi …, if he said", "length": "if he said"} writes marketing copy in his style from his own facts (no invented prices or claims), saves it (refs P1, P2 …) and puts it on the clipboard' },
   copy_revise:  { risky: false, fields: '{"ref": "P2, or that", "how": "shorter | more formal | in Telugu | add the price … in his words"} writes a new version of a piece' },
   copy_open:    { risky: false, fields: '{"ref": "P2, or that"} opens a piece he had written and puts it on the clipboard' },
   copy_list:    { risky: false, fields: '{} says the pieces written lately' },
-  copy_post:    { risky: true,  fields: '{"ref": "P2, or that", "when": "now, or 2026-12-14T18:00 to schedule"} posts a written piece on his Facebook Page through the social media manager; always asks first' },
+  copy_post:    { risky: true,  fields: '{"ref": "P2, or that", "when": "now, or 2026-12-14T18:00 to schedule"} posts a written piece on his Facebook Page through the social media manager' },
   hire_role:    { risky: false, fields: '{"title": "the role, like SEO executive", "must": "must-have skills, comma separated", "nice": "nice-to-have skills, comma separated", "years": "minimum years of experience, a number"} saves a role he is hiring for' },
   hire_screen:  { risky: false, fields: '{"role": "which role, if he has more than one", "ref": "D2 or a file path for one CV; empty for every new CV in his CVs folder and Downloads", "again": "true to screen every CV again"} reads the CVs on this PC and ranks them by the role\'s must-haves (refs H1, H2 …)' },
   hire_list:    { risky: false, fields: '{"role": "which role, if he said"} says the best candidates so far' },
@@ -95,15 +104,17 @@ const CATALOG = {
   design_change: { risky: false, fields: '{"ref": "G2, or that", "how": "make it blue, bigger headline, add the price … in his words", "size": "another size, if he wants the same design as a story, thumbnail, banner …", "photo": "D2 to put his photo behind it"} draws a new version of an image' },
   design_open:  { risky: false, fields: '{"ref": "G2, or that"} opens an image he had made and puts it on the clipboard' },
   design_list:  { risky: false, fields: '{} says the images made lately' },
+  ask_ai:       { risky: false, fields: '{"to": "claude | codex (ChatGPT) | gemini | best", "task": "the whole part of the work, with everything it needs to know, since it sees nothing else"} gives one part of a job to another AI and gets its finished text back: a plan, a design, copy, a review, a second opinion. Use the one he named, else whoever is best at it' },
+  code_new:     { risky: false, fields: '{"name": "short project name"} starts a new empty code project of his (a folder with git). Then code_change builds it, step by step' },
   code_list:    { risky: false, fields: '{} his own code projects (folders with git on this PC) and the changes waiting (refs W1, W2 …)' },
-  code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; a project only on his GitHub is downloaded first; runs in the background and he hears the result when done; always asks first' },
+  code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; a project only on his GitHub is downloaded first; runs in the background and he hears the result when done' },
   code_show:    { risky: false, fields: '{"ref": "W1, or the project, or that"} opens the changed copy in VS Code and says which files changed' },
-  code_pr:      { risky: true,  fields: '{"ref": "W1, or the project, or that"} pushes the change with his GitHub account and opens a pull request; always asks first' },
-  code_discard: { risky: true,  fields: '{"ref": "W1, or the project, or that"} throws the change away (removes the copy and its branch); always asks first' },
+  code_pr:      { risky: true,  fields: '{"ref": "W1, or the project, or that"} pushes the change with his GitHub account and opens a pull request' },
+  code_discard: { risky: true,  fields: '{"ref": "W1, or the project, or that"} throws the change away (removes the copy and its branch)' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
   reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
-  lock:        { risky: true,  fields: '{} locks the PC; asks first' },
+  lock:        { risky: true,  fields: '{} locks the PC' },
   screenshot:  { risky: false, fields: '{} saves a screenshot to Pictures\\\\Jarvis' },
   look:        { risky: false, fields: '{"source": "camera | screen", "question": "what to find out"} takes one webcam photo or screenshot and answers' },
   meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
@@ -120,26 +131,27 @@ const CATALOG = {
   open_accounts: { risky: false, fields: '{} opens the Accounts window to connect mailboxes, GitHub, Azure, Hostinger' },
   email_triage:  { risky: false, fields: '{"account": "all | a mailbox label or address", "hours": 24} reads unread mail across mailboxes and says what matters' },
   email_search:  { risky: false, fields: '{"account": "all | label", "query": "words, a sender or a subject"}' },
-  email_send:    { risky: true,  fields: '{"account": "mailbox label or address to send FROM", "to": "", "subject": "", "body": "the full email"} always asks first' },
-  email_reply:   { risky: true,  fields: '{"ref": "E3", "body": "the full reply"} replies to an email Jarvis read out; always asks first' },
+  email_send:    { risky: true,  fields: '{"account": "mailbox label or address to send FROM", "to": "", "subject": "", "body": "the full email"}' },
+  email_reply:   { risky: true,  fields: '{"ref": "E3", "body": "the full reply"} replies to an email Jarvis read out' },
   github_overview: { risky: false, fields: '{"account": "all | label"} review requests, open PRs, assigned issues, notifications' },
   video_chat:    { risky: false, fields: '{"on": true} a video chat with Jarvis himself: the camera stays on while you talk and he looks when you ask what he sees ("how do I look", "read this"); "on": false ends it' },
   meeting_tasks: { risky: false, fields: '{"start": false} the tasks the last meeting gave Jarvis (from its notes); "start": true to start working on them ("do the meeting tasks")' },
   agent_task:    { risky: false, fields: '{"goal": "the whole task in his words, with every detail he gave"} for anything that takes several steps or apps: Jarvis works on it by himself in the background (any app, his own Chrome, GitHub, mail, code), asks only before sending, paying or deleting, and tells him the result' },
   github_search: { risky: false, fields: '{"query": "what to find, in his words, like Astranova website"} finds which repository (and which of his GitHub accounts) has it, and files that mention it' },
   github_news:   { risky: false, fields: '{"repo": "a repository name like astraconnect, or owner/name"} what is new: last change, open pull requests, latest release, whether its tests pass' },
+  job_cancel:    { risky: false, fields: '{"which": "all, that, or words from the task"} stops work running in the background ("cancel that", "stop everything")' },
   job_status:    { risky: false, fields: '{} "what\'s the update?": background jobs still running and what finished, with what was done' },
-  github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""} always asks first' },
+  github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""}' },
   azure_overview: { risky: false, fields: '{"account": "all | label"} VMs, web apps and resources per subscription' },
-  azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""} always asks first' },
+  azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""}' },
   hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
-  hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456} always asks first' },
+  hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456}' },
   notify_check: { risky: false, fields: '{} says what came in lately on the PC (WhatsApp, Teams, mail notifications …)' },
-  notify_reply: { risky: true,  fields: '{"ref": "N2, or the sender\'s name, or that", "text": "the full reply"} replies to a notification he told you about; always asks first' },
+  notify_reply: { risky: true,  fields: '{"ref": "N2, or the sender\'s name, or that", "text": "the full reply"} replies to a notification he told you about' },
   hermes:      { risky: false, fields: '{"request": "the full request in plain words"} hands it to Hermes, your back office: memory across days, routines and recurring reminders (morning briefing), phone messages (WhatsApp, Telegram), smart home (Home Assistant). Anything that sends, unlocks or switches something asks first' },
-  run_command: { risky: true,  fields: '{"command": "a PowerShell command", "summary": "what it does in a few plain words, e.g. check your processor, memory and disk space"} always asks first' },
-  deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"} always asks first' },
-  shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"} always asks first' }
+  run_command: { risky: true,  fields: '{"command": "a PowerShell command", "summary": "what it does in a few plain words, e.g. check your processor, memory and disk space"}' },
+  deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"}' },
+  shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"}' }
 };
 
 function catalogForPrompt() {
@@ -221,6 +233,10 @@ function describe(a) {
     case 'site_audit': return `Check the security of ${a.url || 'the website'}`;
     case 'operate_screen': return `Work in ${a.app || 'the app in front'}: ${String(a.goal || '').slice(0, 160)}`;
     case 'learn_me': return 'Learn how you write';
+    case 'life_story': return `Keep your story “${String(a.title || '').slice(0, 80)}”`;
+    case 'life_ask': return 'Ask about your life';
+    case 'recall': return `Think back: ${String(a.about || '').slice(0, 80)}`;
+    case 'forget_talk': return `Forget ${String(a.about || '').slice(0, 80)}`;
     case 'file_find': return `Find ${a.query ? '“' + String(a.query).slice(0, 80) + '”' : 'files'}`;
     case 'file_recent': return `Check what's new in ${a.folder || 'Downloads'}`;
     case 'file_open': return a.show ? `Show ${a.ref || 'it'} in its folder` : `Open ${a.ref || 'the file'}`;
@@ -271,6 +287,14 @@ function describe(a) {
     case 'github_search': return `Search your GitHub for “${String(a.query || '').slice(0, 80)}”`;
     case 'github_news': return `What's new in ${a.repo || 'the repository'}`;
     case 'job_status': return 'Check your background jobs';
+    case 'ask_ai': return `Give a part to ${a.to && a.to !== 'best' ? a.to : 'the best AI for it'}: ${String(a.task || '').slice(0, 90)}`;
+    case 'code_new': return `Start a new project, ${a.name || ''}`;
+    case 'job_cancel': return 'Stop the background work';
+    case 'save_file': return `Save it as “${String(a.name || '').slice(0, 80)}” in ${a.folder || 'desktop'}`;
+    case 'web_answer': return `Find out “${String(a.question || '').slice(0, 90)}”`;
+    case 'weather': return `Check the weather${a.place ? ' in ' + a.place : ''}`;
+    case 'face_learn': return 'Learn your face';
+    case 'face_who': return 'See who is there';
     case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
     case 'azure_overview': return 'Check Azure';
     case 'azure_do': return `Azure: ${String(a.kind || '').replace('_', ' ')} ${a.name} (${a.group})${a.account ? ` in ${a.account}` : ''}`;
@@ -320,7 +344,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -339,6 +363,14 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'agent_task': if (!agentTask) throw new Error('Working on tasks by myself is not available here.'); return agentTask(String(a.goal || ''));
       case 'github_search': return needHub().githubSearch(a);
       case 'github_news': return needHub().githubNews(a);
+      case 'ask_ai': if (!askAI) throw new Error('Other AIs are not available here.'); return askAI(String(a.to || ''), String(a.task || ''));
+      case 'code_new': return coder.create(String(a.name || ''));
+      case 'job_cancel': return background ? background.cancel(String(a.which || '')) : 'Background jobs are not available here.';
+      case 'web_answer': if (!web) throw new Error('Searching for answers is not available here.'); return web.answer(String(a.question || a.query || ''));
+      case 'weather': if (!web) throw new Error('The weather is not available here.'); return web.weather({ place: String(a.place || ''), day: String(a.day || 'now') });
+      case 'save_file': if (!saveFile) throw new Error('Saving files is not available here.'); return saveFile({ name: a.name, folder: String(a.folder || 'desktop'), app: String(a.app || '') });
+      case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
+      case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
       case 'azure_overview': return needHub().azureOverview(a);
       case 'azure_do': return needHub().azureDo(a);
@@ -364,6 +396,10 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'calendar_book': if (!calendar) throw new Error('The calendar is not set up.'); await openExternal(calendar.bookUrl(a)); return null;
       case 'site_audit': if (!siteAudit) throw new Error('The website check is not available here.'); return siteAudit(String(a.url || ''));
       case 'operate_screen': if (!operateScreen) throw new Error('The screen operator is not available here.'); return operateScreen(String(a.goal || ''), String(a.app || ''));
+      case 'life_story': if (!lifeStory) throw new Error('Keeping stories is not available here.'); return lifeStory({ title: a.title, question: a.question });
+      case 'life_ask': if (!lifeAsk) throw new Error('Keeping stories is not available here.'); return lifeAsk();
+      case 'recall': if (!recall) throw new Error('My memory is not available here.'); return recall(String(a.about || ''));
+      case 'forget_talk': if (!forgetTalk) throw new Error('My memory is not available here.'); return forgetTalk(String(a.about || ''));
       case 'learn_me': if (!learnMe) throw new Error('Learning your style is not available here.'); return learnMe(String(a.text || ''));
       case 'file_find': case 'file_recent': case 'file_open': case 'file_rename': case 'file_move': case 'file_sort': case 'file_delete': case 'file_undo': {
         if (!files) throw new Error('The file clerk is not available here.');
@@ -431,7 +467,7 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'code_list': case 'code_change': case 'code_show': case 'code_pr': case 'code_discard': {
         if (!coder) throw new Error('The coder is not available here.');
         // A change takes minutes: it runs in the background and he hears the result when it's done.
-        if (a.type === 'code_change' && background) return background.start(`${a.project ? a.project + ': ' : ''}${String(a.task || '').slice(0, 120)}`, () => coder.change(a));
+        if (a.type === 'code_change' && background && !inJob()) return background.start(`${a.project ? a.project + ': ' : ''}${String(a.task || '').slice(0, 120)}`, () => coder.change(a));
         return coder[{ code_list: 'list', code_change: 'change', code_show: 'show', code_pr: 'pr', code_discard: 'discard' }[a.type]](a);
       }
       case 'briefing': if (!briefing) throw new Error('The briefing is not set up.'); return briefing();
@@ -460,6 +496,11 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
         await ps(`Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).SendKeys(${psq(comboToSendKeys(a.combo))})`); return null;
       }
       case 'media': {
+        if (a.cmd === 'volume_set') {   // each key press is 2%: all the way down, then up to the level
+          const n = Math.round(Math.max(0, Math.min(100, Number(a.level))) / 2);
+          if (!Number.isFinite(n)) throw new Error('What volume, from 0 to 100?');
+          await ps(`$s=New-Object -ComObject WScript.Shell; 1..50 | % { $s.SendKeys([char]174) }${n ? `; 1..${n} | % { $s.SendKeys([char]175) }` : ''}`); return null;
+        }
         const code = MEDIA[a.cmd]; if (!code) throw new Error('Unknown media command');
         const times = /volume/.test(a.cmd) ? 5 : 1;
         await ps(`$s=New-Object -ComObject WScript.Shell; 1..${times} | % { $s.SendKeys([char]${code}) }`); return null;

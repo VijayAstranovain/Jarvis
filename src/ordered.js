@@ -1,0 +1,76 @@
+// His order is the permission (24 Dec: "when I say something, it should be done. No asking."). When Vijay himself says
+// "delete that file" or "reply to Ravi", Jarvis does it. He still checks when it was NOT his order: a step Jarvis
+// thought of himself, or something a message or a web page asked for. Money and passwords are always checked.
+const V = {
+  del: /\b(delet\w*|remov\w*|eras\w*|(?<!the )trash|clear|clean|get rid|throw|discard|drop)\b/i,
+  // As a verb, not the thing: "mail Ravi" sends, "read my mail" and "read his reply" don't.
+  send: /\b(send|respond|forward|inform)\b|(?<!\b(?:his|her|their|the|my|your|any|a|this|that|last|latest) )\brepl(?:y|ies)\b(?! (?:from|is|was))|(?:^|[,.;] ?|\b(?:and|then|please|jarvis|you|also|just|sir|to) )(?:tell|ask|text|e-?mail|mail|message|whatsapp|write|let|answer|follow.?up)\s+(?!me\b|us\b|from\b|in\b|is\b|app\b|and\b)\w+/i,
+  post: /\b(post|publish|share|schedul\w*|upload|put)\b/i,
+  code: /\b(chang\w*|add|fix\w*|build|mak\w*|updat\w*|creat\w*|remov\w*|improv\w*|writ\w*|cod\w*|do|implement|develop|design)\b/i,
+  ship: /\b(pull request|pr|push|ship|publish|deploy|releas\w*|merge)\b/i,
+  power: /\b(shut\s?down|power off|turn off|switch off|restart|reboot|sleep|hibernate)\b/i,
+  run: /\b(start|stop|restart|reboot|turn (?:it |the \S+ )?(?:on|off)|shut\s?down|deallocate|bring)\b/i,
+  home: /\b(open|close|lock|unlock|turn|switch|arm|disarm|start|stop|night|home|leaving|morning|scene|set)\b/i,
+  tidy: /\b(sort|organi[sz]\w*|arrang\w*|tid\w+|clean\w*|move)\b/i,
+  fix: /\b(fix|updat\w*|scan|turn on|enable|protect|run|check)\b/i
+};
+const MONEY = /\b(pay|payment|buy|purchase|place (?:the |your )?order|order now|checkout|check out|transfer|upi|refund|subscribe|top.?up|recharge)\b|₹\s?\d|\bpassword\b|\bpasscode\b|\botp\b/i;
+// A PowerShell command is written by the brain, not said by him: only one that just reads or opens runs without a check.
+const READS = /^(get-[a-z]+|test-[a-z]+|measure-object|select-object|select|where-object|where|sort-object|sort|group-object|format-(?:table|list)|ft|fl|out-string|convertto-json|systeminfo|tasklist|ipconfig|hostname|whoami)$/i;
+const harmless = cmd => { const c = String(cmd || ''); return Boolean(c.trim()) && !/[;&`>\n\r(]|\\\\|::|\bget-(credential|content|clipboard)\b|[{}]/i.test(c) && c.split('|').every(p => READS.test(p.trim().split(/\s+/)[0] || '')); };
+const DOORS = /\b(unlock|door|garage|gate|alarm|security)\b/i;
+const NEED = {
+  file_delete: V.del, code_discard: V.del, email_send: V.send, email_reply: V.send, notify_reply: V.send, social_reply: V.send, support_send: V.send, followup_send: V.send,
+  social_post: V.post, copy_post: V.post, code_change: V.code, code_pr: V.ship, lock: /\block\b/i, shutdown: V.power, azure_do: V.run, hosting_do: V.run,
+  file_sort: V.tidy, guard_fix: V.fix, home: V.home, scene: V.home, deep_task: /./, keys: /./, type_text: /./, hermes: /./
+};
+const words = s => (String(s || '').toLowerCase().match(/[\p{L}\d]{3,}/gu) || []).filter(w => !/^(the|and|for|from|that|this|file|files|move|recycle|bin|send|reply|with|his|her|your|you|email|message|open|click|type)$/.test(w));
+
+// "Should I delete it?" and "don't delete it" are not orders.
+function isOrder(said, verb) {
+  const all = String(said || '').replace(/\b(?:and )?(?:don'?t|do not|never|without) (?:ask\w*|check\w*|confirm\w*|bother\w*)(?: (?:me|again|first|anything))*/gi, ' ').trim();
+  return all.split(/(?<=[.?!])\s+/).some(s => orderIn(s.trim(), verb));
+}
+function orderIn(s, verb) {
+  if (!s) return false;
+  if (/^(?:hey |ok(?:ay)? )?(?:jarvis[, ]+)?(?:should|shall|is it|was|were|why|how|did|do you|have you|what|when|where|who|which|if)\b/i.test(s)) return false;
+  if (/\b(don'?t|do not|never|not to|without)\b/i.test(s)) return false;
+  return verb.test(s);
+}
+// said: his own words. a: the action. label: what the card would say. step: true for a step Jarvis picked himself
+// inside a longer task: it must also be about something he named. owner: his own voice was recognised, or he typed.
+function allows(said, a, { label = '', step = false, owner = false } = {}) {
+  if (!said || !a) return false;
+  const all = `${JSON.stringify(a)} ${label}`;
+  // Text he dictates may mention money ("tell Ravi I will pay tomorrow"): only what the action does counts.
+  const does = /^(email_send|email_reply|notify_reply|social_reply|support_send|followup_send|type_text|code_change|deep_task)$/.test(a.type) ? '' : all;
+  if (MONEY.test(does)) return false;
+  if (/^(home|scene)$/.test(a.type) && DOORS.test(all) && !owner) return false;
+  if (a.type === 'run_command') return harmless(a.command) && isOrder(said, /./);
+  let need = NEED[a.type];
+  if (a.type === 'github_do') need = { merge: /\bmerge\b/i, close: /\bclose\b/i, comment: V.send, issue: /\b(issue|report|creat\w*|open|add|file)\b/i }[a.kind];
+  // A click in an app or on a website he told Jarvis to work in: the same verbs, read from the button.
+  if (a.type === 'screen_step') {
+    const own = label.match(/\b(uninstall|format|overwrite|replace|empty|accept|agree|approve|withdraw|donate|subscribe|unsubscribe|cancel|deactivate|close account|register|sign ?up|create account|log ?out|sign ?out|restart|shut ?down)\b/i);
+    need = /\b(delete|remove|erase|discard)\b/i.test(label) ? V.del
+      : /\b(send|reply|submit|post|publish|share|tweet|comment|upload|book|reserve)\b/i.test(label) ? new RegExp(`${V.send.source}|${V.post.source}|\\b(submit|fill|book|reserve|apply|comment|tweet)\\b`, 'i')
+      : own ? new RegExp(own[0].replace(/\s+/g, '\\s*'), 'i') : /./;
+  }
+  if (!need || !isOrder(said, need)) return false;
+  if (step && /^(file_delete|email_send|email_reply|notify_reply|social_reply|social_post|code_discard|github_do|azure_do|hosting_do|hermes|deep_task|type_text|keys)$/.test(a.type)) {
+    const named = new Set(words(said));
+    return words(`${[a.to, a.ref, a.name, a.chat, a.repo, a.project, a.group, a.request].filter(Boolean).join(' ')} ${(a.names || []).join(' ')}`).some(w => named.has(w));
+  }
+  return true;
+}
+// "Yes, go ahead" stands for what was just talked about: his request before it, or what Jarvis offered.
+const BARE = /^(?:(?:yes|yeah|yep|ok(?:ay)?|sure|go ahead|do it|do that|please|go on|just do it|jarvis|sir|now|right)[\s,.!]*)+$/i;
+function saidNow(text, history = []) {
+  if (!BARE.test(String(text || '').trim())) return String(text || '');
+  const h = history.filter(x => x && !/^\[what I did/.test(x.text || ''));
+  const mine = [...h].reverse().find(x => x.role === 'user' && !BARE.test(String(x.text).trim()));
+  const last = h.length && h[h.length - 1].role === 'jarvis' ? String(h[h.length - 1].text) : '';
+  const offer = (last.match(/\b(?:shall i|should i|do you want me to|want me to|would you like me to)\s+([^?]+)\?/i) || [])[1] || '';
+  return [mine ? mine.text : '', offer].filter(Boolean).map(t => t.replace(/[.\s]*$/, '.')).join(' ');
+}
+module.exports = { allows, isOrder, saidNow, harmless, MONEY };

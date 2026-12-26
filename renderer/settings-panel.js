@@ -220,7 +220,8 @@
           row('On', 'Turn off to stop answering Telegram for now.', toggle('telegram'))
         ] : [])
       ]),
-      group('Conversation', [row('Fresh start', `Forget the last ${C.history} lines of conversation (facts in Memory stay).`, `<button data-do="clearHistory">Clear conversation</button>`)])
+      group('Conversation', [row('Fresh start', `Start a new conversation (${C.history} lines now). He still remembers it.`, `<button data-do="clearHistory">Clear conversation</button>`),
+        row('Everything you two said', `${(C.life || {}).lines || 0} lines over ${(C.life || {}).days || 0} days, kept on this PC, encrypted. Or say “forget what I said about …”.`, `<button class="ghost" data-do="clearLife">Forget all conversations</button>`)])
     ].join('');
 
     if (v === 'privacy') return [
@@ -228,7 +229,7 @@
         row('Hide secrets from cloud AI', 'OTPs, card and Aadhaar numbers, passwords and API keys in your messages are hidden before anything goes to Claude, Groq or OpenRouter. The AI sees “[OTP hidden]”, so it can tell you an OTP came, not what it is.', toggle('redactSecrets'))
       ]),
       group('Asking first', [
-        row('Ask before risky actions', 'Sending email, merges, restarts, commands, shutdown. Strongly recommended.', toggle('askBeforeRisky')),
+        row('Check before risky steps', 'What you order yourself is just done. He checks money, passwords, commands that change the PC, and steps that were not your order.', toggle('askBeforeRisky')),
         row('Approve by voice', 'Jarvis asks out loud; say “yes”, “haan” or “avunu”. Tapping always works.', toggle('voiceApprove')),
         row('Working in apps: ask before every step', 'When you ask for one thing in an app (“set the GST rate to 18 in Tally”), each click or keystroke waits for your OK. Off: only steps that save, send, delete or close ask. Tasks you hand over (“work on it”) ask once, then only before sending, paying or deleting.', toggle('screenAskEach')),
         `<div class="srow col"><div class="stext"><div class="stitle">Jarvis may do these without asking</div><div class="sdesc">Your trust rules, one per line: what, a colon, then where. Paying, deleting, unlocking, commands and pull requests always ask.</div></div><textarea class="f" rows="3" style="min-height:66px" data-k="trustRules" placeholder="notify_reply: Marketing group&#10;email_reply: ravi@astranovain.com">${esc(c.trustRules || '')}</textarea></div>`
@@ -597,7 +598,14 @@
       const who = group('People he knows', ppl.length
         ? ppl.map(p => row(esc(p.name) + (p.relation ? ` · your ${esc(p.relation)}` : ''), p.voice ? 'Knows the voice' : 'Voice not learned yet: say “Jarvis, ' + esc(p.name) + ' is here” with them beside you', `<button class="ghost" data-forget-person="${esc(p.name)}">Forget</button>`))
         : [row('Nobody yet', 'Say “Jarvis, my wife Janu is here”: he remembers her, learns her voice from a few sentences, and greets her by name.', '')]);
-      return `<div id="people-list" data-count="${ppl.length}">${who}</div>` + (C.facts.length
+      const L = C.legacy || {};
+      const life = group('For your grandchildren', [
+        row('Your stories', `${L.stories || 0} kept, in your own words and voice. Say “Jarvis, ask me about my life”, or just tell him one.`, `<button data-do="lifeFolder">Open the folder</button>`),
+        row('Family password', 'Locks a copy of his whole memory that opens on any computer, even without Jarvis. Nobody can recover this password, so write it down and give it to someone you trust.', key('familyPassword', '', 'Choose a password')),
+        row('Second place', 'A folder for one more copy: a USB disk, or a OneDrive or Google Drive folder.', text("lifeCopyTo", "E:\\Family")),
+        row('Copy of his memory', L.backupAt ? `Last made ${esc(new Date(L.backupAt).toLocaleString())}, and again twice a day.` : 'Not made yet: it needs the family password.', `<div class="btns"><button data-do="lifeCopyNow">Copy now</button><button class="ghost" data-do="lifeRestore">Bring a copy back</button></div>`)
+      ]);
+      return life + `<div id="people-list" data-count="${ppl.length}">${who}</div>` + (C.facts.length
         ? group(`${C.facts.length} thing${C.facts.length === 1 ? '' : 's'} Jarvis remembers`, C.facts.map((f, i) => row(esc(f), '', `<button class="ghost" data-forget="${i}">Forget</button>`)))
         : `<div class="hero"><div><b>Nothing yet</b><p>Tell him things like “Jarvis, remember I prefer meetings after 11.”</p></div></div>`);
     }
@@ -738,7 +746,8 @@
     q('[data-go]').forEach(a => a.onclick = () => { const b = document.querySelector(`#nav [data-v="${a.dataset.go}"]`); if (b) b.click(); });
     q('[data-do]').forEach(b => b.onclick = async () => {
       const d = b.dataset.do;
-      try { const r = await call(d); window.toast && window.toast((['checkUpdates', 'calendarTest', 'socialTest', 'telegramTest', 'telegramUnpair', 'localBrainTest'].includes(d)) && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
+      if (d === 'clearLife' && !window.confirm('Forget every conversation you two ever had? This cannot be undone.')) return;
+      try { const r = await call(d); window.toast && window.toast((['checkUpdates', 'calendarTest', 'socialTest', 'telegramTest', 'telegramUnpair', 'localBrainTest', 'lifeCopyNow', 'lifeRestore'].includes(d)) && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', clearLife: 'All conversations forgotten', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
     q('[data-hermes]').forEach(b => b.onclick = async () => {

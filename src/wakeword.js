@@ -5,7 +5,7 @@
 
 // Common ways Whisper writes "Jarvis", plus Hindi, Telugu, Kannada and Tamil script.
 // The speech model on this PC hears an Indian "Jarvis" as "Javiss", "Ya vis" or "Rejaviss" (Dec 24 log): those count too.
-const JARVIS = 'ja+r?v[ie]+s+h?|jarvees|jarvas|jarves|jervis|jarwis|charvis|zarvis|jar vis|ja vis|ya ?vi+s+|re ?ja+r?vi+s+|जार्विस|जारविस|జార్విస్|జార్విస|ಜಾರ್ವಿಸ್|ஜார்விஸ்';
+const JARVIS = 'ja+r?v[ie]+s+h?|jarvees|jarvas|jarves|jervis|jarwis|charvis|zarvis|darvis|starvis|javiz|jarviz|jar vis|ja vis|ya ?vi+s+|re ?ja+r?vi+s+|जार्विस|जारविस|జార్విస్|జార్విస|ಜಾರ್ವಿಸ್|ஜார்விஸ்';
 const clean = s => String(s || '').replace(/[^\p{L} '-]/gu, '').trim();
 const escRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -34,6 +34,16 @@ function calledIn(text, name = 'Jarvis') {
   if (!atStart && !atEnd) return null;
   const request = atStart ? after.replace(/[.!]+$/, '').trim() : before;
   return { request: words(request) >= 2 ? request : '' };
+}
+
+// With music or a video on, a clip can hold other words before he is called ("…all night long. Jarvis, pause the
+// video."), so each sentence is checked, the last one first.
+function calledInNoise(text, name = 'Jarvis') {
+  const whole = calledIn(text, name);
+  if (whole) return whole;
+  const parts = String(text || '').match(/[^.!?]+[.!?]*/g) || [];
+  for (let i = parts.length - 1; i > 0; i--) { const c = calledIn(parts.slice(i).join(' ').trim(), name); if (c) return c; }
+  return null;
 }
 
 // Groq's free plan allows about 20 hearings a minute and 2,000 a day per model, and the same budget hears his
@@ -85,4 +95,4 @@ function createArm(ms = 8000) {
   return { arm(now = Date.now()) { until = now + ms; }, armed: (now = Date.now()) => now < until, disarm() { until = 0; } };
 }
 
-module.exports = { calledIn, nameRegex, createBudget, createFallback, createArm, worthHearing };
+module.exports = { calledIn, calledInNoise, nameRegex, createBudget, createFallback, createArm, worthHearing };

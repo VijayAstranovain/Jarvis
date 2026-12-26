@@ -74,9 +74,11 @@ function ago(ms, now) {
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-function createClerk({ home, extra = () => [], journalFile, trash = null, openPath = null, showItem = null, now = () => Date.now() }) {
+function createClerk({ home, places = {}, extra = () => [], journalFile, trash = null, openPath = null, showItem = null, now = () => Date.now() }) {
+  // Windows can keep Desktop and Documents inside OneDrive: use where they really are.
+  const real = f => places[f] || path.join(home, f);
   const roots = () => {
-    const list = USER_FOLDERS.map(f => path.join(home, f)).concat((extra() || []).map(p => path.resolve(String(p).replace(/^~(?=$|[\\/])/, home))));
+    const list = USER_FOLDERS.map(real).concat((extra() || []).map(p => path.resolve(String(p).replace(/^~(?=$|[\\/])/, home))));
     return [...new Set(list)].filter(p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
   };
   // Only his own folders. A path outside them (C:\Windows, Program Files, AppData) is refused.
@@ -86,9 +88,9 @@ function createClerk({ home, extra = () => [], journalFile, trash = null, openPa
   // Named folders he says out loud: "downloads", "desktop", "documents", or a full path inside his folders.
   function folder(name) {
     const n = String(name || '').trim();
-    if (!n) return path.join(home, 'Downloads');
+    if (!n) return real('Downloads');
     const known = USER_FOLDERS.find(f => f.toLowerCase() === n.toLowerCase().replace(/^(my |the )/, '').replace(/ folder$/, '').replace(/^pictures?$|^photos$/, 'pictures').replace(/^download$/, 'downloads'));
-    if (known) return path.join(home, known);
+    if (known) return real(known);
     if (path.isAbsolute(n) || /^~[\\/]/.test(n)) return guard(n.replace(/^~/, home));
     // A folder by name inside one of his folders ("invoices" -> Documents\Invoices if it exists).
     for (const r of roots()) { const p = path.join(r, safeName(n)); try { if (fs.statSync(p).isDirectory()) return p; } catch {} }
@@ -154,7 +156,7 @@ function createClerk({ home, extra = () => [], journalFile, trash = null, openPa
     if (!d && /\btoday\b/i.test(query)) d = 1;
     if (!d && /\b(last|this) week\b/i.test(query)) d = 7;
     if (!d && /\b(last|this) month\b/i.test(query)) d = 31;
-    const start = where ? folder(where) : (/\bdownload/i.test(query) ? path.join(home, 'Downloads') : '');
+    const start = where ? folder(where) : (/\bdownload/i.test(query) ? real('Downloads') : '');
     if (where && !start) throw new Error(`I couldn't find a folder called ${where}.`);
     const since = d ? now() - d * 86400000 : 0;
     const hit = f => (!k || f.kind === k) && (!since || f.mtime >= since) && w.every(x => norm(f.name).includes(x) || norm(path.basename(f.dir)).includes(x));
@@ -168,14 +170,17 @@ function createClerk({ home, extra = () => [], journalFile, trash = null, openPa
   }
 
   // "what did I download today?"
-  function recent({ folder: where = 'downloads', days = 1 } = {}) {
+  function recent({ folder: where = 'downloads', days = 1, count = 0 } = {}) {
     const start = folder(where);
     if (!start) throw new Error(`I couldn't find a folder called ${where}.`);
-    const since = now() - Math.max(1, Number(days) || 1) * 86400000;
+    const since = Number(count) === 1 ? 0 : now() - Math.max(1, Number(days) || 1) * 86400000;   // "the newest file" may be older than today
     const list = scan([start], f => f.mtime >= since, { depth: 0 }).sort((a, b) => b.mtime - a.mtime);
     found = list.slice(0, 8);
     if (!list.length) return `Nothing new in ${path.basename(start)}${Number(days) > 1 ? ` in the last ${days} days` : ' today'}.`;
-    return `${plural(list.length, 'new file')} in ${path.basename(start)}: ${found.slice(0, 4).map((f, i) => `D${i + 1}, ${f.name}`).join('; ')}${list.length > 4 ? `; and ${list.length - 4} more` : ''}.`;
+// Said the way a person reads a name out: the name first, then what it is ("PNG" was all he said on 24 Dec).
+    const spoken = f => `${f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || f.name}, ${/^[aeiou]/i.test(KIND_SAY[f.kind] || 'file') ? 'an' : 'a'} ${KIND_SAY[f.kind] || 'file'}`;
+    if (Number(count) === 1 || list.length === 1) return `The newest file in ${path.basename(start)} is D1, ${spoken(found[0])}, from ${ago(found[0].mtime, now())}.`;
+    return `${plural(list.length, 'new file')} in ${path.basename(start)}. The newest is D1, ${spoken(found[0])}. Then ${found.slice(1, 4).map((f, i) => `D${i + 2}, ${spoken(f)}`).join('; ')}${list.length > 4 ? `; and ${list.length - 4} more` : ''}.`;
   }
 
   async function open({ ref = '', show = false } = {}) {

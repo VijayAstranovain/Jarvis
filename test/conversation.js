@@ -70,13 +70,13 @@ const TURNS = [
   for (const [said, want, skill] of TURNS) {
     await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
     let plan, err = '', ms = Date.now();
-    try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, {}); } catch (e) { err = e.message; }
+    try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, { log: m => console.log('        ' + m.slice(0, 200)) }); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
     // Every free service out of its daily quota (our own test runs use it up on busy days): not a bug in Jarvis.
     if (!plan && /\b429\b.*(per[ -]day|tokens per d|TPD|quota)/i.test(err)) { quota++; rows.push([skill, said, '—', 'free daily quota used up', 'SKIPPED', ms]); console.log(`SKIP    ${skill}: free daily quota used up`); continue; }
     if (!plan) { dead++; rows.push([skill, said, '—', `no answer: ${err}`, 'BROKEN', ms]); console.log(`BROKEN  ${skill}: ${err}`); continue; }
     const acts = normalize(plan.actions);
-    memory.history.push({ role: 'user', text: said }, { role: 'jarvis', text: plan.say || '' });
+    memory.history.push({ role: 'user', text: said }, { role: 'jarvis', text: plan.say || '', actions: plan.actions || [] });
     const types = acts.map(a => a.type);
     const ok = want.length ? types.some(t => want.includes(t)) : Boolean(plan.say);
     // Anything that sends, deletes or changes something must be marked risky so Jarvis asks first.

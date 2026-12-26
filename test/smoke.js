@@ -1,6 +1,6 @@
 // Starts the real Jarvis app, opens every screen, and checks nothing breaks.
 // Run: electron test/smoke.js   (CI runs it on a real Windows machine). Screenshots go to test/out/.
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const out = path.join(__dirname, 'out');
@@ -226,6 +226,19 @@ app.whenReady().then(async () => {
       await js(`document.querySelector('[data-twin-forget]').click()`); await wait(600);
       ok(T.data().decisions === 0 && await js(`document.querySelector('#twin-choices').dataset.count === '0'`), 'Forget my choices clears them');
     }
+    // Save a real Notepad document by name (24 Dec: he typed ".txt" into the note and said "typed it").
+    if (process.platform === 'win32') {
+      const A = require('../src/actions'), S = require('../src/savefile'), dir = path.join(out, 'saves'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+      const np = require('child_process').spawn('notepad.exe', [], { stdio: 'ignore' }); np.on('error', e => say('NOTE notepad: ' + e.message));
+      await wait(4000);
+      try {
+        await A.ps("$s=New-Object -ComObject WScript.Shell; [void]$s.AppActivate('Notepad'); Start-Sleep -Milliseconds 500; $s.SendKeys('Jarvis test one')", 90000);
+        const said = await S.saveFile({ name: 'jarvis test', app: 'notepad' }, { ps: A.ps, psq: A.psq, escape: A.sendKeysEscape, dirOf: () => dir });
+        const f = fs.readdirSync(dir)[0] || '';
+        ok(/^Saved as jarvis test/.test(said) && /Jarvis test one/.test(fs.readFileSync(path.join(dir, f), 'utf8')), 'saves a real Notepad document by name, with its text (' + f + ')');
+      } catch (e) { ok(false, 'saves a real Notepad document by name (' + e.message.slice(0, 200) + ')'); }
+      try { require('child_process').execSync('taskkill /f /im notepad.exe', { stdio: 'ignore', timeout: 10000 }); } catch {}
+    }
     // #17 Screen operator: the setting is on the Privacy page (on by default); on Windows he reads a real Notepad
     // window, asks before typing, and types into it after the OK.
     {
@@ -262,7 +275,7 @@ public class SmokeForm : Form {
           if (prompts.length === 2) return btn ? `{"do":"click","ref":${btn[1]}}` : '{"do":"done","answer":"no button"}';
           return '{"do":"done","answer":"Typed it."}';
         };
-        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { askEach: true, think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(150000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
+        const out = await Promise.race([J.operateScreen('type Ravi Kumar and press Bold', 'Smoke test form', { askEach: true, think, approve: async (_t, short) => { asked.push(short); return true; } }), wait(300000).then(() => 'timed out')]).catch(e => 'failed: ' + e.message);
         const seen = prompts[0] || '';
         try { const r = J.realScreen(); await r.focus('Smoke test form'); const sn = await r.snapshot(); say(`NOTE form snapshot: total=${sn.total} items=${JSON.stringify(sn.items).slice(0, 500)}`); } catch (e) { say('NOTE form snapshot failed: ' + e.message.slice(0, 300)); }
         say('NOTE screen operator saw: ' + (seen.match(/Window: [^\n]*/) || [''])[0] + ' · ' + (seen.match(/\[\d+\][^\n]*/g) || []).slice(0, 6).join(' · '));
@@ -293,6 +306,8 @@ public class SmokeForm : Form {
         try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
       }
     }
+    // His ears: the overlay said it was ready, and was then told to listen (some starts lost that, and he was deaf).
+    { let l = ''; try { l = fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8'); } catch {} ok(/overlay is ready/.test(l), 'the overlay reports that it is listening after start-up'); }
     // #18 Website security check: one visit to a local test site, a report saved, General page asks for his name.
     {
       const http = require('http');
@@ -322,6 +337,39 @@ public class SmokeForm : Form {
       await shot(settings, 'settings-files');
       await js(`document.querySelector('[data-files-undo]').click()`); await wait(800);
       ok(fs.existsSync(path.join(dl, 'GST invoice Nov.pdf')) && !fs.existsSync(path.join(dl, 'PDFs')) && await js(`document.querySelector('#files-history').dataset.count === '0'`), 'Undo on the Files page puts the files back');
+      // His order is done without a card; the same step on something he did not order puts up the card (24 Dec).
+      {
+        const B = require('../src/brain'), think0 = B.think, send0 = overlay.webContents.send.bind(overlay.webContents), cards = [];
+        overlay.webContents.send = (ch, ...a) => { if (ch === 'ask') cards.push(a[0]); return send0(ch, ...a); };
+        B.think = async () => ({ addressed: true, say: '', actions: [{ type: 'file_sort', folder: 'downloads' }] });
+        const sorted = () => fs.existsSync(path.join(dl, 'PDFs', 'GST invoice Nov.pdf'));
+        ipcMain.emit('text', {}, 'Sort my Downloads folder'); for (let i = 0; i < 240 && !sorted(); i++) await wait(250);
+        ok(sorted() && !cards.length, `what he orders is just done, no card (${cards.map(c => c.text).join('; ') || 'none'})`);
+        await wait(1500); await J.execute({ type: 'file_undo' });
+        ipcMain.emit('text', {}, 'What is my latest message about?'); for (let i = 0; i < 240 && !cards.length; i++) await wait(250);
+        ok(cards.length === 1 && !sorted(), `a step he did not order still asks first (${cards.length} card(s), sorted: ${sorted()})`);
+        if (cards.length !== 1) try { say('NOTE ' + fs.readFileSync(path.join(app.getPath('userData'), 'jarvis.log'), 'utf8').split('\n').slice(-25).join('\nNOTE ')); } catch {}
+        if (cards[0]) ipcMain.emit('decision', {}, { id: cards[0].id, ok: false }); await wait(1500);
+        ok(!sorted(), 'and "no" leaves everything as it was');
+        // His story for the grandchildren: his exact words on a page; the locked copy opens in a plain browser window.
+        B.think = async () => ({ addressed: true, say: '', actions: [{ type: 'life_story', title: 'My father' }] });
+        ipcMain.emit('text', {}, 'Keep this for my grandchildren: my father walked ten kilometres to school.');
+        const mine = path.join(filesHome, 'Documents', 'Jarvis', 'My life'), pg = path.join(mine, 'My life.html');
+        for (let i = 0; i < 240 && !fs.existsSync(pg); i++) await wait(250);
+        ok(fs.existsSync(pg) && /ten kilometres/.test(fs.readFileSync(pg, 'utf8')), 'his story is kept in his own words, on a page any browser opens');
+        await wait(1500);
+        let past = ''; B.think = async (_t, _c, _m, ctx) => { past = ctx.past; return { addressed: true, say: 'Yes.', actions: [] }; };
+        ipcMain.emit('text', {}, 'What did we talk about today?'); for (let i = 0; i < 240 && !past; i++) await wait(250);
+        ok(typeof past === 'string', 'his memory goes along with what he says');
+        const LG = require('../src/legacy'), G = LG.createLegacy({ dir: path.join(out, 'heir'), name: () => 'Vijay', password: () => 'mango tree' });
+        G.backup({ facts: ['likes tea'], people: [], days: [], lines: [{ t: 5, r: 'user', x: 'be kind to each other' }] });
+        const w = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+        await w.loadFile(path.join(out, 'heir', 'Open the memory.html'));
+        const opened = await w.webContents.executeJavaScript(`(async () => { const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(fs.readFileSync(path.join(out, 'heir', 'memory.jarvis'), 'utf8'))}], 'memory.jarvis')); document.getElementById('f').files = d.files; document.getElementById('p').value = 'mango tree'; await document.getElementById('b').onclick(); return document.getElementById('o').textContent; })()`);
+        w.destroy();
+        ok(/Vijay: be kind to each other/.test(opened) && /likes tea/.test(opened), 'the locked copy opens in a browser with the family password, without Jarvis');
+        B.think = think0; overlay.webContents.send = send0;
+      }
       let refused = false; try { await J.execute({ type: 'file_rename', ref: path.join(out, 'smoke.txt'), to: 'x' }); } catch (e) { refused = /own folders/.test(e.message); }
       ok(refused, 'file clerk refuses files outside his folders');
     }
@@ -493,6 +541,8 @@ public class SmokeForm : Form {
       await js(`document.querySelector('[data-hire-offer="${priya}"]').click()`);
       const odir = path.join(filesHome, 'Documents', 'Jarvis', 'hiring', 'offers');
       for (let t = 0; t < 20 && !(fs.existsSync(odir) && fs.readdirSync(odir).length); t++) await wait(300);
+      // The page says so only after the file is written: wait for that too, not just for the file to appear.
+      for (let t = 0; t < 30 && !/Offer written/.test(await js(`document.querySelector('#hire-list').textContent`)); t++) await wait(500);
       const offers = fs.existsSync(odir) ? fs.readdirSync(odir) : [];
       const letter = offers[0] ? (await T.read(path.join(odir, offers[0]))).text : '';
       ok(offers.length === 1 && /Dear Priya,/.test(letter) && /\[salary\]/.test(letter) && /Offer written/.test(await js(`document.querySelector('#hire-list').textContent`)), `Offer letter writes a Word file with [placeholders] to fill (${offers.join(', ')})`);

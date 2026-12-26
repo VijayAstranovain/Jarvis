@@ -56,6 +56,7 @@ function doneLine(a) {
     case 'open_app': return `${cap(a.name || 'The app')} is open.`;
     case 'open_url': return 'The page is open.';
     case 'open_path': return 'Opened it.';
+    case 'job_cancel': case 'face_learn': case 'face_who': return null;
     case 'web_search': return 'The search results are up.';
     case 'youtube': return 'The YouTube results are up.';
     case 'email_draft': return 'The email draft is ready for you to send.';
@@ -110,7 +111,7 @@ function confirm(outcomes) {
   }
   if (failed.length > 2) parts.push(`${failed.length - 2} more didn't work either.`);
   for (const s of skipped.slice(0, 1)) parts.push(s.why ? `${s.why.replace(/[.!]$/, '')}.` : `Okay, I left that.`);
-  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 600);
+  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 1300);
 }
 
 module.exports = { STYLE, polish, cleanSentence, confirm, doneLine, reason };

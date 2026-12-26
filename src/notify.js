@@ -108,7 +108,7 @@ function replyRoute(item, { hermesReady = false } = {}) {
 
 // The notify_check and notify_reply actions. Runs only after the approval card was answered yes.
 // deps: inbox, hermesReady() → bool, hermes.ask, hub.reply, openExternal, copy(text), openApp(name)
-function createNotifications({ inbox, hermesReady = async () => false, hermes, hub, openExternal, copy, openApp, summarize }) {
+function createNotifications({ inbox, hermesReady = async () => false, hermes, hub, openExternal, copy, openApp, sendInApp, summarize }) {
   return {
     check() {
       const items = inbox.list().slice(-5);
@@ -126,6 +126,7 @@ function createNotifications({ inbox, hermesReady = async () => false, hermes, h
       const route = replyRoute(item, { hermesReady: await hermesReady().catch(() => false) });
       const who = item.title || item.app;
       if (route.via === 'hermes') { await hermes.ask(`${route.request}: "${text}"`); return `Sent to ${who} on ${item.app}.`; }
+      if (route.via === 'whatsapp_draft' && sendInApp && item.title) return sendInApp('whatsapp', item.title, text);
       if (route.via === 'whatsapp_draft') { await openExternal(`whatsapp://send?text=${encodeURIComponent(text)}`); return `The reply is ready in WhatsApp. Pick ${who} and press send.`; }
       if (route.via === 'email_reply') { if (!hub) throw new Error('Add the mailbox in Accounts first.'); return hub.reply({ ref: `latest mail from ${String(who).split(/\s+/)[0]}`, body: text }); }
       copy(text);

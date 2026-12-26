@@ -83,6 +83,28 @@ function match(raw, name = 'Jarvis') {
   // Video chat with Jarvis himself: the camera stays on and he looks when you ask about what he sees.
   if (/^(?:(?:ok|okay|so) )?(?:can|could|shall) (?:we|you) (?:have|do|start) (?:a )?video chat(?: with me)?$|^(?:start |let'?s (?:do |have )?)(?:a )?video chat(?: with me)?$|^video chat(?: with me)?$|^(?:turn|switch) on (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: true }]);
   if (/^(?:stop|end|close|finish|turn off|switch off) (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: false }]);
+  // Everyday commands: done at once, whatever brain he uses.
+  if (/^(?:please )?(?:take|grab|capture)(?: me)? (?:a |the )?screen ?shot(?: now)?$/i.test(t)) return plan('', [{ type: 'screenshot' }]);
+  if (/^(?:please )?(?:lock)(?: (?:my|the|this))? (?:computer|pc|laptop|screen|system)$/i.test(t)) return plan('', [{ type: 'lock' }]);
+  if ((m = t.match(/^(?:please )?(?:turn|put|bring)(?: (?:the|my))? volume (up|down)$|^(?:please )?(?:turn|put) (up|down) (?:the |my )?volume$|^(?:please )?(raise|increase|lower|decrease|reduce) (?:the |my )?volume$|^volume (up|down)$/i))) return plan('', [{ type: 'media', cmd: /up|raise|increase/i.test(m[1] || m[2] || m[3] || m[4]) ? 'volume_up' : 'volume_down' }]);
+  if (/^(?:please )?close (?:this|the|that)(?: current)? window$/i.test(t)) return plan('', [{ type: 'close_window', app: 'this' }]);
+  if (/^(?:please )?(?:start|begin) (?:taking )?(?:the )?(?:meeting )?notes$|^(?:please )?take (?:meeting )?notes$/i.test(t)) return plan('', [{ type: 'meeting_start' }]);
+  if (/^(?:please )?(?:stop|end|finish) (?:taking )?(?:the )?(?:meeting )?notes$/i.test(t)) return plan('', [{ type: 'meeting_stop' }]);
+  if ((m = t.match(/^(?:please )?(?:set (?:a |an )?reminder|remind me) (?:in|for|after) (?:about )?(\d{1,3}|an?|one|two|three|five|ten|fifteen|twenty|thirty|half an) ?(minutes?|mins?|hours?)(?: from now)?(?:[:,]? ?(?:to|that|about)? (.{2,200}))?$/i)) || ((m = t.match(/^(?:please )?(?:remind me|set (?:a |an )?reminder) (?:to |about |for )?(.{2,200}?) (?:in|after) (\d{1,3}|an?|one|two|three|five|ten|fifteen|twenty|thirty|half an) ?(minutes?|mins?|hours?)$/i)) && (m = [m[0], m[2], m[3], m[1]]))) {
+    const n = { a: 1, an: 1, one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, 'half an': 0.5 }[m[1].toLowerCase()] ?? Number(m[1]);
+    return plan('', [{ type: 'reminder', minutes: Math.max(1, Math.round(n * (/hour/i.test(m[2]) ? 60 : 1))), text: (m[3] || 'Time is up').trim() }]);
+  }
+  if ((m = t.match(/^(?:please )?(?:note (?:this|that)(?: down)?|make a note|take a note|write (?:this|that) down)(?:[:,]| that| of)? (.{3,400})$/i))) return plan('', [{ type: 'note', title: m[1].split(/\s+/).slice(0, 6).join(' '), text: m[1] }]);
+  // "Cancel those jobs", "stop everything", "stop the washing machine search".
+  if ((m = t.match(/^(?:please )?(?:cancel|stop|drop|abort)(?: (?:all|both|the|those|these|that|my|every))*(?: (?:running|background|old))* ?(?:jobs?|tasks?|searche?s?|everything|work)(?: (?:you'?re|you are) (?:doing|running))?$/i)) || /^(?:please )?(?:cancel|stop) (?:those|them|all|all of them|everything)$/i.test(t)) return plan('', [{ type: 'job_cancel', which: /\b(?:all|both|those|these|them|jobs|tasks|every|everything)\b/i.test(t) ? 'all' : 'that' }]);
+  if ((m = t.match(/^(?:please )?(?:cancel|stop) (?:the |that |my )?(.{4,60}?) (?:search|job|task|research)$/i))) return plan('', [{ type: 'job_cancel', which: m[1] }]);
+  // Weather: the answer, not a page (24 Dec).
+  if ((m = t.match(/^(?:what'?s|what is|how'?s|how is|tell me|check|read me|get)(?: me)? (?:the )?(?:current )?(?:weather|temperature)(?: like)?(?: (?:right )?now| today| tomorrow)?(?: (?:in|at|for) ([\p{L} .'-]{2,40}?))?(?: (?:right )?now| today| tomorrow)?$/iu))) return plan('', [{ type: 'weather', place: (m[1] || '').trim(), day: /tomorrow/i.test(t) ? 'tomorrow' : 'now' }]);
+  // His face.
+  if (/^(?:please )?(?:can you )?(?:learn|remember|save|add|register|scan|memori[sz]e) my face(?: now)?$/i.test(t)) return plan('Look at the camera, sir. Hold still, this takes a few seconds.', [{ type: 'face_learn' }]);
+  if (/^(?:do|can) you (?:recogni[sz]e|know) (?:me|my face)(?: now)?$|^(?:recogni[sz]e|identify) (?:me|my face)$|^who am i$|^who(?:'s| is) (?:here|in front of you)$|^(?:do you know|tell me) who i am$/i.test(t)) return plan('', [{ type: 'face_who' }]);
+  if ((m = t.match(/^(?:please )?(?:set|put|turn|change|make)(?: down| up)? (?:the |my )?(?:system |computer |pc )?volume(?: down| up)? (?:to |at )?(\d{1,3}) ?(?:%|percent)?$/i)) || (m = t.match(/^volume (\d{1,3}) ?(?:%|percent)?$/i))) return plan('', [{ type: 'media', cmd: 'volume_set', level: Number(m[1]) }]);
+  if ((m = t.match(/^(?:please )?save (?:this|it|that|the|this file|that file|the file|this note|the note)(?: file| note| document)?(?: (?:to|on|in) (?:the |my )?(desktop|documents|downloads))? as (.{2,80}?)(?: (?:to|on|in) (?:the |my )?(desktop|documents|downloads))?$/i))) return plan('', [{ type: 'save_file', name: m[2], folder: (m[1] || m[3] || 'desktop').toLowerCase() }]);
   // Background jobs: "what's the update?", "is it done?", "how is my task going?"
   if (/^(?:so |and |ok |okay )?(?:what'?s|what is|any) (?:the )?(?:update|status|progress)(?: on (?:it|that|my (?:tasks?|jobs?|work|change)|the (?:tasks?|jobs?|work|change)))?$|^(?:is|are) (?:it|that|my (?:task|job|change)|the (?:task|job|change)s?) (?:done|finished|ready)(?: yet)?$|^how(?:'s| is) (?:my |the )?(?:task|job|work|change) going$|^(?:show|list) (?:my )?(?:background )?jobs$/i.test(t)) return plan('', [{ type: 'job_status' }]);
   // GitHub search: "where is the Astranova website code", "which repo has the login page", "find X in my GitHub".
@@ -125,6 +147,7 @@ function match(raw, name = 'Jarvis') {
   if ((m = t.match(/^(?:please )?(?:sort|tidy|tidy up|clean up|organi[sz]e)(?: up)? (?:my |the )?(downloads?|desktop|documents)(?: folder)?(?: (?:by|into) (type|month|date)s?)?$/i))) {
     return plan('', [{ type: 'file_sort', folder: m[1].toLowerCase().replace(/^download$/, 'downloads'), by: /month|date/i.test(m[2] || '') ? 'month' : 'type' }]);
   }
+  if ((m = t.match(/^(?:what'?s|what is|which is|tell me|say|show me)(?: me)? (?:the )?(?:full )?(?:name of )?(?:the )?(?:newest|latest|last|most recent) file(?: (?:in|on) (?:my |the )?(downloads?|desktop|documents)(?: folder)?)?$/i))) return plan('', [{ type: 'file_recent', folder: (m[1] || 'downloads').toLowerCase().replace(/^download$/, 'downloads'), count: 1 }]);
   if (/^what (?:did i|have i) download(?:ed)?(?: today)?$|^(?:any|show(?: me)?|what are(?: my)?) (?:new |recent |latest )?downloads(?: today)?$/i.test(t)) return plan('', [{ type: 'file_recent', folder: 'downloads', days: 1 }]);
   // Lead finder (#26): "find 10 leads for dentists in Hyderabad", "import the leads I downloaded", "how are my leads".
   if ((m = t.match(/^(?:please )?(?:find|get|search|pull)(?: me)?(?: (\d{1,2}))?(?: new| more| fresh)? (?:sales )?leads? (?:for|in|of|from) (.{3,80})$/i))) return plan('Asking Astra Intelligence.', [{ type: 'lead_find', query: m[2].replace(/^astra intelligence\s*(for|about)?\s*/i, ''), count: Number(m[1]) || 10 }]);
