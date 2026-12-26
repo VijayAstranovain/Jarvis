@@ -14,7 +14,7 @@
   function draw() {
     if (heat > 0.05) step(); if (!drag && !still) ay += 0.0012;
     const cx = W / 2, cy = H / 2, S = Math.min(W, H) / 760 * zoom, ca = Math.cos(ay), sa = Math.sin(ay), cb = Math.cos(ax), sb = Math.sin(ax), any = lit.size > 0;
-    at = N.map(p => { const x = p.x * ca - p.z * sa, z = p.x * sa + p.z * ca, y = p.y * cb - z * sb, zz = p.y * sb + z * cb, k = 700 / (700 + zz); return { x: cx + x * k * S, y: cy + y * k * S, k, z: zz, p }; });
+    at = N.map(p => { p.f = (p.f || 1) + ((lit.has(p.id) ? 0.45 : 1) - (p.f || 1)) * (still ? 1 : 0.06); const X = p.x * p.f, Y = p.y * p.f, Z = p.z * p.f, x = X * ca - Z * sa, z = X * sa + Z * ca, y = Y * cb - z * sb, zz = Y * sb + z * cb, k = 700 / (700 + zz); return { x: cx + x * k * S, y: cy + y * k * S, k, z: zz, p }; });
     g.clearRect(0, 0, W, H); g.lineWidth = 1;
     for (const [a, b] of L) { const on = lit.has(a) && lit.has(b); g.strokeStyle = on ? 'rgba(234,244,255,.55)' : any ? 'rgba(120,150,180,.05)' : 'rgba(120,150,180,.16)'; g.beginPath(); g.moveTo(at[a].x, at[a].y); g.lineTo(at[b].x, at[b].y); g.stroke(); }
     for (const o of [...at].sort((a, b) => b.z - a.z)) { const on = lit.has(o.p.id), r = (on ? 7 : 3.4) * o.k * Math.sqrt(S); g.globalAlpha = any && !on ? 0.18 : Math.max(0.35, Math.min(1, o.k)); g.fillStyle = (C[o.p.kind] || C.file)[1]; g.beginPath(); g.arc(o.x, o.y, Math.max(1, r), 0, 7); g.fill(); }

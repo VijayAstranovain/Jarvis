@@ -19,7 +19,7 @@ function readFolder(dir, kind, { max = 250 } = {}) {
 function build(items, { max = 900 } = {}) {
   const nodes = items.filter(i => i && i.label).slice(-max).map((n, id) => ({ id, kind: n.kind, label: clip(n.label, 90), text: clip(n.text || '', 600), path: n.path || '' }));
   const idx = new Map(); nodes.forEach(n => new Set(tokens(`${n.label} ${n.text}`)).forEach(w => { if (w.length > 2) { if (!idx.has(w)) idx.set(w, []); idx.get(w).push(n.id); } }));
-  const w2 = new Map(); for (const ids of idx.values()) { if (ids.length < 2 || ids.length > Math.max(6, nodes.length * 0.06)) continue; for (let i = 0; i < ids.length && i < 14; i++) for (let j = i + 1; j < ids.length && j < 14; j++) { const k = ids[i] + '-' + ids[j]; w2.set(k, (w2.get(k) || 0) + 1 / ids.length); } }
+  const w2 = new Map(); for (const ids of idx.values()) { if (ids.length < 2 || ids.length > Math.max(16, nodes.length * 0.06)) continue; for (let i = 0; i < ids.length && i < 14; i++) for (let j = i + 1; j < ids.length && j < 14; j++) { const k = ids[i] + '-' + ids[j]; w2.set(k, (w2.get(k) || 0) + 1 / ids.length); } }
   const deg = {}, links = []; for (const [k] of [...w2].sort((a, b) => b[1] - a[1])) { const [a, b] = k.split('-').map(Number); if ((deg[a] || 0) >= 5 || (deg[b] || 0) >= 5) continue; deg[a] = (deg[a] || 0) + 1; deg[b] = (deg[b] || 0) + 1; links.push([a, b]); if (links.length > 2200) break; }
   return { nodes, links };
 }

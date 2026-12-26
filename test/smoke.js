@@ -330,7 +330,7 @@ public class SmokeForm : Form {
       await shot(M.liveWindow(), 'live-page'); M.liveWindow().close();
       ok((await M.view('<!doctype html><html><head></head><body><script>nope()<\/script></body></html>', 'x')).some(e => /nope/.test(e)), 'a fault in a live page is seen, so he can repair it'); M.liveWindow().close();
       const nd = path.join(filesHome, 'Documents', 'Jarvis', 'notes'); fs.mkdirSync(nd, { recursive: true }); for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(nd, `note-${i}.md`), i % 4 ? `Clinic marketing plan part ${i}` : `RankPulse pricing idea ${i}`);
-      const line = await J.execute({ type: 'map_show', about: 'RankPulse' }); ok(/^\d+ things about RankPulse, lit up/.test(line), 'the memory map opens and lights up what he asked (' + line + ')'); await wait(1500); await shot(M.mapWindow(), 'memory-map'); M.mapWindow().close();
+      const line = await J.execute({ type: 'map_show', about: 'RankPulse' }); ok(/^\d+ things about RankPulse, lit up/.test(line), 'the memory map opens and lights up what he asked (' + line + ')'); await wait(2500); await shot(M.mapWindow(), 'memory-map'); M.mapWindow().close();
       const R = require('../src/recording'), f = path.join(out, 'call.wav'); fs.writeFileSync(f, R.wav(Float32Array.from({ length: 16000 * 5 }, (_, i) => Math.sin(i / 6) * 0.4)));
       const d = await M.decode(f), pcm = await d.piece(1, 2); await d.close(); ok(Math.abs(d.seconds - 5) < 0.1 && Math.abs(pcm.length - 32000) < 20 && !R.silent(pcm), 'the sound of a recording is read in pieces (' + d.seconds + ' s, ' + pcm.length + ')');
       const ow = BrowserWindow.getAllWindows().find(w => /index\.html/.test(w.webContents.getURL()));
