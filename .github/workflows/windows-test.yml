@@ -12,7 +12,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,9 +69,9 @@ jobs:
             Start-Sleep 3
             $log = 'test-smoke.log'
             $p = Start-Process -FilePath node_modules\electron\dist\electron.exe -ArgumentList 'test/smoke.js' -RedirectStandardOutput $log -RedirectStandardError 'test-smoke.err' -PassThru
-            # Wait for the app itself only (helper PowerShell windows it started may linger), at most 17 minutes.
-            Wait-Process -Id $p.Id -Timeout 1020 -ErrorAction SilentlyContinue
-            if (-not $p.HasExited) { Write-Output 'FAIL the app did not finish its checks in 17 minutes'; Stop-Process -Id $p.Id -Force }
+            # Wait for the app itself only (helper PowerShell windows it started may linger), at most 23 minutes.
+            Wait-Process -Id $p.Id -Timeout 1380 -ErrorAction SilentlyContinue
+            if (-not $p.HasExited) { Write-Output 'FAIL the app did not finish its checks in 23 minutes'; Stop-Process -Id $p.Id -Force }
             Write-Output "=== smoke run $attempt ==="
             Get-Content $log
             Get-Content test/out/smoke.txt -ErrorAction SilentlyContinue

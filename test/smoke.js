@@ -40,7 +40,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // A screenshot never blocks the checks (a machine with no visible desktop may not paint).
 const shot = async (w, name) => { try { const img = await Promise.race([w.webContents.capturePage(), wait(5000).then(() => null)]); if (img) fs.writeFileSync(path.join(out, name + '.png'), img.toPNG()); else say('NOTE no screenshot for ' + name); } catch (e) { say('NOTE screenshot failed: ' + e.message); } };
 
-setTimeout(() => { say('FAIL the checks took over 16 minutes'); app.exit(1); }, 960000);
+setTimeout(() => { say('FAIL the checks took over 22 minutes'); app.exit(1); }, 1320000);
 app.whenReady().then(async () => {
   say('NOTE app ready');
   try {
@@ -302,9 +302,41 @@ public class SmokeForm : Form {
           if (/took longer than/i.test(e.message)) say('NOTE OCR and saved login skipped: ' + e.message.slice(0, 120));
           else ok(false, 'OCR and saved login on a real window (' + e.message.slice(0, 160) + ')');
         }
+        // "Watch me do this": real keys and a real click on the form; the box, the text and the button are seen, a password box's text isn't.
+        try {
+          const M = J.more, r = J.realScreen(); await r.focus('Smoke test form'); const box = (await r.snapshot()).items.find(i => /Customer name/.test(i.label)); await r.type(box, '');
+          say('NOTE watching: ' + await J.execute({ type: 'watch_me', what: 'fill the form' })); for (let i = 0; i < 60 && !/watching him/.test(fs.readFileSync(path.join(__dirname, 'out', 'userdata', 'jarvis.log'), 'utf8')); i++) await wait(1000);
+          const sn = await r.snapshot(), eb = sn.items.find(i => /Customer name/.test(i.label)); await r.clickPx(eb.x, eb.y); await wait(500); await r.text('Mike Traders'); await wait(1200);
+          const bold = (await r.read()).find(w => /bold/i.test(w.text)); await r.clickPx(bold.x, bold.y); await wait(800);
+          const end = await M.during('Jarvis, got it'), l = M.hands.last(); say('NOTE taught: ' + end + ' ' + JSON.stringify(l));
+          ok(l && l.steps.some(s => /Customer name/i.test(s)) && l.steps.some(s => /Bold/i.test(s)) && !/Mike Traders/.test(JSON.stringify(l)), 'he learns a task by watching it once, and keeps the way, not the text');
+          const at = await J.execute({ type: 'point_at', what: 'the Bold button' }); ok(/Right there/.test(at), 'he points at a real button (' + at + ')');
+        } catch (e) { if (/took longer than/i.test(e.message)) say('NOTE learning by watching skipped: ' + e.message.slice(0, 120)); else ok(false, 'learning by watching on a real window (' + e.message.slice(0, 200) + ')'); }
+        finally { await J.more.during('cancel'); }
         try { process.kill(child.pid); } catch {}
         try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
       }
+    }
+    // 26 Dec: live pages (3D, locked in), the memory map, a recording's sound, the pointing arrow.
+    {
+      const J = global.jarvisSmoke, M = J.more;
+      const page = `<!doctype html><html><head><title>t</title></head><body style="margin:0"><script type="module">import * as THREE from 'three';
+        const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); document.body.append(r.domElement);
+        const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 50); c.position.z = 4; s.add(new THREE.HemisphereLight(0xffffff, 0x223344, 3)); s.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: 0xff7d5c }))); s.children[1].rotation.set(0.5, 0.7, 0); r.render(s, c);
+        window.leaks = []; for (const u of ['https://example.com/', 'file:///C:/Windows/win.ini', 'file:///etc/passwd']) fetch(u).then(() => window.leaks.push(u)).catch(() => {}); window.drawn = r.info.render.triangles;<\/script></body></html>`;
+      const errs = (await M.view(page, 'Smoke')).filter(e => !/Content Security Policy|Refused to connect|Failed to fetch|violates/i.test(e)), lw = M.liveWindow().webContents;
+      const gl = errs.some(e => /webgl/i.test(e));   // a test machine without any 3D drawing: said, not failed
+      if (gl) say('NOTE live page: no WebGL here: ' + errs[0]); else ok(await lw.executeJavaScript('window.drawn') === 12 && !errs.length, 'a live page draws in 3D (' + errs.join(' | ').slice(0, 200) + ')');
+      ok((await lw.executeJavaScript('JSON.stringify(window.leaks || [])')) === '[]' && await lw.executeJavaScript('typeof require + typeof window.jarvis + typeof window.acc') === 'undefinedundefinedundefined', 'a live page reaches neither the internet, his files nor Jarvis');
+      await shot(M.liveWindow(), 'live-page'); M.liveWindow().close();
+      ok((await M.view('<!doctype html><html><head></head><body><script>nope()<\/script></body></html>', 'x')).some(e => /nope/.test(e)), 'a fault in a live page is seen, so he can repair it'); M.liveWindow().close();
+      const nd = path.join(filesHome, 'Documents', 'Jarvis', 'notes'); fs.mkdirSync(nd, { recursive: true }); for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(nd, `note-${i}.md`), i % 4 ? `Clinic marketing plan part ${i}` : `RankPulse pricing idea ${i}`);
+      const line = await J.execute({ type: 'map_show', about: 'RankPulse' }); ok(/^\d+ things about RankPulse, lit up/.test(line), 'the memory map opens and lights up what he asked (' + line + ')'); await wait(2500); await shot(M.mapWindow(), 'memory-map'); M.mapWindow().close();
+      const R = require('../src/recording'), f = path.join(out, 'call.wav'); fs.writeFileSync(f, R.wav(Float32Array.from({ length: 16000 * 5 }, (_, i) => Math.sin(i / 6) * 0.4)));
+      const d = await M.decode(f), pcm = await d.piece(1, 2); await d.close(); ok(Math.abs(d.seconds - 5) < 0.1 && Math.abs(pcm.length - 32000) < 20 && !R.silent(pcm), 'the sound of a recording is read in pieces (' + d.seconds + ' s, ' + pcm.length + ')');
+      const ow = BrowserWindow.getAllWindows().find(w => /index\.html/.test(w.webContents.getURL()));
+      ow.webContents.send('point', { x: 300, y: 260, label: 'Mute button' }); await wait(500); ok(await ow.webContents.executeJavaScript(`document.querySelectorAll('.spot').length === 1 && /Mute button/.test(document.querySelector('.spot').textContent)`), 'the arrow points at a place on the screen'); await shot(ow, 'pointing');
+      ok(/45 minutes on the proposal/.test(await J.execute({ type: 'focus_start', minutes: 45, topic: 'the proposal' })) && /I've stopped/.test(await J.execute({ type: 'focus_stop' })), 'focus time starts and stops');
     }
     // His ears: the overlay said it was ready, and was then told to listen (some starts lost that, and he was deaf).
     { let l = ''; try { l = fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8'); } catch {} ok(/overlay is ready/.test(l), 'the overlay reports that it is listening after start-up'); }

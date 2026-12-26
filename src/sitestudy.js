@@ -1,0 +1,25 @@
+// "How is this website built?" (26 Dec): reads the page any visitor gets and says what it is made of: the parts in order,
+// the colours and letters, the tools behind it, how it sells. For learning from it, and for building his own.
+const TOOLS = [['WordPress', /wp-content|wp-includes/i], ['Shopify', /cdn\.shopify|myshopify/i], ['Wix', /wixstatic|wix\.com/i], ['Webflow', /webflow/i], ['Framer', /framerusercontent|framer\.com/i], ['Squarespace', /squarespace/i], ['Next.js', /\/_next\//], ['Nuxt', /\/_nuxt\//], ['Gatsby', /___gatsby/], ['React', /react(?:-dom)?(?:\.production)?[.@/]|data-reactroot/i], ['Vue', /vue(?:\.runtime)?[.@/]|data-v-[0-9a-f]{6,}/i], ['Elementor', /elementor/i], ['Tailwind', /tailwind|class="[^"]*\b(?:flex|grid) [^"]*\b(?:px|py|mt|gap)-\d/i], ['Bootstrap', /bootstrap/i], ['GSAP animation', /gsap|scrolltrigger/i], ['three.js 3D', /three(?:\.module|\.min)?\.js/i], ['Lottie', /lottie/i],
+  ['Google Analytics', /gtag\(|google-analytics|googletagmanager/i], ['Meta Pixel', /connect\.facebook\.net|fbq\(/i], ['Hotjar', /hotjar/i], ['Microsoft Clarity', /clarity\.ms/i], ['HubSpot', /hs-scripts|hubspot/i], ['Razorpay', /razorpay/i], ['Stripe', /js\.stripe/i], ['Intercom', /intercom/i], ['Tawk chat', /tawk\.to/i], ['WhatsApp button', /wa\.me|api\.whatsapp/i], ['Calendly', /calendly/i], ['Cloudflare', /cdn-cgi|cloudflare/i]];
+const strip = h => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/\s+/g, ' ').trim();
+const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const top = (l, n) => { const c = {}; l.forEach(x => { c[x] = (c[x] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]); };
+function study(html, css = '', url = '') {
+  const body = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '), look = css + (html.match(/<style[\s\S]*?<\/style>/gi) || []).join(' ') + (html.match(/style="[^"]*"/gi) || []).join(' ');
+  const grab = (rx, n = 40) => [...body.matchAll(rx)].map(m => strip(m[m.length - 1])).filter(t => t.length > 1 && t.length < 160).slice(0, n);
+  const hex = c => { let h = c.toLowerCase(); if (h.length === 4) h = '#' + [...h.slice(1)].map(x => x + x).join(''); return h; };
+  return { url, title: strip((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]), about: strip((html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i) || [])[1]),
+    parts: grab(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi, 40), buttons: [...new Set(grab(/<(?:a|button)[^>]*(?:class="[^"]*(?:btn|button|cta)[^"]*"|type="submit")[^>]*>([\s\S]*?)<\/(?:a|button)>/gi, 30))].slice(0, 12), menu: [...new Set(grab(/<nav[\s\S]*?<\/nav>/gi, 1).length ? [...(body.match(/<nav[\s\S]*?<\/nav>/i) || [''])[0].matchAll(/<a[^>]*>([\s\S]*?)<\/a>/gi)].map(m => strip(m[1])) : [])].filter(Boolean).slice(0, 12),
+    colours: top((look.match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi) || []).map(hex), 8), fonts: top([...look.matchAll(/font-family\s*:\s*([^;}]{1,200})/gi)].map(m => m[1].split(',')[0].replace(/['"]/g, '').trim()).filter(f => f && !/^(inherit|var\(|sans-serif|serif|monospace|initial)/i.test(f)), 5),
+    tools: TOOLS.filter(([, rx]) => rx.test(html)).map(x => x[0]), forms: (body.match(/<form\b/gi) || []).length, pictures: (body.match(/<img\b/gi) || []).length, videos: (body.match(/<video\b|youtube\.com\/embed|player\.vimeo/gi) || []).length, text: clip(strip(body), 7000) };
+}
+const asText = s => [`Website: ${s.url}`, `Title: ${s.title}`, s.about && `About: ${s.about}`, `Built with (seen in the page): ${s.tools.join(', ') || 'nothing I recognise'}`, `Menu: ${s.menu.join(' · ') || 'none found'}`, `Headings in order: ${s.parts.join(' | ') || 'none (the page may be drawn by scripts)'}`, `Buttons: ${s.buttons.join(' · ') || 'none found'}`, `Colours used most: ${s.colours.join(' ') || 'unknown'}`, `Fonts: ${s.fonts.join(', ') || 'unknown'}`, `Forms ${s.forms}, pictures ${s.pictures}, videos ${s.videos}`].filter(Boolean).join('\n');
+async function read(input, { siteOf, fetchImpl = fetch, timeoutMs = 15000 }) {
+  const site = siteOf(input); if (!site) throw new Error('Which website, sir?');
+  const url = typeof site === 'string' ? site : site.url, get = async u => { const r = await fetchImpl(u, { signal: AbortSignal.timeout(timeoutMs), headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Jarvis' } }); if (!r.ok) throw new Error(`the site answered ${r.status}`); return { text: (await r.text()).slice(0, 3e6), url: r.url || u }; };
+  const page = await get(url), here = new URL(page.url); let css = '';
+  for (const m of [...page.text.matchAll(/<link[^>]+rel=["']?stylesheet["']?[^>]*>/gi)].slice(0, 4)) { const h = (m[0].match(/href=["']([^"']+)/i) || [])[1]; if (!h) continue; try { const u = new URL(h.replace(/&amp;/g, '&'), here); if (u.host === here.host || /cdn|static|assets|fonts\.googleapis/.test(u.host)) css += (await get(u.href)).text; } catch {} }
+  return study(page.text, css, page.url);
+}
+module.exports = { study, asText, read };

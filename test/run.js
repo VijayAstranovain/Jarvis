@@ -3641,7 +3641,7 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
     assert.match(out, /Stopped: you moved the pointer into a corner\. One step done\./); assert.deepEqual(scr.did, ['Bold']);
     state = 'moved'; scr.did.length = 0; const asked = [];
     const out2 = await S.operate({ goal: 'bold' }, { screen: scr, guard: { ...guard, check: () => state, reset: () => {} }, think: async () => '{"do":"click","ref":1}', approve: async (t, short) => { asked.push(short); return false; }, askEach: false });
-    assert.equal(out2, 'Okay, you have it. I stopped.'); assert.deepEqual(asked, ['carry on']); assert.deepEqual(scr.did, []);
+    assert.match(out2, /^All yours/); assert.deepEqual(asked, ['carry on']); assert.deepEqual(scr.did, []);
     const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     assert.match(m, /function mouseGuard\(\)/); assert.match(m, /screen: scr \|\| realScreen\(\), guard,/); assert.match(m, /function gridded\(jpeg\)/);
     assert.match(S.SCREEN_PS.clickAt(500, 250), /PrimaryScreen\.Bounds/); assert.match(S.SCREEN_PS.clickAt(5000, -3), /\* 1000 \/ 1000.*\* 0 \/ 1000/s);
@@ -4046,6 +4046,68 @@ asyncTests.push(['new software: a new project starts, and each part builds on th
   assert.ok(fs.existsSync(path.join(root, 'gym-booking-app', 'part1.txt')) && fs.existsSync(path.join(root, 'gym-booking-app', 'part2.txt')));
 }]);
 
+// 26 Dec: "I need all the things" the other builders' assistants do.
+const lessonEvents = [{ t: 'click', app: 'tally', title: 'Invoice', label: 'New', kind: 'button' }, { t: 'type', app: 'tally', title: 'Invoice', label: 'Customer name', value: 'Secret Client Pvt' }, { t: 'note', text: 'this is where the amount goes' }, { t: 'type', app: 'tally', title: 'Invoice', label: 'Password', secret: true }, { t: 'key', app: 'tally', title: 'Invoice', combo: 'enter' }, { t: 'click', app: 'tally', title: 'Invoice', label: 'Send', kind: 'button' }];
+test('watch me do this: the way is kept, what he typed is not', () => {
+  const H = require('../src/hands'), file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hands-')), 'taught.json'), h = H.createHands({ file });
+  assert.match(H.lessonPrompt(lessonEvents, 'make an invoice', 'Vijay'), /Type “Secret Client Pvt” into “Customer name”[\s\S]*he said: “this is where the amount goes”[\s\S]*typed a password into “Password” himself/);
+  const p = H.plainLesson(lessonEvents, 'make an invoice'); assert.deepEqual(p.inputs, ['customer name']); assert.equal(p.app, 'tally'); assert.doesNotMatch(JSON.stringify(p), /Secret Client/);
+  h.teach({ ...p, did: H.didOf(lessonEvents) }); assert.deepEqual(h.last().did, ['Send']); assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Secret Client/);
+  const again = H.createHands({ file }); assert.equal(again.find('make the invoice for Mike, 2500').name, 'make an invoice'); assert.equal(again.find('open chrome'), null); assert.match(again.line(), /“make an invoice” \(needs customer name\)/);
+  assert.equal(H.parseLesson('Here: {"name":"make an invoice","app":"tally","steps":["Click “New”"],"inputs":["client"]}').steps.length, 1); assert.equal(H.parseLesson('sorry'), null);
+  for (const s of ['got it', "that's it", 'okay, done', 'finished', 'got it, Jarvis']) assert.ok(H.END.test(s), s);
+  for (const s of ['the client goes here', 'done means approved in this sheet', 'then I press save']) assert.ok(!H.END.test(s), s);
+  assert.equal(again.forget('make an invoice'), 'make an invoice'); assert.equal(again.last(), null);
+});
+test('a screen task that worked is remembered without what was typed; a failed one is not', () => {
+  const H = require('../src/hands'), h = H.createHands({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hands-')), 't.json') });
+  assert.equal(h.learn('set the GST rate', 'tally', ['Clicked “Rate”', 'Click “Save” failed: gone']), null);
+  h.learn('set the GST rate to 18', 'tally', ['Clicked “Rate”', 'Typed “18” into “GST rate”', 'Pressed enter']);
+  assert.match(H.hint(h.find('set the GST rate to 12', 'tally')), /worked:\n1\. Click “Rate”\n2\. Type the text into “GST rate”\n3\. Press enter/); assert.equal(h.find('set the GST rate to 12', 'excel'), null);
+});
+asyncTests.push(['screen work: follows the shown way, says each step, holds on wait, gives him the mouse and goes on', async () => {
+  const { operate } = require('../src/screen'); const did = [], said = [], prompts = []; let ended = null, held = 0, take = false;
+  const scr = { focus: async () => {}, snapshot: async () => ({ title: 'Invoice', app: 'tally', items: [{ ref: 1, kind: 'button', label: 'New', x: 1, y: 1, enabled: true }] }), click: async i => did.push(i.label), show: () => {}, settle: async () => { take = did.length >= 1; } };
+  const run = before => operate({ goal: 'make an invoice', app: 'tally' }, { screen: scr, askEach: false, approve: async () => true, how: 'He showed you how he does this:\n1. Click “New”', before, think: async p => { prompts.push(p); return did.length >= 2 ? '{"do":"done","answer":"Made it."}' : '{"do":"click","ref":1,"say":"Opening a new invoice"}'; }, tell: t => said.push(t), pause: async () => { held++; }, taken: () => take, onEnd: e => { ended = e; } });
+  assert.match(await run([]), /^All yours, sir/); assert.deepEqual(did, ['New']); assert.deepEqual(said, ['Opening a new invoice']); assert.ok(held >= 2); assert.equal(ended.done, false); assert.match(prompts[0], /He showed you how he does this/);
+  scr.settle = async () => {}; take = false; assert.equal(await run(ended.history), 'Made it.'); assert.equal(ended.done, true); assert.match(prompts[1], /1\. Clicked “New”/);
+}]);
+test('his brain, his humour and saying the steps change by voice', () => {
+  const k = require('../src/knobs'), { match } = require('../src/intents'), ty = s => { const p = match(s, 'Jarvis'); return p ? p.actions[0].type : null; };
+  assert.equal(k.brainOf('the local model'), 'local'); assert.equal(k.brainOf('ChatGPT'), 'codex'); assert.equal(k.brainOf('banana'), ''); assert.match(k.missing('groq', {}), /Groq key/); assert.equal(k.missing('groq', { groqApiKey: 'x' }), '');
+  assert.equal(k.level('65'), 65); assert.equal(k.level('more', 60), 85); assert.equal(k.level('off'), 0); assert.equal(k.level('999'), 100); assert.equal(k.level('what'), null); assert.equal(k.humourLine(60), ''); assert.match(k.humourLine(0), /no jokes/); assert.match(k.humourLine(90), /playful/);
+  assert.equal(ty('switch your brain to Groq'), 'set_brain'); assert.equal(ty('switch to chatgpt'), null); assert.equal(ty('humour to 65 percent'), 'set_humour'); assert.equal(ty('stop joking'), 'set_humour'); assert.equal(ty('work quietly'), 'set_narrate');
+  assert.equal(ty('watch me do this'), 'watch_me'); assert.equal(ty('watch this'), null); assert.equal(ty('your turn, for Mike'), 'do_taught'); assert.equal(ty('where is the mute button?'), 'point_at'); assert.equal(ty('focus on me'), null); assert.equal(ty('focus on the proposal for 45 minutes'), 'focus_start'); assert.equal(ty('pull up everything about RankPulse'), 'map_show');
+});
+asyncTests.push(['focus time: a nudge when he drifts, none when the topic is that site, and how it went', async () => {
+  const { createFocus, drifted } = require('../src/focus'); let t = 0, w = { app: 'code', title: 'main.js' }; const said = [];
+  const f = createFocus({ now: () => t, timer: () => 0, clear: () => {}, front: async () => w, say: async x => said.push(x) });
+  assert.match(f.start({ minutes: 30, topic: 'the proposal' }), /30 minutes on the proposal/); for (let i = 0; i < 4; i++) { t += 15000; await f.tick(); } assert.equal(said.length, 0);
+  w = { app: 'chrome', title: 'Cat videos - YouTube' }; for (let i = 0; i < 8; i++) { t += 15000; await f.tick(); } assert.equal(said.length, 1); assert.match(said[0], /YouTube/); assert.match(said[0], /proposal/);
+  w = { app: 'winword', title: 'Proposal' }; t = 30 * 60000; await f.tick(); assert.match(said[1], /^Time\. 30 minutes done, sir: 28 minutes on the proposal, about 2 minutes on other things/); assert.ok(!f.on());
+  assert.ok(!drifted({ title: 'YouTube Studio' }, 'my YouTube channel'));
+}]);
+test('the memory map joins what belongs together and finds a subject', () => {
+  const m = require('../src/brainmap'), map = m.build([{ kind: 'fact', label: 'RankPulse is his SEO product' }, { kind: 'note', label: 'RankPulse launch', text: 'pricing for clinics' }, { kind: 'person', label: 'Janu', text: 'Janu, his wife' }, ...Array.from({ length: 30 }, (_, i) => ({ kind: 'day', label: `Day ${i}`, text: `something ${i} else` }))]);
+  assert.ok(map.links.some(([a, b]) => a === 0 && b === 1)); assert.deepEqual(m.matches(map, 'rankpulse').sort(), [0, 1]); assert.deepEqual(m.matches(map, 'spaceship'), []);
+});
+asyncTests.push(['live pages: locked in, repaired once, changed on his word', async () => {
+  const L = require('../src/livebuild'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-')), page = t => `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src *"><title>${t}</title></head><body>x</body></html>`;
+  const k = L.locked(page('a'), 'jarvislive://page/three.js'); assert.equal(k.match(/Content-Security-Policy/g).length, 1); assert.match(k, /default-src 'none'/); assert.throws(() => L.takeHtml('<!doctype html><html><body>half'), /unfinished/);
+  const asked = []; let bad = true; const l = L.createLive({ dir, view: async () => { const e = bad ? ['x is not defined'] : []; bad = false; return e; }, think: async p => { asked.push(p); return '```html\n' + page('p' + asked.length) + '\n```'; } });
+  assert.match(await l.make({ what: 'a volcano' }), /on your screen/); assert.match(asked[1], /x is not defined/); assert.match(fs.readFileSync(path.join(dir, 'V1.html'), 'utf8'), /p2/);
+  assert.match(await l.change({ how: 'slower lava' }), /Changed/); assert.match(asked[2], /slower lava[\s\S]*p2/); assert.match(fs.readFileSync(path.join(dir, 'V1.html'), 'utf8'), /p3/);
+}]);
+asyncTests.push(['a recording: heard in pieces, silence skipped, notes with times', async () => {
+  const R = require('../src/recording'), loud = n => Float32Array.from({ length: n }, (_, i) => Math.sin(i / 5) * 0.3); let saved = '', heard = 0, closed = false;
+  const out = await R.go({ file: 'C:\\calls\\Ravi.mp4', question: 'did he agree?', decode: async () => ({ seconds: 600, piece: async t => t === 240 ? new Float32Array(1000) : loud(1000), close: async () => { closed = true; } }), transcribe: async b => { assert.equal(b.toString('latin1', 0, 4), 'RIFF'); return `part ${++heard}`; }, complete: async p => /out loud/.test(p) ? 'He agreed.' : (assert.match(p, /\[0:00\] part 1[\s\S]*\[8:00\] part 2/), '## In short\nYes'), save: t => { saved = t; } });
+  assert.match(out, /^He agreed\./); assert.equal(heard, 2); assert.ok(closed); assert.match(saved, /Every word[\s\S]*part 2/);
+}]);
+test('a website taken apart: tools, parts, colours, letters', () => {
+  const s = require('../src/sitestudy').study('<title>Acme</title><meta name="description" content="Homes"><nav><a href="/">Home</a><a>Plots</a></nav><h1>Live well</h1><h2>Our plots</h2><a class="btn cta" href="#">Book a visit</a><script src="/_next/static/a.js"></script><form></form>', 'body{color:#ABC;font-family:"Urbanist",sans-serif}h1{color:#aabbcc;background:#112233}', 'https://acme.in/');
+  assert.deepEqual(s.parts, ['Live well', 'Our plots']); assert.deepEqual(s.menu, ['Home', 'Plots']); assert.deepEqual(s.buttons, ['Book a visit']); assert.equal(s.colours[0], '#aabbcc'); assert.deepEqual(s.fonts, ['Urbanist']); assert.deepEqual(s.tools, ['Next.js']); assert.equal(s.forms, 1);
+});
+
 // 26 Dec, his own log: the voice was matched (0.7) while Jarvis said he has no voice profile and stores no faces.
 test('he knows what he knows: voice and face questions are answered from what is saved', () => {
   const { match } = require('../src/intents'); const ty = s => { const p = match(s, 'Jarvis'); return p ? p.actions.map(a => a.type).join('+') : null; };
@@ -4076,6 +4138,14 @@ asyncTests.push(['Azure credits: the real number, or where to see it, never a gu
   const az = require('../src/services/azure'), token = async () => 't';
   const get = async u => /balanceSummary/.test(u) ? { properties: { balanceSummary: { estimatedBalance: { currency: 'USD', value: 996.13 } } } } : /billingProfiles/.test(u) ? { value: [{ id: '/b/1/billingProfiles/2', name: '2', properties: { displayName: 'Astranova' } }] } : { value: [{ id: '/b/1' }] };
   assert.deepEqual(await az.credits('s', { token, get }), [{ name: 'Astranova', value: 996.13, currency: 'USD' }]); assert.deepEqual(await az.credits('s', { token, get: async () => ({ value: [] }) }), []);
+}]);
+
+asyncTests.push(['Azure: several questions in one sentence are all answered, and who has access', async () => {
+  const { match } = require('../src/intents'), ty = s => match(s, 'Jarvis').actions.map(a => a.type).join('+');
+  assert.equal(ty('Jarvis check checking the azure how many credits left for the total account and who has access to these hours and how many apps are there in a summary'), 'azure_credits+azure_access+azure_overview');
+  assert.equal(ty('So how many total credits are remaining for this Azure account where we got startup credits?'), 'azure_credits'); assert.equal(ty('who has access to my Azure?'), 'azure_access'); assert.equal(ty('is my Azure site up?'), 'azure_overview');
+  const l = await require('../src/services/azure').access('s', { run: async () => [{ principalName: 'a@x.com', principalType: 'User', roleDefinitionName: 'Owner' }, { principalName: 'a@x.com', principalType: 'User', roleDefinitionName: 'Reader' }, { principalType: 'ServicePrincipal', roleDefinitionName: 'Contributor' }] });
+  assert.deepEqual(l[0], { who: 'a@x.com', type: 'User', roles: ['Owner', 'Reader'] }); assert.equal(l.length, 2);
 }]);
 
 (async () => {
