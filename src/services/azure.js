@@ -17,9 +17,43 @@ function az(args, timeout = 60000) {
 }
 
 // Opens a window where you sign in (installs the Azure CLI first if needed).
-function signIn() {
-  const script = "if (-not (Get-Command az -ErrorAction SilentlyContinue)) { Write-Host 'Installing the Azure CLI...' -ForegroundColor Cyan; winget install -e --id Microsoft.AzureCLI --accept-source-agreements --accept-package-agreements; $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') }; Write-Host 'Sign in with your Azure account in the browser. Run this again to add another account.' -ForegroundColor Cyan; az login; Write-Host 'Done. Go back to Jarvis and press Refresh subscriptions.' -ForegroundColor Green";
-  spawn('cmd.exe', ['/c', 'start', '""', 'powershell', '-NoExit', '-Command', script], { windowsHide: true, detached: true }).unref();
+// Windows likes to hand the CLI an old, expired sign-in (AADSTS50132, 26 Dec), so the browser is used instead of it, as
+// Microsoft advises. The result is tested for real, the known tenants are tried one by one, and "Done" is only said when it is.
+function signInScript(tenants = []) {
+  const ids = [...new Set(tenants)].filter(t => /^[0-9a-f-]{36}$/i.test(t)).map(t => `'${t}'`).join(',');
+  return ["if (-not (Get-Command az -ErrorAction SilentlyContinue)) { Write-Host 'Installing the Azure CLI...' -ForegroundColor Cyan; winget install -e --id Microsoft.AzureCLI --accept-source-agreements --accept-package-agreements; $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') }",
+    "Write-Host 'Sign in with your Azure account in the browser page that opens. Run this again to add another account.' -ForegroundColor Cyan",
+    "az config set core.enable_broker_on_windows=false --only-show-errors",
+    "function Test-SignIn { az account get-access-token --output none --only-show-errors 2>$null; $LASTEXITCODE -eq 0 }",
+    // What Azure says is shown and read: it names the directory that wants the second step (AADSTS50076, 26 Dec), and only
+    // signing in straight to that directory brings up the phone approval.
+    "$said = @(); az login 2>&1 | ForEach-Object { $l = $_.ToString(); Write-Host $l; $said += $l }; $ok = ($LASTEXITCODE -eq 0) -and (Test-SignIn)",
+    `$dirs = @(${ids}) + @([regex]::Matches(($said -join ' '), 'against tenant ([0-9a-fA-F-]{36})') | ForEach-Object { $_.Groups[1].Value }) | Select-Object -Unique`,
+    "foreach ($t in $dirs) { if ($ok) { break }; Write-Host 'One more step: sign in again and approve it on your phone or type the code...' -ForegroundColor Cyan; az login --tenant $t; $ok = ($LASTEXITCODE -eq 0) -and (Test-SignIn) }",
+    "if ($ok) { Write-Host 'Done. Go back to Jarvis and press Choose subscriptions.' -ForegroundColor Green } else { Write-Host 'The sign-in did not work. Close this window and press Sign in to Azure again, with the account that owns the subscription.' -ForegroundColor Red }"].join('; ');
+}
+async function signIn(tenants = []) {
+  const known = (await subscriptions().catch(() => [])).map(s => s.tenantId).filter(Boolean);
+  const file = require('path').join(require('os').tmpdir(), 'jarvis-azure-sign-in.ps1');
+  require('fs').writeFileSync(file, '\ufeff' + signInScript([...tenants, ...known]));
+  spawn('cmd.exe', ['/c', 'start', '""', 'powershell', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, detached: true }).unref();
+}
+// The CLI lists subscriptions from its notes even when the sign-in is dead: only a fresh token proves it works.
+const check = async sub => { const t = await az(['account', 'get-access-token', '--subscription', sub]); if (!t || !t.accessToken) throw new Error('Azure sign-in has expired. Choose "Sign in to Azure" in the Accounts window.'); return t.accessToken; };
+
+// Credits left, where Azure tells (accounts with a Microsoft Customer Agreement). Never a guess.
+async function credits(sub, { token = check, get = (url, t) => fetch(url, { headers: { authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(30000) }).then(r => r.status === 204 ? null : r.ok ? r.json() : Promise.reject(new Error('Azure said ' + r.status))) } = {}) {
+  const t = await token(sub), base = 'https://management.azure.com', out = [];
+  const accs = ((await get(`${base}/providers/Microsoft.Billing/billingAccounts?api-version=2024-04-01`, t)) || {}).value || [];
+  for (const a of accs) {
+    const profiles = ((await get(`${base}${a.id}/billingProfiles?api-version=2024-04-01`, t).catch(() => null)) || {}).value || [];
+    for (const p of profiles) {
+      const b = (((await get(`${base}${p.id}/providers/Microsoft.Consumption/credits/balanceSummary?api-version=2024-08-01`, t).catch(() => null)) || {}).properties || {}).balanceSummary;
+      const v = b && (b.estimatedBalance || b.currentBalance);
+      if (v && typeof v.value === 'number') out.push({ name: (p.properties || {}).displayName || p.name, value: v.value, currency: v.currency || 'USD' });
+    }
+  }
+  return out;
 }
 
 async function subscriptions() {
@@ -50,4 +84,4 @@ async function act(sub, { kind, group, name }) {
   return `${kind.replace('_', ' ')} done for ${name}.`;
 }
 
-module.exports = { signIn, subscriptions, overview, act, ACTIONS };
+module.exports = { signIn, signInScript, check, credits, subscriptions, overview, act, ACTIONS };

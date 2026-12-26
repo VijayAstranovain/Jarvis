@@ -22,7 +22,9 @@ function createTurnGate({ windowMs = 6000, now = () => Date.now() } = {}) {
       if (!t) return true;
       const at = now();
       const dup = last && last.via !== via && at - last.at < windowMs && overlap(last.text, t) >= 0.6;
-      if (dup) return false;
+      // Two recorders sent the same sentence at the same moment (26 Dec: the credits question was done twice).
+      const twin = last && last.via === via && at - last.at < 3000 && t.split(/\s+/).length >= 3 && overlap(last.text, t) >= 0.85;
+      if (dup || twin) return false;
       last = { text: t, at, via };
       return true;
     },

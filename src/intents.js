@@ -32,6 +32,7 @@ function match(raw, name = 'Jarvis') {
   const t = String(raw || '').trim().replace(new RegExp(`^(hey |ok |okay |hi )?(jarvis|${who})[,.!]?\\s*`, 'i'), '').replace(/[.!?]+$/, '');
   if (!t || t.length > 120) return null;
   let m;
+  if (/\bazure\b/i.test(t) && /\b(credits?|balance)\b/i.test(t)) return plan('Checking your Azure credits.', [{ type: 'azure_credits', account: 'all' }]);
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
   // HR and recruiter (#33): "screen the CVs", "screen the resumes for the SEO role", "open H2's CV".
@@ -100,9 +101,14 @@ function match(raw, name = 'Jarvis') {
   if ((m = t.match(/^(?:please )?(?:cancel|stop) (?:the |that |my )?(.{4,60}?) (?:search|job|task|research)$/i))) return plan('', [{ type: 'job_cancel', which: m[1] }]);
   // Weather: the answer, not a page (24 Dec).
   if ((m = t.match(/^(?:what'?s|what is|how'?s|how is|tell me|check|read me|get)(?: me)? (?:the )?(?:current )?(?:weather|temperature)(?: like)?(?: (?:right )?now| today| tomorrow)?(?: (?:in|at|for) ([\p{L} .'-]{2,40}?))?(?: (?:right )?now| today| tomorrow)?$/iu))) return plan('', [{ type: 'weather', place: (m[1] || '').trim(), day: /tomorrow/i.test(t) ? 'tomorrow' : 'now' }]);
+  // His voice, his face, or both.
+  const LEARN = '(?:please )?(?:can you |could you )?(?:learn|remember|save|add|register|enroll?|record|recogni[sz]e)';
+  if (new RegExp(`^${LEARN} my (?:voice(?: profile)? and (?:my )?face|face and (?:my )?voice)(?: profile)?(?: now)?$`, 'i').test(t)) return plan('Look at the camera, sir. Hold still, this takes a few seconds.', [{ type: 'voice_learn' }, { type: 'face_learn' }]);
+  if (new RegExp(`^${LEARN} my voice(?: profile)?(?: now)?$`, 'i').test(t) && !/recogni/i.test(t)) return plan('', [{ type: 'voice_learn' }]);
+  if (/^(?:do|can|did|will) you (?:recogni[sz]e|know|identify|remember) my voice(?: now)?$|^whose voice is (?:this|it)$|^(?:is|have you) (?:my voice|got my voice) (?:saved|added|learned)$/i.test(t)) return plan('', [{ type: 'voice_who' }]);
   // His face.
   if (/^(?:please )?(?:can you )?(?:learn|remember|save|add|register|scan|memori[sz]e) my face(?: now)?$/i.test(t)) return plan('Look at the camera, sir. Hold still, this takes a few seconds.', [{ type: 'face_learn' }]);
-  if (/^(?:do|can) you (?:recogni[sz]e|know) (?:me|my face)(?: now)?$|^(?:recogni[sz]e|identify) (?:me|my face)$|^who am i$|^who(?:'s| is) (?:here|in front of you)$|^(?:do you know|tell me) who i am$/i.test(t)) return plan('', [{ type: 'face_who' }]);
+  if (/^(?:do|can) you (?:recogni[sz]e|know) (?:me|my face)(?: now)?$|^(?:recogni[sz]e|identify) (?:me|my face)$|^who (?:am i|i am)$|^(?:i (?:have )?(?:just )?added my face[.,]? )(?:just now[.,]? )?(?:who am i|do you (?:know|recogni[sz]e) me)$|^who(?:'s| is) (?:here|in front of you)$|^(?:do you know|tell me) who i am$/i.test(t)) return plan('', [{ type: 'face_who' }]);
   if ((m = t.match(/^(?:please )?(?:set|put|turn|change|make)(?: down| up)? (?:the |my )?(?:system |computer |pc )?volume(?: down| up)? (?:to |at )?(\d{1,3}) ?(?:%|percent)?$/i)) || (m = t.match(/^volume (\d{1,3}) ?(?:%|percent)?$/i))) return plan('', [{ type: 'media', cmd: 'volume_set', level: Number(m[1]) }]);
   if ((m = t.match(/^(?:please )?save (?:this|it|that|the|this file|that file|the file|this note|the note)(?: file| note| document)?(?: (?:to|on|in) (?:the |my )?(desktop|documents|downloads))? as (.{2,80}?)(?: (?:to|on|in) (?:the |my )?(desktop|documents|downloads))?$/i))) return plan('', [{ type: 'save_file', name: m[2], folder: (m[1] || m[3] || 'desktop').toLowerCase() }]);
   // Background jobs: "what's the update?", "is it done?", "how is my task going?"

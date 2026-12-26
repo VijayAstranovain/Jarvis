@@ -183,6 +183,15 @@ function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
       return summarize('Azure across subscriptions', parts.join('\n\n'), 'Lead with anything stopped, failed or costing money while idle.');
     },
 
+    // "How many credits are left?" The number from Azure itself, or plainly where to see it.
+    async azureCredits({ account = 'all' } = {}) {
+      const accs = pick('azure', account), seen = new Map(); let why = '';
+      for (const a of accs) try { for (const c of await azure.credits(a.meta.subscriptionId)) seen.set(c.name + c.currency, c); } catch (e) { why = why || e.message; }
+      if (seen.size) return [...seen.values()].map(c => `${c.value.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${c.currency} of Azure credit left${seen.size > 1 ? ` on ${c.name}` : ''}.`).join(' ');
+      if (why) return `I couldn't check the credits: ${why}`;
+      return "Azure doesn't give me the credit balance for this account. You can see it in the Azure portal: open Cost Management + Billing, or for startup credits the Microsoft for Startups page.";
+    },
+
     async azureDo({ account, ...rest } = {}) {
       const [acc] = pick('azure', account, { one: true });
       return azure.act(acc.meta.subscriptionId, rest);
