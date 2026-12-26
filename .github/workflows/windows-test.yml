@@ -55,6 +55,10 @@ jobs:
           & taskkill.exe /F /T /IM electron.exe *> $null
           Get-Process powershell -ErrorAction SilentlyContinue | Stop-Process -Force
           exit 0
+      - name: Learns a task by watching (real clicks and typing)
+        timeout-minutes: 20
+        shell: pwsh
+        run: node test/watch.js; exit $LASTEXITCODE
       - name: The real app opens every screen
         if: always()
         shell: pwsh

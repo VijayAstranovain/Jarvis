@@ -302,17 +302,9 @@ public class SmokeForm : Form {
           if (/took longer than/i.test(e.message)) say('NOTE OCR and saved login skipped: ' + e.message.slice(0, 120));
           else ok(false, 'OCR and saved login on a real window (' + e.message.slice(0, 160) + ')');
         }
-        // "Watch me do this": real keys and a real click on the form; the box, the text and the button are seen, a password box's text isn't.
-        try {
-          const M = J.more, r = J.realScreen(); await r.focus('Smoke test form'); const box = (await r.snapshot()).items.find(i => /Customer name/.test(i.label)); await r.type(box, '');
-          say('NOTE watching: ' + await J.execute({ type: 'watch_me', what: 'fill the form' })); for (let i = 0; i < 60 && !/watching him/.test(fs.readFileSync(path.join(__dirname, 'out', 'userdata', 'jarvis.log'), 'utf8')); i++) await wait(1000);
-          const sn = await r.snapshot(), eb = sn.items.find(i => /Customer name/.test(i.label)); await r.clickPx(eb.x, eb.y); await wait(500); await r.text('Mike Traders'); await wait(1200);
-          const bold = (await r.read()).find(w => /bold/i.test(w.text)); await r.clickPx(bold.x, bold.y); await wait(800);
-          const end = await M.during('Jarvis, got it'), l = M.hands.last(); say('NOTE taught: ' + end + ' ' + JSON.stringify(l));
-          ok(l && l.steps.some(s => /Customer name/i.test(s)) && l.steps.some(s => /Bold/i.test(s)) && !/Mike Traders/.test(JSON.stringify(l)), 'he learns a task by watching it once, and keeps the way, not the text');
-          const at = await J.execute({ type: 'point_at', what: 'the Bold button' }); ok(/Right there/.test(at), 'he points at a real button (' + at + ')');
-        } catch (e) { if (/took longer than/i.test(e.message)) say('NOTE learning by watching skipped: ' + e.message.slice(0, 120)); else ok(false, 'learning by watching on a real window (' + e.message.slice(0, 200) + ')'); }
-        finally { await J.more.during('cancel'); }
+        // Pointing at a real button ("watch me do this" has its own test: test/watch.js).
+        try { const at = await J.execute({ type: 'point_at', what: 'the Bold button' }); ok(/Right there/.test(at), 'he points at a real button (' + at + ')'); }
+        catch (e) { if (/took longer than/i.test(e.message)) say('NOTE pointing skipped: ' + e.message.slice(0, 120)); else ok(false, 'pointing at a real button (' + e.message.slice(0, 160) + ')'); }
         try { process.kill(child.pid); } catch {}
         try { require('child_process').execSync(`taskkill /f /t /pid ${child.pid}`, { stdio: 'ignore' }); } catch {}
       }
