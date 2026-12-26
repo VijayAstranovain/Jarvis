@@ -140,11 +140,11 @@ public class JSee {
     app = wasA; title = wasT; fStart = fNow; if (fSecret) fKey = "";
   }
   public static void Run(string stop) {
-    SetProcessDPIAware(); bool down = (GetAsyncKeyState(1) & 0x8000) != 0, enter = false; var held = new bool[256]; int n = 0;
+    SetProcessDPIAware(); bool down = (GetAsyncKeyState(1) & 0x8000) != 0, enter = false, ctrl = false; GetAsyncKeyState(13); var held = new bool[256]; int n = 0;
     Where(); try { Focus(); } catch {} Console.WriteLine("{\\"t\\":\\"ready\\"}"); Console.Out.Flush();
     while (true) {
-      bool d = (GetAsyncKeyState(1) & 0x8000) != 0;
-      if (d && !down) {
+      int s = GetAsyncKeyState(1); bool d = (s & 0x8000) != 0;   // the low bit: pressed and let go between two looks (a touchpad tap)
+      if ((d || (s & 1) != 0) && !down) {
         PT p; GetCursorPos(out p); IAccessible a; object c; string label = "", kind = "";
         try { if (AccessibleObjectFromPoint(p, out a, out c) == 0 && a != null) { if (c == null) c = 0; kind = Kind(a, c); try { label = S(a.get_accName(c)).Trim(); } catch {} } } catch {}
         try { Focus(); } catch {} Flush(); Thread.Sleep(30); Where();
@@ -152,9 +152,10 @@ public class JSee {
         Say("click", ",\\"label\\":" + Q(label) + ",\\"kind\\":\\"" + kind + "\\"");
       }
       down = d;
-      bool e = (GetAsyncKeyState(13) & 0x8000) != 0; if (e && !enter) { try { Focus(); } catch {} Flush(); Say("key", ",\\"combo\\":\\"enter\\""); } enter = e;
-      bool ctrl = (GetAsyncKeyState(17) & 0x8000) != 0 && (GetAsyncKeyState(18) & 0x8000) == 0;
-      if (ctrl) for (int k = 65; k <= 90; k++) { bool h = (GetAsyncKeyState(k) & 0x8000) != 0; if (h && !held[k]) { Where(); Say("key", ",\\"combo\\":\\"ctrl+" + char.ToLower((char)k) + "\\""); } held[k] = h; }
+      s = GetAsyncKeyState(13); bool e = (s & 0x8000) != 0; if ((e || (s & 1) != 0) && !enter) { try { Focus(); } catch {} Flush(); Say("key", ",\\"combo\\":\\"enter\\""); } enter = e;
+      bool was = ctrl; ctrl = (GetAsyncKeyState(17) & 0x8000) != 0 && (GetAsyncKeyState(18) & 0x8000) == 0;
+      if (ctrl && !was) for (int k = 65; k <= 90; k++) held[k] = (GetAsyncKeyState(k) & 0x8000) != 0;   // letters typed before Ctrl don't count
+      else if (ctrl) for (int k = 65; k <= 90; k++) { s = GetAsyncKeyState(k); bool h = (s & 0x8000) != 0; if ((h || (s & 1) != 0) && !held[k]) { Where(); Say("key", ",\\"combo\\":\\"ctrl+" + char.ToLower((char)k) + "\\""); } held[k] = h; }
       if (++n % 12 == 0) { Where(); try { Focus(); } catch {} if (File.Exists(stop)) { Flush(); return; } }
       Thread.Sleep(15);
     }
