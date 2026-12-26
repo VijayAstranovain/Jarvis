@@ -4063,8 +4063,13 @@ test('Azure: the sign-in is proved before he says done, and tries the known dire
   const az = require('../src/services/azure'), id = 'f34a396c-1d96-4c0f-83db-763e9499627c', s = az.signInScript([id, id, "x'; evil"]);
   assert.match(s, /enable_broker_on_windows=false/); assert.equal(s.split(id).length, 2); assert.doesNotMatch(s, /evil/); assert.ok(!s.includes('"'));
   if (process.platform !== 'win32') return;
-  const run = fail => require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', `$script:n=0; function az { $a = $args -join ' '; if ($a -match '^login') { $script:n++; Write-Host ('CALL ' + $a) }; if (($a -match '^(login|account get)') -and ($script:n -le ${fail})) { $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 } }; ` + s], { encoding: 'utf8' });
-  assert.match(run(0), /Done\./); const second = run(1); assert.match(second, /CALL login --tenant f34a/); assert.match(second, /Done\./); const bad = run(9); assert.match(bad, /did not work/); assert.doesNotMatch(bad, /Done\./);
+  // A stand-in for the Azure CLI: the first sign-ins fail the way his did, naming the directory.
+  const run = (fail, script) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'az-')), 's.ps1');
+    fs.writeFileSync(f, '\ufeff' + `$script:n=0; function az { $a = $args -join ' '; if ($a -match '^login') { $script:n++; Write-Output ('CALL ' + $a); if ($script:n -le ${fail}) { Write-Output ('Authentication failed against tenant ${id} : AADSTS50076: use multi-factor authentication to access 797f4846-ba00-4fd7-ba43-dac1f8f63013.') } }; if (($a -match '^(login|account get)') -and ($script:n -le ${fail})) { $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 } }; ` + script);
+    return require('child_process').execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', f], { encoding: 'utf8' }); };
+  assert.match(run(0, s), /Done\./);
+  for (const script of [s, az.signInScript([])]) { const second = run(1, script); assert.match(second, /CALL login --tenant f34a/); assert.doesNotMatch(second, /--tenant 797f/); assert.match(second, /Done\./); }
+  const bad = run(9, s); assert.match(bad, /did not work/); assert.doesNotMatch(bad, /Done\./);
 });
 asyncTests.push(['Azure credits: the real number, or where to see it, never a guess', async () => {
   const { match } = require('../src/intents'); assert.equal(match('how many credits remaining in the Azure subscription?', 'Jarvis').actions[0].type, 'azure_credits'); assert.equal(match('is my azure site up?', 'Jarvis').actions[0].type, 'azure_overview');

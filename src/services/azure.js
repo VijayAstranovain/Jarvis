@@ -25,13 +25,18 @@ function signInScript(tenants = []) {
     "Write-Host 'Sign in with your Azure account in the browser page that opens. Run this again to add another account.' -ForegroundColor Cyan",
     "az config set core.enable_broker_on_windows=false --only-show-errors",
     "function Test-SignIn { az account get-access-token --output none --only-show-errors 2>$null; $LASTEXITCODE -eq 0 }",
-    "az login; $ok = ($LASTEXITCODE -eq 0) -and (Test-SignIn)",
-    `foreach ($t in @(${ids})) { if ($ok) { break }; Write-Host 'Once more, straight into your company directory...' -ForegroundColor Cyan; az login --tenant $t; $ok = ($LASTEXITCODE -eq 0) -and (Test-SignIn) }`,
+    // What Azure says is shown and read: it names the directory that wants the second step (AADSTS50076, 26 Dec), and only
+    // signing in straight to that directory brings up the phone approval.
+    "$said = @(); az login 2>&1 | ForEach-Object { $l = $_.ToString(); Write-Host $l; $said += $l }; $ok = ($LASTEXITCODE -eq 0) -and (Test-SignIn)",
+    `$dirs = @(${ids}) + @([regex]::Matches(($said -join ' '), 'against tenant ([0-9a-fA-F-]{36})') | ForEach-Object { $_.Groups[1].Value }) | Select-Object -Unique`,
+    "foreach ($t in $dirs) { if ($ok) { break }; Write-Host 'One more step: sign in again and approve it on your phone or type the code...' -ForegroundColor Cyan; az login --tenant $t; $ok = ($LASTEXITCODE -eq 0) -and (Test-SignIn) }",
     "if ($ok) { Write-Host 'Done. Go back to Jarvis and press Choose subscriptions.' -ForegroundColor Green } else { Write-Host 'The sign-in did not work. Close this window and press Sign in to Azure again, with the account that owns the subscription.' -ForegroundColor Red }"].join('; ');
 }
 async function signIn(tenants = []) {
   const known = (await subscriptions().catch(() => [])).map(s => s.tenantId).filter(Boolean);
-  spawn('cmd.exe', ['/c', 'start', '""', 'powershell', '-NoExit', '-Command', signInScript([...tenants, ...known])], { windowsHide: true, detached: true }).unref();
+  const file = require('path').join(require('os').tmpdir(), 'jarvis-azure-sign-in.ps1');
+  require('fs').writeFileSync(file, '\ufeff' + signInScript([...tenants, ...known]));
+  spawn('cmd.exe', ['/c', 'start', '""', 'powershell', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, detached: true }).unref();
 }
 // The CLI lists subscriptions from its notes even when the sign-in is dead: only a fresh token proves it works.
 const check = async sub => { const t = await az(['account', 'get-access-token', '--subscription', sub]); if (!t || !t.accessToken) throw new Error('Azure sign-in has expired. Choose "Sign in to Azure" in the Accounts window.'); return t.accessToken; };
