@@ -192,6 +192,13 @@ function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
       return "Azure doesn't give me the credit balance for this account. You can see it in the Azure portal: open Cost Management + Billing, or for startup credits the Microsoft for Startups page.";
     },
 
+    async azureAccess({ account = 'all' } = {}) {
+      const parts = await Promise.all(pick('azure', account).map(async a => {
+        try { const l = await azure.access(a.meta.subscriptionId); return `[${a.label}] ${l.length ? l.map(x => `${x.who} (${x.type}): ${x.roles.join(', ')}`).join('; ') : 'no one listed'}`; } catch (e) { return `[${a.label}] could not read: ${e.message}`; }
+      }));
+      return summarize('who has access to Azure', parts.join('\n'), 'Say how many people have access and name them with their role, owners first. Mention apps and services in a few words. If it could not be read, say so.');
+    },
+
     async azureDo({ account, ...rest } = {}) {
       const [acc] = pick('azure', account, { one: true });
       return azure.act(acc.meta.subscriptionId, rest);

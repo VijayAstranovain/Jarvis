@@ -145,6 +145,7 @@ const CATALOG = {
   job_status:    { risky: false, fields: '{} "what\'s the update?": background jobs still running and what finished, with what was done' },
   github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""}' },
   azure_credits: { risky: false, fields: '{"account": "all | label"} how much Azure credit is left' },
+  azure_access: { risky: false, fields: '{"account": "all | label"} who has access to his Azure, with their roles' },
   azure_overview: { risky: false, fields: '{"account": "all | label"} VMs, web apps and resources per subscription' },
   azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""}' },
   hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
@@ -300,6 +301,7 @@ function describe(a) {
     case 'face_who': return 'See who is there';
     case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
     case 'azure_overview': return 'Check Azure';
+    case 'azure_access': return 'Check who has access to Azure';
     case 'azure_credits': return 'Check your Azure credits';
     case 'voice_learn': return 'Learn your voice';
     case 'voice_who': return 'Check whose voice it is';
@@ -378,6 +380,7 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
       case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
+      case 'azure_access': return needHub().azureAccess(a);
       case 'azure_credits': return needHub().azureCredits(a);
       case 'voice_learn': if (!voice) throw new Error('Voices are not available here.'); return voice.learn();
       case 'voice_who': if (!voice) throw new Error('Voices are not available here.'); return voice.who();
