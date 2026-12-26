@@ -1227,7 +1227,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn,
     if (guard) guard.start();
     return await screenOp.operate({ goal, app }, {
       how, before, maxSteps, tell: tellStep, pause: () => hold.wait(), taken: () => handOver || (stopList && !stopWas && !(orders.getStore() || {}).job),
-      onEnd: ({ done, history }) => { if (done) { leftOff = null; if (!how && !before.length && more) more.hands.learn(goal, app, history); } else leftOff = { goal, app, how, history, maxSteps, at: Date.now() }; },
+      onEnd: ({ done, history }) => { if (done) { leftOff = null; if (!how && !before.length && more) more.hands.learn(goal, app, history); } else leftOff = { said: (orders.getStore() || {}).said || '', goal, app, how, history, maxSteps, at: Date.now() }; },
       screen: scr || realScreen(), guard, log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach === true,   // one task, finished: only risky steps ask (he asked for this, Dec 24)
       logins: accounts.list('login').map(a => ({ label: a.label, user: (a.meta || {}).username || '', site: (a.meta || {}).site || '' })),
       secretFor: async (label, part) => { const a = accounts.list('login').find(x => x.label.toLowerCase() === String(label).toLowerCase()); if (!a) return ''; return part === 'password' ? accounts.secret(a.id) : ((a.meta || {}).username || ''); },
@@ -1336,7 +1336,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (!image && !guest && !busy && !operating && leftOff && Date.now() - leftOff.at < 30 * 60000 && BACK_ON.test(text)) {
     const l = leftOff; leftOff = null; send('heard', text); log('back on: ' + l.goal.slice(0, 80));
     busy = true; phase = 'acting'; stopList = false; const mine = ++gen; setState('acting'); let out = '';
-    try { await say('Okay, back on it.'); setState('acting'); out = await orders.run({ said: text + '. ' + l.goal, text, spoken: voice, owner: true }, () => operateScreen(l.goal, l.app, { how: l.how, maxSteps: l.maxSteps, before: l.history.concat('(he did something himself here: look at the window as it is now)') })); }
+    try { await say('Okay, back on it.'); setState('acting'); out = await orders.run({ said: l.said, text, spoken: voice, owner: true }, () => operateScreen(l.goal, l.app, { how: l.how, maxSteps: l.maxSteps, before: l.history.concat('(he did something himself here: look at the window as it is now)') })); }
     catch (e) { out = `That didn't work: ${reply.reason(e)}.`; }
     if (gen === mine) { busy = false; phase = 'idle'; } if (out) { memory.history.push({ role: 'user', text }, { role: 'jarvis', text: out }); store.saveMemory(memory); await say(out); }
     if (gen === mine && queued.length) { const q = queued.shift(); setTimeout(() => handle(q.text, q), 50); } return;
