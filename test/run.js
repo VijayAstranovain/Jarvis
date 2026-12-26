@@ -4046,6 +4046,33 @@ asyncTests.push(['new software: a new project starts, and each part builds on th
   assert.ok(fs.existsSync(path.join(root, 'gym-booking-app', 'part1.txt')) && fs.existsSync(path.join(root, 'gym-booking-app', 'part2.txt')));
 }]);
 
+// 26 Dec, his own log: the voice was matched (0.7) while Jarvis said he has no voice profile and stores no faces.
+test('he knows what he knows: voice and face questions are answered from what is saved', () => {
+  const { match } = require('../src/intents'); const ty = s => { const p = match(s, 'Jarvis'); return p ? p.actions.map(a => a.type).join('+') : null; };
+  for (const s of ['can you recognize my voice?', 'Jarvis, do you know my voice']) assert.equal(ty(s), 'voice_who', s);
+  assert.equal(ty('Please add my voice profile and my face.'), 'voice_learn+face_learn'); assert.equal(ty('add my voice'), 'voice_learn'); assert.equal(ty('learn my voice'), 'voice_learn');
+  for (const s of ['Jarvis, who I am?', 'can you recognize me?', 'I added my face. Who am I?']) assert.equal(ty(s), 'face_who', s);
+  assert.match(require('../src/brain').liveMessage('hello', { name: 'Vijay' }, { facts: [], history: [] }, { self: "you know Vijay's voice" }), /never say otherwise\): you know Vijay's voice/);
+});
+test('one sentence recorded twice is one request; a real repeat later still counts', () => {
+  let t = 0; const g = require('../src/turns').createTurnGate({ now: () => t });
+  assert.ok(g.accept('Jarvis, how many credits remaining in the Azure subscription?', 'audio')); t += 70; assert.ok(!g.accept('How many credits remaining in the Azure subscription?', 'audio'));
+  t += 9000; assert.ok(g.accept('How many credits remaining in the Azure subscription?', 'audio')); t += 100; assert.ok(g.accept('open chrome', 'audio'));
+});
+test('Azure: the sign-in is proved before he says done, and tries the known directory', () => {
+  const az = require('../src/services/azure'), id = 'f34a396c-1d96-4c0f-83db-763e9499627c', s = az.signInScript([id, id, "x'; evil"]);
+  assert.match(s, /enable_broker_on_windows=false/); assert.equal(s.split(id).length, 2); assert.doesNotMatch(s, /evil/); assert.ok(!s.includes('"'));
+  if (process.platform !== 'win32') return;
+  const run = fail => require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', `$script:n=0; function az { $a = $args -join ' '; if ($a -match '^login') { $script:n++; Write-Host ('CALL ' + $a) }; if (($a -match '^(login|account get)') -and ($script:n -le ${fail})) { $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 } }; ` + s], { encoding: 'utf8' });
+  assert.match(run(0), /Done\./); const second = run(1); assert.match(second, /CALL login --tenant f34a/); assert.match(second, /Done\./); const bad = run(9); assert.match(bad, /did not work/); assert.doesNotMatch(bad, /Done\./);
+});
+asyncTests.push(['Azure credits: the real number, or where to see it, never a guess', async () => {
+  const { match } = require('../src/intents'); assert.equal(match('how many credits remaining in the Azure subscription?', 'Jarvis').actions[0].type, 'azure_credits'); assert.equal(match('is my azure site up?', 'Jarvis').actions[0].type, 'azure_overview');
+  const az = require('../src/services/azure'), token = async () => 't';
+  const get = async u => /balanceSummary/.test(u) ? { properties: { balanceSummary: { estimatedBalance: { currency: 'USD', value: 996.13 } } } } : /billingProfiles/.test(u) ? { value: [{ id: '/b/1/billingProfiles/2', name: '2', properties: { displayName: 'Astranova' } }] } : { value: [{ id: '/b/1' }] };
+  assert.deepEqual(await az.credits('s', { token, get }), [{ name: 'Astranova', value: 996.13, currency: 'USD' }]); assert.deepEqual(await az.credits('s', { token, get: async () => ({ value: [] }) }), []);
+}]);
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);

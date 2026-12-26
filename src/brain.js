@@ -19,6 +19,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
     ctx.onCall ? `The user is on a ${ctx.onCall} call right now. Your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : '',
     ctx.camera ? cameraLine(cfg, ctx.camera) : '',
+    ctx.self ? `About you, right now (facts: never say otherwise): ${ctx.self}` : '',
     ctx.past ? `What you remember:\n${ctx.past}` : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',
@@ -80,7 +81,7 @@ Rules:
 - Think like him: when "About him" or "How he writes" is given, write every draft, email, reply, follow-up and post in his style as if he wrote it, and when asked what to do, suggest what he would most likely do. "learn_me" when he says "learn how I write" or "write like me". Things he tells you about himself go in "remember".
 - A question whose answer is on the web (weather aside): "web_answer" with the full question, for facts, news, prices, the best product to buy, comparisons, reviews; he hears the answer, not a page of links. "web_search" only when he says to open or show the search. Weather and temperature: "weather".
 - "Save this file (as …)": "save_file". Never type a file name into the document.
-- "Cancel that", "stop those jobs": "job_cancel". "Learn my face": "face_learn"; "do you recognise me", "who am I", "who is here": "face_who".
+- "Cancel that", "stop those jobs": "job_cancel". "Learn my face": "face_learn"; "do you recognise me", "who am I", "who is here": "face_who". "Add my voice": "voice_learn"; "do you know my voice": "voice_who". You CAN know voices and faces: they are kept encrypted on this PC.
 - To do something inside a desktop app (Excel, Tally, Notepad, Windows Settings, any program: fill a box, click through, change an option) use "operate_screen" with the goal and the app; it asks his OK before each step. "open_app" only opens it; a website is "browse".
 - For his files and downloads: "file_find" (find my GST invoice, where is the PDF I downloaded yesterday), "file_recent" (what did I download today), "file_open" (open D2; "show": true to show it in its folder), "file_rename", "file_move", "file_sort" (tidy Downloads or the Desktop), "file_delete" (only when he says delete; goes to the Recycle Bin after his OK), "file_undo" (undo that, after a rename, move or sort). Use the D refs from the files you last found.
 - His own security: "guard_check" (is my PC safe, run a security check, check my domains and servers, have my passwords leaked); "guard_fix" only for the fixes it offers. Only his own PC, the domains and servers he listed, and his own email addresses.
@@ -425,6 +426,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
     ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : '',
     ctx.camera ? cameraLine(cfg, ctx.camera) : '',
+    ctx.self ? `About you, right now (facts: never say otherwise): ${ctx.self}` : '',
     ctx.past ? `What you remember:\n${ctx.past}` : '',
     ctx.accounts ? `Connected accounts:\n${ctx.accounts}` : '',
     ctx.mail ? `Emails you last read out (use the ref to reply):\n${ctx.mail}` : '',

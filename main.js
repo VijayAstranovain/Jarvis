@@ -724,6 +724,8 @@ const face = {
     let best = { faces: [] };
     for (const f of frames) { const r = await faces.whoIsThere(f.rgba, f.w, f.h); if (r.faces.filter(x => x.known).length > best.faces.filter(x => x.known).length || !best.faces.length) best = r; }
     log('faces: asked who is there: ' + JSON.stringify(best.faces));
+    const heard = orders.getStore() || {};
+    if (!best.faces.length && heard.owner && heard.voiceName) return `I can't see your face right now, but that's your voice, ${cfg.name}. Sit facing the camera, with some light on you.`;
     if (!best.faces.length) return "I can't see a face. Sit facing the camera, with some light on you.";
     if (!faces.count()) return 'I can see you, but I haven\'t learned your face yet. Say "learn my face" and look at the camera.';
     const known = best.faces.filter(x => x.known), others = best.faces.length - known.length;
@@ -732,6 +734,26 @@ const face = {
     return `${me ? `That's you, ${cfg.name}. I'd know that face anywhere.` : ''}${rest.length ? ` ${me ? 'And ' : "That's "}${rest.join(' and ')}.` : ''}${others ? ' There is also someone I don\'t know.' : ''}`.trim();
   }
 };
+// "Do you recognise my voice?" is answered from what is really saved, never from what the brain imagines (26 Dec).
+const voice = {
+  learn() {
+    const me = voiceprints.owner();
+    if (me) return `I already know your voice, ${cfg.name}. It's saved as ${me}. To record it again, open Settings, Who can talk.`;
+    openAccounts('voices');
+    return "I've opened Who can talk. Press Record and read the three sentences, and I'll know your voice.";
+  },
+  who() {
+    const o = orders.getStore() || {}, me = voiceprints.owner();
+    if (!me) return "I haven't learned your voice yet. Say \"add my voice\" and I'll open the page for it.";
+    if (o.voiceName) return o.owner ? `Yes, that's you, ${cfg.name}. I know your voice.` : `That's ${o.voiceName}.`;
+    return o.spoken ? `I have ${me}'s voice saved, but I couldn't match it to what I just heard.` : `I have ${me}'s voice saved. Say it out loud and I'll tell you if it matches.`;
+  }
+};
+function aboutSelf(guest, speaker) {
+  const f = faces.list().find(p => p.role === 'owner'), v = voiceprints.owner();
+  return [`you are version ${app.getVersion()} and update yourself`, v ? `you know ${v}'s voice${!guest && speaker && speaker.role === 'owner' ? ' and recognised it in this very sentence' : ''}` : 'his voice is not learned yet (voice_learn)',
+    f ? `you know ${f.name}'s face` : 'his face is not learned yet (face_learn)', cfg.camera === false ? 'the camera is off in Settings' : 'you can look through the camera'].join('; ') + '.';
+}
 // He can't recognise a face he was never shown: offers once, by itself, to learn it.
 async function offerFace() {
   if (faces.count() || cfg.faceOffered || !watching() || quiet() || busy || sleeping || !lastSeen.present) return;
@@ -741,7 +763,7 @@ async function offerFace() {
 }
 const saveFileLib = require('./src/savefile');
 const execute = actions.createExecutor({
-  face, web: { answer: webAnswer, weather: a => web.weather(a) },
+  face, voice, web: { answer: webAnswer, weather: a => web.weather(a) },
   saveFile: a => saveFileLib.saveFile(a, { ps: actions.ps, psq: actions.psq, escape: actions.sendKeysEscape, dirOf: f => fileClerk.folder(f) }),
   videoChat: on => setVideoChat(on),
   recall: async about => {
@@ -1269,7 +1291,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
   if (!guest && !unsure) mood.hear(text);
-  const order = { text: guest ? '' : text, spoken: voice, guest: Boolean(guest), said: guest || (unsure && !(speaker && speaker.role === 'owner')) ? '' : orderedLib.saidNow(text, memory.history), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
+  const order = { voiceName: (voice && speaker && speaker.name) || '', text: guest ? '' : text, spoken: voice, guest: Boolean(guest), said: guest || (unsure && !(speaker && speaker.role === 'owner')) ? '' : orderedLib.saidNow(text, memory.history), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
   let earlier = null;   // set below when this request replaces one that was never answered
   const intro = !image && !guest && !busy ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
@@ -1310,7 +1332,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image ? null : intents.match(text, cfg.wakeName);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, { past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: mood.line() },
+    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, { self: aboutSelf(guest, speaker), past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: mood.line() },
       { live, log, onSay });
     lag.mark('planned');
     if (!current()) return;
@@ -2039,7 +2061,7 @@ async function testAccount(acc) {
     let text = 'Connected';
     if (acc.type === 'email') { const r = await services.email.test(acc, secret); text = `Connected · ${r.messages} in inbox`; }
     if (acc.type === 'github') { const r = await services.github.test(secret); text = `Connected as @${r.login}`; accounts.update(acc.id, { meta: { login: r.login } }); }
-    if (acc.type === 'azure') { const subs = await services.azure.subscriptions(); if (!subs.some(s => s.id === acc.meta.subscriptionId)) throw new Error('Not signed in to this subscription. Choose “Sign in to Azure”.'); }
+    if (acc.type === 'azure') { const subs = await services.azure.subscriptions(); if (!subs.some(s => s.id === acc.meta.subscriptionId)) throw new Error('Not signed in to this subscription. Choose “Sign in to Azure”.'); await services.azure.check(acc.meta.subscriptionId); }
     if (acc.type === 'hostinger') { const r = await services.hostinger.test(secret); text = `Connected · ${r.domains} domains`; }
     if (acc.type === 'login') text = secret ? 'Saved. Typed only with your OK' : 'No password saved';
     return accounts.update(acc.id, { status: { ok: true, text, at: Date.now() } });

@@ -32,6 +32,8 @@ const CATALOG = {
   web_answer:  { risky: false, fields: '{"question": "his full question with every detail: budget, shops, place"} looks on the web, reads several pages and tells him the answer (best product with price, news, facts, comparisons)' },
   weather:     { risky: false, fields: '{"place": "city", "day": "now | tomorrow"} says the weather and temperature' },
   face_learn:  { risky: false, fields: '{"name": "his own first name if you know it"} learns HIS face with the camera ("learn my face", "remember my face"), so you recognise him' },
+  voice_learn: { risky: false, fields: '{} learns HIS voice ("add my voice", "learn my voice profile")' },
+  voice_who:   { risky: false, fields: '{} says whose voice this is ("do you recognise my voice")' },
   face_who:    { risky: false, fields: '{} looks with the camera and says who it is ("do you recognise me", "who am I", "who is here")' },
   open_path:   { risky: false, fields: '{"path": "C:\\\\Users\\\\...\\\\file or folder"}' },
   note:        { risky: false, fields: '{"title": "", "text": ""} saves a note in Documents\\\\Jarvis\\\\notes' },
@@ -142,6 +144,7 @@ const CATALOG = {
   job_cancel:    { risky: false, fields: '{"which": "all, that, or words from the task"} stops work running in the background ("cancel that", "stop everything")' },
   job_status:    { risky: false, fields: '{} "what\'s the update?": background jobs still running and what finished, with what was done' },
   github_do:     { risky: true,  fields: '{"account": "label", "kind": "comment | issue | merge | close", "repo": "owner/name", "number": 12, "title": "", "body": ""}' },
+  azure_credits: { risky: false, fields: '{"account": "all | label"} how much Azure credit is left' },
   azure_overview: { risky: false, fields: '{"account": "all | label"} VMs, web apps and resources per subscription' },
   azure_do:      { risky: true,  fields: '{"account": "label", "kind": "vm_start | vm_stop | vm_restart | vm_deallocate | webapp_start | webapp_stop | webapp_restart", "group": "resource group", "name": ""}' },
   hosting_overview: { risky: false, fields: '{"account": "all | label"} Hostinger domains (expiry), VPS state, websites' },
@@ -297,6 +300,9 @@ function describe(a) {
     case 'face_who': return 'See who is there';
     case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
     case 'azure_overview': return 'Check Azure';
+    case 'azure_credits': return 'Check your Azure credits';
+    case 'voice_learn': return 'Learn your voice';
+    case 'voice_who': return 'Check whose voice it is';
     case 'azure_do': return `Azure: ${String(a.kind || '').replace('_', ' ')} ${a.name} (${a.group})${a.account ? ` in ${a.account}` : ''}`;
     case 'hosting_overview': return 'Check Hostinger';
     case 'hosting_do': return `Hostinger: ${String(a.kind || '').replace('_', ' ')} #${a.id}`;
@@ -344,7 +350,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
+function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, voice, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -372,6 +378,9 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
       case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
+      case 'azure_credits': return needHub().azureCredits(a);
+      case 'voice_learn': if (!voice) throw new Error('Voices are not available here.'); return voice.learn();
+      case 'voice_who': if (!voice) throw new Error('Voices are not available here.'); return voice.who();
       case 'azure_overview': return needHub().azureOverview(a);
       case 'azure_do': return needHub().azureDo(a);
       case 'hosting_overview': return needHub().hostingOverview(a);
