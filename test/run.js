@@ -4078,6 +4078,14 @@ asyncTests.push(['Azure credits: the real number, or where to see it, never a gu
   assert.deepEqual(await az.credits('s', { token, get }), [{ name: 'Astranova', value: 996.13, currency: 'USD' }]); assert.deepEqual(await az.credits('s', { token, get: async () => ({ value: [] }) }), []);
 }]);
 
+asyncTests.push(['Azure: several questions in one sentence are all answered, and who has access', async () => {
+  const { match } = require('../src/intents'), ty = s => match(s, 'Jarvis').actions.map(a => a.type).join('+');
+  assert.equal(ty('Jarvis check checking the azure how many credits left for the total account and who has access to these hours and how many apps are there in a summary'), 'azure_credits+azure_access+azure_overview');
+  assert.equal(ty('So how many total credits are remaining for this Azure account where we got startup credits?'), 'azure_credits'); assert.equal(ty('who has access to my Azure?'), 'azure_access'); assert.equal(ty('is my Azure site up?'), 'azure_overview');
+  const l = await require('../src/services/azure').access('s', { run: async () => [{ principalName: 'a@x.com', principalType: 'User', roleDefinitionName: 'Owner' }, { principalName: 'a@x.com', principalType: 'User', roleDefinitionName: 'Reader' }, { principalType: 'ServicePrincipal', roleDefinitionName: 'Contributor' }] });
+  assert.deepEqual(l[0], { who: 'a@x.com', type: 'User', roles: ['Owner', 'Reader'] }); assert.equal(l.length, 2);
+}]);
+
 (async () => {
   for (const [name, fn] of asyncTests) { await fn(); passed++; console.log('ok -', name); }
   console.log(`\n${passed} checks passed`);
