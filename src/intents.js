@@ -30,13 +30,14 @@ function namedRepo(t) {
 function match(raw, name = 'Jarvis') {
   const who = String(name || 'Jarvis').replace(/[^\p{L} ]/gu, '') || 'Jarvis';
   const t = String(raw || '').trim().replace(new RegExp(`^(hey |ok |okay |hi )?(jarvis|${who})[,.!]?\\s*`, 'i'), '').replace(/[.!?]+$/, '');
-  if (!t || t.length > 120) return null;
-  let m;
+  if (!t || t.length > 300) return null;
   // Several questions in one sentence (credits, who has access, how many apps: 26 Dec) are all answered.
   if (/\bazure\b/i.test(t)) {
     const money = /\b(credits?|balance)\b/i.test(t), who = /\b(who|people|users?)\b.*\baccess\b|\baccess\b.*\b(who|people|users?)\b/i.test(t), what = /\b(apps?|websites?|sites?|vms?|servers?|machines?|resources?)\b/i.test(t);
     if (who || (money && what)) return plan('Checking Azure.', [money && { type: 'azure_credits', account: 'all' }, who && { type: 'azure_access', account: 'all' }, what && { type: 'azure_overview', account: 'all' }].filter(Boolean));
   }
+  if (t.length > 120) return null;
+  let m;
   if (/\bazure\b/i.test(t) && /\b(credits?|balance)\b/i.test(t)) return plan('Checking your Azure credits.', [{ type: 'azure_credits', account: 'all' }]);
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
   if (/\bhostinger\b/i.test(t)) return plan('Checking Hostinger.', [{ type: 'hosting_overview', account: 'all' }]);
