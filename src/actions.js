@@ -41,6 +41,22 @@ const CATALOG = {
   calendar_book:  { risky: false, fields: '{"title": "", "when": "2026-12-12T15:00 in his own time", "minutes": 30, "guests": "email addresses if known", "details": ""} opens a filled-in Google Calendar event; he presses Save (Google asks him before sending invites)' },
   site_audit:  { risky: false, fields: '{"url": "the website, like acme.in"} checks only what any visitor can see (certificate, security settings, visible software versions, mixed content, SPF and DMARC) and writes a polite report he can send as an offer; never breaks in' },
   operate_screen: { risky: false, fields: '{"goal": "what to get done in the app, in plain words", "app": "the app or window (excel, tally, notepad, settings), or empty for the one in front"} works inside any desktop app by reading its window: clicks, fills boxes, presses keys, one step at a time, asking his OK before each step; never types passwords' },
+  watch_me:    { risky: false, fields: '{"what": "what he is about to show, if he said, e.g. make an invoice"} he shows you a task on the screen once and you learn it ("watch me do this", "let me show you how I …", "learn this from me")' },
+  do_taught:   { risky: false, fields: '{"name": "the task he taught you, or empty for the last one", "details": "everything he gave for this time: client, amount, date"} does a task he showed you ("your turn", "make the invoice for Mike, 2500")' },
+  taught_list: { risky: false, fields: '{} says what he has taught you by showing' },
+  taught_forget: { risky: false, fields: '{"name": ""} forgets a task he taught you, only when he says so' },
+  point_at:    { risky: false, fields: '{"what": "the button, menu or place to find, e.g. mute button"} shows him where something is with an arrow on the screen ("where is the …", "show me where to click"); it does not click' },
+  focus_start: { risky: false, fields: '{"minutes": 30, "topic": "what he works on"} keeps him on his work and tells him when he drifts ("focus for 30 minutes on the proposal")' },
+  focus_stop:  { risky: false, fields: '{} ends the focus time' },
+  map_show:    { risky: false, fields: '{"about": "a subject to light up, or empty for everything"} shows everything you know as a 3D map on the screen ("show me your memory", "pull up everything about RankPulse")' },
+  live_make:   { risky: false, fields: '{"what": "his full wish with every detail"} builds something live he can see and play with: a simulation (volcano, solar system), a 3D model (a house, a product, a room from his words), a moving picture that explains how something works. Takes a few minutes' },
+  live_change: { risky: false, fields: '{"how": "the change", "ref": "V2, or empty for the last one"} changes the live page or 3D model you made ("make the roof red", "slower")' },
+  live_open:   { risky: false, fields: '{"ref": "V2, or empty for the last one"} opens a live page you made before' },
+  recording_notes: { risky: false, fields: '{"file": "words from its name, D2, or empty for the newest recording", "question": "what he wants from it"} listens to a recording on his PC (sales call, meeting, voice memo, video) and tells him what matters, with notes' },
+  site_study:  { risky: false, fields: '{"url": "the website", "question": ""} takes a website apart to learn from it: how it is built, its parts, colours, tools, why it works' },
+  set_brain:   { risky: false, fields: '{"to": "claude | chatgpt | groq | openrouter | local"} changes which AI you think with, when he says so' },
+  set_humour:  { risky: false, fields: '{"to": "0 to 100, or more, less, off"} how funny you are' },
+  set_narrate: { risky: false, fields: '{"on": true} say each step out loud while you work on the screen, or work quietly' },
   life_story:  { risky: false, fields: '{"title": "a short title", "question": "the question he is answering, if you asked one"} keeps what he JUST told you (his exact words and voice are taken by themselves) in "My life" for his children and grandchildren: when he tells a story about his life, a belief, a lesson or a message for them, or says keep this for my family' },
   life_ask:    { risky: false, fields: '{} asks him the next question about his life ("ask me about my life", or after an answer when he wants to go on)' },
   recall:      { risky: false, fields: '{"about": "the subject and when, in his words, e.g. washing machine last week"} looks through everything you two ever said and answers from it. Only when what you were given above is not enough' },
@@ -302,6 +318,22 @@ function describe(a) {
     case 'github_do': return `GitHub ${a.kind} on ${a.repo}${a.number ? '#' + a.number : ''}${a.account ? ` as ${a.account}` : ''}${a.title ? `\n${a.title}` : ''}${a.body ? `\n\n${String(a.body).slice(0, 300)}` : ''}`;
     case 'azure_overview': return 'Check Azure';
     case 'azure_access': return 'Check who has access to Azure';
+    case 'watch_me': return `Watch how you ${String(a.what || 'do it').slice(0, 80)}`;
+    case 'do_taught': return `Do what you showed me${a.name ? ': ' + String(a.name).slice(0, 60) : ''}${a.details ? ` (${String(a.details).slice(0, 100)})` : ''}`;
+    case 'taught_list': return 'Check what you taught me';
+    case 'taught_forget': return `Forget how to ${String(a.name || 'do that').slice(0, 60)}`;
+    case 'point_at': return `Show you where ${String(a.what || 'it').slice(0, 60)} is`;
+    case 'focus_start': return `Keep you on ${String(a.topic || 'your work').slice(0, 60)} for ${Number(a.minutes) || 30} minutes`;
+    case 'focus_stop': return 'End the focus time';
+    case 'map_show': return `Show what I know${a.about ? ' about ' + String(a.about).slice(0, 60) : ''}`;
+    case 'live_make': return `Build it live: ${String(a.what || '').slice(0, 120)}`;
+    case 'live_change': return `Change it: ${String(a.how || '').slice(0, 120)}`;
+    case 'live_open': return 'Open the live page';
+    case 'recording_notes': return `Go through ${a.file ? String(a.file).slice(0, 60) : 'the newest recording'}`;
+    case 'site_study': return `Take ${String(a.url || 'the website').slice(0, 80)} apart`;
+    case 'set_brain': return `Think with ${String(a.to || 'another brain').slice(0, 30)}`;
+    case 'set_humour': return 'Change my humour';
+    case 'set_narrate': return a.on === false || a.on === 'false' ? 'Work quietly' : 'Say each step';
     case 'azure_credits': return 'Check your Azure credits';
     case 'voice_learn': return 'Learn your voice';
     case 'voice_who': return 'Check whose voice it is';
@@ -352,7 +384,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, voice, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
+function createExecutor({ more, hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, voice, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -380,6 +412,8 @@ function createExecutor({ hiring, analyst, designer, copywriter, support, tasks,
       case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
       case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
+      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'set_brain': case 'set_humour': case 'set_narrate':
+        if (!more) throw new Error('That is not available here.'); return more(a);
       case 'azure_access': return needHub().azureAccess(a);
       case 'azure_credits': return needHub().azureCredits(a);
       case 'voice_learn': if (!voice) throw new Error('Voices are not available here.'); return voice.learn();
