@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (settings.webContents.isLoading()) await new Promise(r => { settings.webContents.once('did-finish-load', r); setTimeout(r, 20000); });
     // Settings: every page renders.
     const js = s => Promise.race([settings.webContents.executeJavaScript(s), wait(45000).then(() => { throw new Error('the settings window stopped answering: ' + s.slice(0, 60)); })]);
-    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'hiring', 'tasks', 'leads', 'projects', 'invoices', 'social', 'hermes', 'memory', 'email', 'github', 'azure', 'hostinger']) {
+    for (const v of ['general', 'hearing', 'voice', 'brain', 'privacy', 'notifications', 'radar', 'calendar', 'scenes', 'homedevices', 'guard', 'likeme', 'files', 'followups', 'support', 'copy', 'designs', 'data', 'hiring', 'tasks', 'leads', 'projects', 'invoices', 'social', 'smarthome', 'memory', 'email', 'github', 'azure', 'hostinger']) {
       await js(`document.querySelector('[data-v="${v}"]').click()`); await wait(500);
       const h1 = await js(`(document.querySelector('main h1') || {}).textContent || ''`);
       ok(h1 && h1 !== 'Loading…', `settings page "${v}" shows (${h1})`);
@@ -109,13 +109,11 @@ app.whenReady().then(async () => {
     // #6 Memory page lists the people he was introduced to (none yet on a fresh test machine).
     await js(`document.querySelector('[data-v="memory"]').click()`); await wait(500);
     ok(await js(`!!document.getElementById('people-list') && /People he knows/.test(document.querySelector('main').textContent)`), 'Memory page shows "People he knows"');
-    // Hermes page: its status shows (not installed on a test machine) and its key never reaches the window.
-    const hs = await js(`window.acc.call('hermesStatus')`);
-    ok(hs.ok && typeof hs.data.running === 'boolean', 'Hermes status answers (' + (hs.ok ? (hs.data.running ? 'running' : hs.data.installed ? 'installed' : 'not installed') : hs.error) + ')');
-    await js(`document.querySelector('[data-v="hermes"]').click()`);
-    let hero = '';   // the status check can take a few seconds on a slow machine
-    for (let i = 0; i < 20 && !/Hermes is|Hermes isn/.test(hero); i++) { await wait(750); hero = await js(`(document.getElementById('hermes-hero') || {}).textContent || ''`); }
-    ok(/Hermes is|Hermes isn/.test(hero), 'Hermes page shows its status (' + hero.slice(0, 60) + ')');
+    // One brain: the page shows only what the chosen one needs, and nothing stands by behind it.
+    await js(`document.querySelector('[data-v="brain"]').click()`); await wait(500);
+    ok(await js(`(() => { const t = document.querySelector('main').textContent, k = [...document.querySelectorAll('main select[data-k="brain"] option')].map(o => o.value); return k.length === 6 && !/stands by|stands in|Hermes|backup/i.test(t) && /one brain/i.test(t); })()`), 'Brain page: one choice, no stand-ins');
+    await js(`document.querySelector('[data-v="smarthome"]').click()`); await wait(400);
+    ok(await js(`/Home Assistant address/.test(document.querySelector('main').textContent)`), 'Smart home page opens');
     // Voice page: male/female choice with a Preview button; choosing Female offers only female speakers.
     await js(`document.querySelector('[data-v="voice"]').click()`); await wait(500);
     ok(await js(`!!document.querySelector('select[data-k="voiceGender"]') && !!document.querySelector('[data-preview]')`), 'Voice page has Male/Female and Preview');

@@ -32,7 +32,7 @@
     likeme: { nav: 'Like me', icon: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 4.5l1.5 1.5L21 3.5"/>'), title: 'Like me', intro: 'How you think, write and decide, so Jarvis works the way you would. All of it stays on this PC. Anything that sends, pays or deletes still waits for your yes.' },
     files: { nav: 'Files', icon: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'), title: 'Files', intro: 'Jarvis finds, opens, renames and sorts your files and downloads. Every change can be undone, and nothing is deleted without your OK.' },
     social: { nav: 'Social', icon: ic('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>'), title: 'Social', intro: 'Your YouTube channel and Facebook Page: how they are doing, comments waiting for an answer, scheduled posts and a content calendar. Every reply and post waits for your OK.' },
-    hermes: { nav: 'Hermes', icon: ic('<path d="M12 3v18M7 7l5-4 5 4M5 12h14M8 21h8"/>'), title: 'Hermes', intro: 'Jarvis’s back office: memory across days, routines like a morning briefing, phone messages and the smart home. Jarvis stays the face and voice.' },
+    smarthome: { nav: 'Smart home', icon: ic('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10M10 20v-5h4v5"/>'), title: 'Smart home', intro: 'Lights, fans, TV and plugs by voice, through your own Home Assistant.' },
     memory: { nav: 'Memory', icon: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'), title: 'Memory', intro: 'What Jarvis remembers about you. Remove anything you like.' }
   };
 
@@ -182,35 +182,29 @@
     }
 
     if (v === 'brain') return [
-      (() => { const free = C.has.groqApiKey || C.has.openrouterApiKey; const ok = c.brain === 'claude-code' ? C.brainReady : c.brain === 'groq' ? C.has.groqApiKey : c.brain === 'openrouter' ? C.has.openrouterApiKey : true;
-        return `<div class="hero ${ok ? 'good' : 'warn'}"><div><b>${ok ? 'Brain connected' : 'Brain not connected yet'}</b><p>${c.brain !== 'claude-code' ? (ok ? 'Ready.' : 'Add the key below.') : ok ? `Jarvis thinks with your Claude plan through Claude Code.${free ? ' A free brain stands by if it ever stops answering.' : ''}` : `Connect Claude Code to your Claude plan (about two minutes)${free ? '. Until then Jarvis uses your free brain.' : ', or add a free Groq key below to talk right away.'}`}</p></div>${c.brain === 'claude-code' && !ok ? '<button class="primary" data-do="connectBrain">Connect brain</button>' : ''}</div>`; })(),
+      (() => { const NAMES = { 'claude-code': 'Claude', codex: 'ChatGPT', groq: 'Groq', openrouter: 'OpenRouter', local: 'the brain on this PC', api: 'the Claude API' };
+        const ok = c.brain === 'claude-code' ? C.brainReady : c.brain === 'groq' ? C.has.groqApiKey : c.brain === 'openrouter' ? C.has.openrouterApiKey : c.brain === 'api' ? C.has.anthropicApiKey : true;
+        return `<div class="hero ${ok ? 'good' : 'warn'}"><div><b>${ok ? `Jarvis thinks with ${NAMES[c.brain] || 'Claude'}` : 'Brain not connected yet'}</b><p>${ok ? 'Everything he does uses this one brain. If it doesn’t answer, he tells you.' : c.brain === 'claude-code' ? 'Connect Claude Code to your Claude plan (about two minutes).' : 'Add the key below.'}</p></div>${c.brain === 'claude-code' && !ok ? '<button class="primary" data-do="connectBrain">Connect brain</button>' : ''}</div>`; })(),
       group('', [
-        row('Think with', 'If Claude Code isn’t answering, Jarvis switches to a free brain below by himself.', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['groq', 'Groq (free, very fast)'], ['openrouter', 'OpenRouter free models'], ['codex', 'Codex (your ChatGPT plan)'], ['api', 'Anthropic API key (pay per use)']])),
-        row('Fast replies', 'Keeps a quick model ready so Jarvis starts talking in about a second.', toggle('fastBrain')),
-        // The model follows the brain: Claude's for Claude, each service's own list for the others (stored per brain).
+        row('Think with', 'One brain for everything. By voice: “switch your brain to Groq”.', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['codex', 'Codex (your ChatGPT plan)'], ['groq', 'Groq (free, very fast)'], ['openrouter', 'OpenRouter free models'], ['api', 'Anthropic API key (pay per use)'], ['local', 'On this PC (offline)']])),
+        ...(c.brain === 'claude-code' ? [row('Fast replies', 'Keeps a quick model ready so Jarvis starts talking in about a second.', toggle('fastBrain'))] : []),
         ...(['claude-code', 'api'].includes(c.brain) ? [
           row('Quick model', 'For everyday commands.', select('liveModel', [['haiku', 'Haiku (fastest)'], ['sonnet', 'Sonnet (smarter)']])),
           row('Deep model', 'For bigger jobs, notes and vision.', select('claudeModel', [['sonnet', 'Sonnet'], ['opus', 'Opus (smartest, slower)'], ['haiku', 'Haiku']]))
-        ] : c.brain === 'codex' ? [
-          row('Model', 'Codex takes about 20 seconds per answer, so Jarvis is slower with it. Auto uses Codex’s default.', modelSelect('codex'))
-        ] : [
-          row('Model', c.brain === 'openrouter' ? 'Free models first. A paid model is used only if you pick one here.' : 'Groq’s models are free on its free plan. Auto picks the best one today.', modelSelect(c.brain))
-        ])
-      ]),
-      c.brain === 'api' ? group('Anthropic API', [row('API key', '', key('anthropicApiKey', 'anthropic'))]) : '',
-      group('Free brains', [
-        row('Groq key <span class="tag cy">free</span>', 'The same key also gives Jarvis good hearing. Answers in under a second.', key('groqApiKey', 'groq')),
-        ...(c.brain !== 'groq' ? [row('Groq model', 'Used when Groq stands in. Auto picks the best model Groq offers today.', modelSelect('groq'))] : []),
-        row('OpenRouter key <span class="tag cy">free models</span>', 'Jarvis picks the best free model OpenRouter offers today.', key('openrouterApiKey', 'openrouter')),
-        ...(c.brain !== 'openrouter' ? [row('OpenRouter model', 'Used when OpenRouter stands in. Auto picks the best free model.', modelSelect('openrouter'))] : [])
-      ]),
-      group('Brain on this PC <span class="tag cy">offline backup</span>', [
-        row('Use it when everything else fails', 'Needs Ollama, Magnitude or LM Studio running on this PC with a small model (for example qwen3.5:2b). It only talks: it can’t do things on the PC. Nothing leaves this PC.', toggle('localBrain')),
-        ...(c.localBrain ? [
-          row('Address', 'Ollama: http://127.0.0.1:11434/v1. Magnitude and LM Studio show theirs.', text('localBrainUrl', 'http://127.0.0.1:11434/v1')),
+        ] : []),
+        ...(c.brain === 'api' ? [row('API key', '', key('anthropicApiKey', 'anthropic'))] : []),
+        ...(c.brain === 'codex' ? [row('Model', 'Codex takes about 20 seconds per answer, so Jarvis is slower with it. Auto uses Codex’s default.', modelSelect('codex'))] : []),
+        ...(c.brain === 'groq' ? [
+          row('Groq key <span class="tag cy">free</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
+          row('Model', 'Groq’s models are free on its free plan. Auto picks the best one today.', modelSelect('groq'))] : []),
+        ...(c.brain === 'openrouter' ? [
+          row('OpenRouter key <span class="tag cy">free models</span>', 'Free models have a daily limit.', key('openrouterApiKey', 'openrouter')),
+          row('Model', 'Free models first. A paid model is used only if you pick one here.', modelSelect('openrouter'))] : []),
+        ...(c.brain === 'local' ? [
+          row('Address', 'Needs Ollama, Magnitude or LM Studio running with a small model. It only talks: it can’t do things on the PC. Ollama: http://127.0.0.1:11434/v1.', text('localBrainUrl', 'http://127.0.0.1:11434/v1')),
           row('Model', 'The model name as your app shows it.', text('localBrainModel', 'qwen3.5:2b')),
-          row('Check it', 'Asks it one short question and times the answer.', `<div class="btns"><button data-do="localBrainTest">Test</button></div>`)
-        ] : [])
+          row('Check it', 'Asks it one short question and times the answer.', `<div class="btns"><button data-do="localBrainTest">Test</button></div>`)] : []),
+        ...(!['claude-code'].includes(c.brain) ? [row('Building software and long file jobs', 'These need Claude Code. With another brain he tells you so instead of switching by himself.', '')] : [])
       ]),
       group('Your phone <span class="tag cy">Telegram</span>', [
         row('Bot token', 'In Telegram, message @BotFather, send /newbot, and paste the token it gives you. Only your own chat can talk to Jarvis; risky steps ask you there first. Replies come as text only: nothing is said or shown at the PC.', key('telegramToken', '', 'Paste bot token')),
@@ -253,7 +247,7 @@
       row('Watch notifications', 'Reads the Windows notifications of the apps below. Windows may ask once to allow it.', toggle('notifications')),
       row('Say them out loud', 'Off: a card only. He stays quiet on calls, in meetings and while you talk.', toggle('speakNotifications')),
       row('Apps to watch', 'Comma-separated, for example WhatsApp, Teams, Outlook. Type “all” for every app.', text('notifyApps', 'WhatsApp, Teams, Outlook, Mail, Phone Link')),
-      row('Replying', 'Say “reply to that saying I’m on my way”. You see the reply and say yes or tap Allow before it goes. WhatsApp goes through Hermes when it’s running; otherwise a draft opens.', '')
+      row('Replying', 'Say “reply to that saying I’m on my way”. You see the reply and say yes or tap Allow before it goes. WhatsApp and Telegram are sent in the app itself.', '')
     ]);
     if (v === 'radar') return group('', [
       row('Radar', `Checks every ${c.radar.everyMinutes} minutes.`, `<button class="sw ${c.radar.enabled ? 'on' : ''}" role="switch" aria-checked="${c.radar.enabled}" data-radar="enabled"><i></i></button>`),
@@ -270,7 +264,7 @@
         row('Warn me before', 'Minutes before a meeting starts. A card and a short spoken line; with a Meet, Zoom or Teams link, say “join the call”. 0 turns it off.', `<input class="f txt num" type="number" min="0" max="60" step="1" data-k="meetingWarnMinutes" value="${esc(c.meetingWarnMinutes ?? 10)}">`)
       ]),
       group('Morning briefing', [
-        row('Morning briefing', 'Once a day, the first time he sees you after the time below (before noon): your day, plus Hermes’s reminders when Hermes is on. Say “brief me” any time.', toggle('morningBriefing')),
+        row('Morning briefing', 'Once a day, the first time he sees you after the time below (before noon): your day and your reminders. Say “brief me” any time.', toggle('morningBriefing')),
         row('From', 'Your time, for example 08:30.', text('briefingTime', '08:30'))
       ]),
       group('Booking', [
@@ -312,7 +306,7 @@
           row('Water tank low at', 'Percent, for a tank level sensor in Home Assistant.', `<input class="f txt num" type="number" min="5" max="90" step="5" data-k="tankLow" value="${esc(c.tankLow ?? 20)}">`)
         ]),
         group('Cameras', [
-          row('“Show the front door camera”', 'A still from your Home Assistant camera opens on the PC. “Who is at the door?” also says who he sees.', status(Boolean(C.has.homeAssistantToken && c.homeAssistantUrl), C.has.homeAssistantToken && c.homeAssistantUrl ? 'Home Assistant connected' : 'Add Home Assistant in Hermes'))
+          row('“Show the front door camera”', 'A still from your Home Assistant camera opens on the PC. “Who is at the door?” also says who he sees.', status(Boolean(C.has.homeAssistantToken && c.homeAssistantUrl), C.has.homeAssistantToken && c.homeAssistantUrl ? 'Home Assistant connected' : 'Add Home Assistant in Smart home'))
         ])
       ].join('');
     }
@@ -365,7 +359,7 @@
         group('How often', [
           row('Again after', 'Days between follow-ups when there’s no reply. A WhatsApp from them takes them off the list.', `<input class="f txt num" type="number" min="1" max="30" step="1" data-k="followupEveryDays" value="${esc(C.cfg.followupEveryDays ?? 3)}">`),
           row('At most', 'Follow-ups per person before Jarvis stops.', `<input class="f txt num" type="number" min="1" max="10" step="1" data-k="followupMaxTimes" value="${esc(C.cfg.followupMaxTimes ?? 3)}">`),
-          row('Sending', 'Every message is shown and read out first. Through Hermes’s WhatsApp when Hermes runs; otherwise a WhatsApp draft opens and you press send.', status(true, 'Asks you'))
+          row('Sending', 'Every message is shown and read out first. Then he sends it in WhatsApp himself.', status(true, 'Asks you'))
         ])
       ].join('');
     }
@@ -571,25 +565,11 @@
       ])
     ].join('');
 
-    if (v === 'hermes') return [
-      `<div class="hero" id="hermes-hero"><div><b>Checking Hermes…</b><p>One moment.</p></div></div>`,
+    if (v === 'smarthome') return [
       group('', [
-        row('Use Hermes', 'Jarvis hands it requests about routines, reminders, phone messages, the home and long-term memory.', toggle('hermes')),
-        row('Start with Jarvis', 'Runs quietly in the background on this PC only.', toggle('hermesAutoStart')),
-        row('Set up', 'Installs Hermes with its official Windows installer, in a window you can watch.', `<div class="btns"><button data-hermes="hermesInstall">Install</button><button data-hermes="hermesStart">Start</button><button data-hermes="hermesTest">Test</button></div>`)
-      ]),
-      group('Cloud brain', [
-        row('Hermes address', 'Leave as http://127.0.0.1:8642 for Hermes on this PC. For your cloud server, paste the address its setup printed (a Tailscale address, http://100.x.x.x:8642). Then Hermes keeps working with this PC off.', text('hermesUrl', 'http://127.0.0.1:8642')),
-        row('Cloud brain key', 'The key the server’s setup printed. Kept encrypted on this PC. Not needed for Hermes on this PC.', key('hermesApiKey'))
-      ]),
-      group('Smart home', [
         row('Home Assistant address', 'Your Home Assistant on the Wi-Fi, for example http://homeassistant.local:8123. Then “Jarvis, turn on the living room lights” just works.', text('homeAssistantUrl', 'http://homeassistant.local:8123')),
         row('Home Assistant token', 'In Home Assistant: your profile › Security › Long-lived access tokens › Create. Kept encrypted on this PC.', key('homeAssistantToken')),
         row('Locks and doors', 'Lights, fans, TV and plugs are just done. Locks, doors, garage and alarms always ask you first.', status(true, 'Always on'))
-      ]),
-      group('Safety', [
-        row('Asks you first', 'Anything Hermes would send, post, pay, unlock or switch waits for your tap or spoken yes. Hermes’s own command approval stays on.', status(true, 'Always on')),
-        row('Brain', 'Hermes uses your OpenRouter or Groq key from Brain, or the model you pick with “hermes model”. Keys stay on this PC.', status(C.has.openrouterApiKey || C.has.groqApiKey, C.has.openrouterApiKey || C.has.groqApiKey ? 'Key shared' : 'Add a free key in Brain'))
       ])
     ].join('');
 
@@ -716,15 +696,6 @@
     main.querySelectorAll('[data-micset]').forEach(b => b.onclick = () => call('micSettings', { what: b.dataset.micset }));
   }
 
-  async function hermesHero(main) {
-    const el = main.querySelector('#hermes-hero'); if (!el) return;
-    let s; try { s = await call('hermesStatus'); } catch (e) { s = { installed: false, running: false, error: e.message }; }
-    const [cls, title, text] = s.running ? ['good', 'Hermes is running', `Connected on this PC (${esc(s.url)}).`]
-      : s.installed ? ['warn', 'Hermes is installed but not running', 'Choose Start, or turn on “Start with Jarvis”.']
-      : ['warn', 'Hermes isn’t installed yet', 'Choose Install. Afterwards, type “hermes model” in the window to pick its brain.'];
-    el.className = 'hero ' + cls; el.id = 'hermes-hero';
-    el.innerHTML = `<div><b>${title}</b><p>${text}</p></div>`;
-  }
 
   function wire(v, main, rerender) {
     const q = s => main.querySelectorAll(s);
@@ -751,13 +722,6 @@
       try { const r = await call(d); window.toast && window.toast((['checkUpdates', 'calendarTest', 'socialTest', 'telegramTest', 'telegramUnpair', 'localBrainTest', 'lifeCopyNow', 'lifeRestore'].includes(d)) && typeof r === 'string' ? r : { connectBrain: 'A setup window opened. Follow it, then come back.', clearHistory: 'Conversation cleared', clearLife: 'All conversations forgotten', checkUpdates: 'Checked for updates' }[d]); if (d === 'checkUpdates') { try { C.updates = await call('updateStatus'); rerender(); } catch {} } if (d === 'clearHistory') { C.history = 0; rerender(); } }
       catch (e) { window.toast && window.toast(e.message); }
     });
-    q('[data-hermes]').forEach(b => b.onclick = async () => {
-      const d = b.dataset.hermes; b.disabled = true;
-      window.toast && window.toast({ hermesInstall: 'The Hermes installer opened in a new window.', hermesStart: 'Starting Hermes…', hermesTest: 'Asking Hermes…' }[d]);
-      try { const r = await call(d); if (d === 'hermesTest') window.toast && window.toast('Hermes: ' + r.answer); else hermesHero(main); }
-      catch (e) { window.toast && window.toast(e.message); } finally { b.disabled = false; }
-    });
-    if (v === 'hermes') hermesHero(main);
     if (v === 'brain') fillModels(main);
     if (v === 'hearing') micSection(main);
     if (v === 'voices') { voiceSection(main, rerender); faceSection(main, rerender); }

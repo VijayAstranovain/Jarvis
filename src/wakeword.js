@@ -21,7 +21,10 @@ function nameRegex(name = 'Jarvis', { greeted = false } = {}) {
 
 // null: not called. { request: '' }: just his name. { request: 'open camera…' }: called with a request.
 // The name must come near the start ("so I told Jarvis about it" is talk, not a call), or close it ("…, Jarvis?").
-function calledIn(text, name = 'Jarvis') {
+// strict (he is on a call with another assistant): only a sentence that starts with his name counts.
+const ABOUT = /(?:^|\s)(?:this|that|the|my|our|your|his|a|an|on|in|into|to|about|with|from|for|of|and|or|like|called|named|build|building|fix|fixing|rework|change|update|test|testing|tell|told|ask|asked|made?|using|use) *$/i;   // "rework on this Jarvis"
+const DOES = /^(?:'s|’s|is|was|has|had|should|would|will|does|did|do|doesn'?t|didn'?t|isn'?t|wasn'?t|won'?t|can'?t|keeps?|said|says|sent|sends|asked|asks|needs?|also|and|or|app|project|itself|himself|code|version)\b(?!\s+(?:you|it|there|i|we|my|the|any|this|that|anyone|someone)\b)/i;   // "Jarvis sent a message"
+function calledIn(text, name = 'Jarvis', { strict = false } = {}) {
   const t = String(text || '').trim();
   if (!t) return null;
   const m = t.match(nameRegex(name)) || ((clean(name) || 'Jarvis').toLowerCase() === 'jarvis' ? t.match(nameRegex(name, { greeted: true })) : null);
@@ -31,18 +34,21 @@ function calledIn(text, name = 'Jarvis') {
   const words = s => s.split(/\s+/).filter(Boolean).length;
   const atStart = words(before) <= 1;   // "Okay so Jarvis" is fine, a sentence that mentions him isn't
   const atEnd = !after.replace(/[^\p{L}\p{N}]+/gu, '') && words(before) <= 8;
-  if (!atStart && !atEnd) return null;
+  if (strict ? before : !atStart && !atEnd) return null;
+  const greeted = Boolean(m[2]), rest = t.slice(m.index + m[0].length);
+  if (!greeted && ABOUT.test(t.slice(0, m.index + m[1].length))) return null;
+  if (!greeted && /^(?:\s|['’]s)/.test(rest) && DOES.test(rest.trim())) return null;   // no comma after his name: he is the subject
   const request = atStart ? after.replace(/[.!]+$/, '').trim() : before;
   return { request: words(request) >= 2 ? request : '' };
 }
 
 // With music or a video on, a clip can hold other words before he is called ("…all night long. Jarvis, pause the
 // video."), so each sentence is checked, the last one first.
-function calledInNoise(text, name = 'Jarvis') {
-  const whole = calledIn(text, name);
+function calledInNoise(text, name = 'Jarvis', opts = {}) {
+  const whole = calledIn(text, name, opts);
   if (whole) return whole;
   const parts = String(text || '').match(/[^.!?]+[.!?]*/g) || [];
-  for (let i = parts.length - 1; i > 0; i--) { const c = calledIn(parts.slice(i).join(' ').trim(), name); if (c) return c; }
+  for (let i = parts.length - 1; i > 0; i--) { const c = calledIn(parts.slice(i).join(' ').trim(), name, opts); if (c) return c; }
   return null;
 }
 

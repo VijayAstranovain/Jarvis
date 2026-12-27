@@ -1,7 +1,7 @@
 // WhatsApp follow-ups (#15): leads and clients he wants to chase, kept in a file on this PC.
 // "Follow up with Ravi on Friday about the quote" -> on the list. When it's due he hears about it (and in the
 // morning briefing). "Send the follow-ups" writes each message and shows it for his OK; only then it goes:
-// through Hermes's WhatsApp when Hermes runs, otherwise as a WhatsApp draft he sends himself.
+// in WhatsApp on this PC.
 // It comes back every few days until the person replies (a WhatsApp from them closes it) or he says done.
 const fs = require('fs');
 const path = require('path');
@@ -122,8 +122,8 @@ function createFollowups({ file, now = () => Date.now(), tz = null, settings = (
 }
 
 // The followup_* actions. send runs only after his OK.
-// deps: store, hermesReady() -> bool, hermes.ask, openExternal(url), sender (his name, for the message)
-function createFollowupActions({ store, hermesReady = async () => false, hermes, openExternal = async () => {} }) {
+// deps: store, sendInApp(app, who, text, phone), openExternal(url), sender (his name, for the message)
+function createFollowupActions({ store, sendInApp, openExternal = async () => {} }) {
   return {
     add(a) {
       const f = store.add(a);
@@ -140,8 +140,9 @@ function createFollowupActions({ store, hermesReady = async () => false, hermes,
       const f = store.find(a.ref || a.name);
       if (!f || f.status !== 'open') throw new Error(`${a.name || a.ref || 'That person'} isn't on your follow-up list.`);
       const text = String(a.text || '').trim() || draftText(f);
-      if (hermes && await Promise.resolve().then(hermesReady).catch(() => false)) {
-        await hermes.ask(`Send a WhatsApp message to ${f.name}${f.phone ? ` (+${f.phone})` : ''}: "${text}"`);
+      if (sendInApp) {
+        const out = String(await sendInApp('whatsapp', f.name, text, f.phone) || '');
+        if (/can't find|couldn't|could not|didn't|not sent|stopped|all yours/i.test(out)) return out;   // it did not go: he stays on the list
         store.sent(f.id);
         return `Follow-up sent to ${first(f.name)} on WhatsApp.`;
       }

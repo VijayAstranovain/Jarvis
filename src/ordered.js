@@ -22,7 +22,7 @@ const DOORS = /\b(unlock|door|garage|gate|alarm|security)\b/i;
 const NEED = {
   file_delete: V.del, code_discard: V.del, email_send: V.send, email_reply: V.send, notify_reply: V.send, social_reply: V.send, support_send: V.send, followup_send: V.send,
   social_post: V.post, copy_post: V.post, code_change: V.code, code_pr: V.ship, lock: /\block\b/i, shutdown: V.power, azure_do: V.run, hosting_do: V.run,
-  file_sort: V.tidy, guard_fix: V.fix, home: V.home, scene: V.home, deep_task: /./, keys: /./, type_text: /./, hermes: /./
+  file_sort: V.tidy, guard_fix: V.fix, home: V.home, scene: V.home, deep_task: /./, keys: /./, type_text: /./
 };
 const words = s => (String(s || '').toLowerCase().match(/[\p{L}\d]{3,}/gu) || []).filter(w => !/^(the|and|for|from|that|this|file|files|move|recycle|bin|send|reply|with|his|her|your|you|email|message|open|click|type)$/.test(w));
 
@@ -57,7 +57,7 @@ function allows(said, a, { label = '', step = false, owner = false } = {}) {
       : own ? new RegExp(own[0].replace(/\s+/g, '\\s*'), 'i') : /./;
   }
   if (!need || !isOrder(said, need)) return false;
-  if (step && /^(file_delete|email_send|email_reply|notify_reply|social_reply|social_post|code_discard|github_do|azure_do|hosting_do|hermes|deep_task|type_text|keys)$/.test(a.type)) {
+  if (step && /^(file_delete|email_send|email_reply|notify_reply|social_reply|social_post|code_discard|github_do|azure_do|hosting_do|deep_task|type_text|keys)$/.test(a.type)) {
     const named = new Set(words(said));
     return words(`${[a.to, a.ref, a.name, a.chat, a.repo, a.project, a.group, a.request].filter(Boolean).join(' ')} ${(a.names || []).join(' ')}`).some(w => named.has(w));
   }

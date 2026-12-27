@@ -96,19 +96,19 @@ function createInbox({ max = 12, now = () => Date.now() } = {}) {
   };
 }
 
-// How a reply goes out. WhatsApp through Hermes when it's running (a real send, after your OK);
-// otherwise a draft opens and you press send. Other apps: the reply is put on the clipboard and the app opened.
-function replyRoute(item, { hermesReady = false } = {}) {
+// How a reply goes out. WhatsApp and Telegram: sent in the app itself on this PC; mail: from the mailbox.
+// Other apps: the reply is put on the clipboard and the app opened.
+function replyRoute(item) {
   const app = item.app || '';
-  if (/whatsapp/i.test(app)) return hermesReady ? { via: 'hermes', request: `Send a WhatsApp message to ${item.title}` } : { via: 'whatsapp_draft' };
-  if (/telegram/i.test(app) && hermesReady) return { via: 'hermes', request: `Send a Telegram message to ${item.title}` };
+  if (/whatsapp/i.test(app)) return { via: 'app', app: 'whatsapp' };
+  if (/telegram/i.test(app)) return { via: 'app', app: 'telegram' };
   if (MAIL_APPS.test(app)) return { via: 'email_reply' };
   return { via: 'clipboard' };
 }
 
 // The notify_check and notify_reply actions. Runs only after the approval card was answered yes.
-// deps: inbox, hermesReady() → bool, hermes.ask, hub.reply, openExternal, copy(text), openApp(name)
-function createNotifications({ inbox, hermesReady = async () => false, hermes, hub, openExternal, copy, openApp, sendInApp, summarize }) {
+// deps: inbox, hub.reply, openExternal, copy(text), openApp(name)
+function createNotifications({ inbox, hub, openExternal, copy, openApp, sendInApp, summarize }) {
   return {
     check() {
       const items = inbox.list().slice(-5);
@@ -123,11 +123,10 @@ function createNotifications({ inbox, hermesReady = async () => false, hermes, h
       if (!text) throw new Error('What should the reply say?');
       const item = inbox.find(ref);
       if (!item) throw new Error(`I don't have a message ${ref ? 'from ' + ref + ' ' : ''}in front of me.`);
-      const route = replyRoute(item, { hermesReady: await hermesReady().catch(() => false) });
+      const route = replyRoute(item);
       const who = item.title || item.app;
-      if (route.via === 'hermes') { await hermes.ask(`${route.request}: "${text}"`); return `Sent to ${who} on ${item.app}.`; }
-      if (route.via === 'whatsapp_draft' && sendInApp && item.title) return sendInApp('whatsapp', item.title, text);
-      if (route.via === 'whatsapp_draft') { await openExternal(`whatsapp://send?text=${encodeURIComponent(text)}`); return `The reply is ready in WhatsApp. Pick ${who} and press send.`; }
+      if (route.via === 'app' && sendInApp && item.title) return sendInApp(route.app, item.title, text);
+      if (route.via === 'app' && route.app === 'whatsapp') { await openExternal(`whatsapp://send?text=${encodeURIComponent(text)}`); return `The reply is ready in WhatsApp. Pick ${who} and press send.`; }
       if (route.via === 'email_reply') { if (!hub) throw new Error('Add the mailbox in Accounts first.'); return hub.reply({ ref: `latest mail from ${String(who).split(/\s+/)[0]}`, body: text }); }
       copy(text);
       if (openApp) await openApp(item.app).catch(() => {});

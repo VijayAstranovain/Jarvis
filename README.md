@@ -91,14 +91,14 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - *"What's on my calendar today?"*, *"any meetings tomorrow?"*, *"what's my schedule this week?"*: *"3 things today: Standup at 10 AM, Lunch with Ravi at 2 PM and Review at 4:30 PM."* Repeating, moved and skipped meetings are handled.
 - **Before each meeting** (10 minutes by default, Settings › Calendar › Warn me before) a card pops up and he says *"In 10 minutes: Standup. Say join the call to join."* On a call he only shows the card.
 - **Book:** *"Book a call with Ravi tomorrow at 3"* opens Google Calendar with the event filled in. You press **Save**, and Google asks you before sending any invite.
-- **Morning briefing:** once a day after 8:30 (your choice) and before noon, the first time he sees you, he tells you your day, plus Hermes's reminders when Hermes is running. Say *"brief me"* any time. Turn it off in Settings › Calendar.
+- **Morning briefing:** once a day after 8:30 (your choice) and before noon, the first time he sees you, he tells you your day, plus your reminders. Say *"brief me"* any time. Turn it off in Settings › Calendar.
 
 ## Follow-ups on WhatsApp: "Jarvis, follow up with Ravi on Friday about the quote"
 
 - **Put someone on the list**: *"follow up with Ravi on Friday about the quote"*, *"remind me to follow up with Suresh tomorrow about the site visit"*, or add them (with their WhatsApp number) in Settings › **Follow-ups**. The list stays on this PC.
 - **When it's due** he tells you once that day (a card and one line, or in your morning briefing): *"2 follow-ups due: Ravi about the quote and Suresh about the site visit."* Ask *"any follow-ups today?"* any time.
 - *"Send the follow-ups"*: he writes a short, polite message for each (*"Hi Ravi, just following up on the quote…"*) and **shows and reads each one for your OK**. Or say exactly what to send: *"follow up with Ravi saying the revised quote is in your mail"*.
-- It goes through Hermes's WhatsApp when Hermes is running; otherwise WhatsApp opens with the message ready and you press send.
+- He sends it in WhatsApp himself.
 - No reply? He brings it up again after 3 days, at most 3 times (both in Settings › Follow-ups). A WhatsApp from them, or *"Ravi replied"* / tapping **Done**, takes them off the list.
 
 ## Home devices: "Jarvis, what devices are on my Wi-Fi?"
@@ -156,7 +156,7 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **Your notes** in **Settings › Support**: services, prices, hours, address, how to pay, delivery times. Or say *"for clients: we're closed on Sundays"*. Answers come only from these notes; nothing is made up.
 - **As a WhatsApp or mail message comes in** (or when you say *"answer my client messages"*), each client question gets a number (S1, S2 …). If your notes cover it, an answer is drafted in your style and a card shows it. Family, friends and codes are left alone.
 - **Hard ones come to you**: refunds, discounts, complaints, cancelling, payments, quotes, anything legal or urgent, and anything not in your notes. Add your own words under *Always hand these to me*.
-- *"Send S1"*, *"send the answers"*, or tap **Send** on the page: it asks first, then goes back the way the message came (WhatsApp through Hermes or a ready draft, mail as a reply). *"I'll handle S2"* takes one off the list.
+- *"Send S1"*, *"send the answers"*, or tap **Send** on the page: it asks first, then goes back the way the message came (in WhatsApp or a ready draft, mail as a reply). *"I'll handle S2"* takes one off the list.
 
 ## Tasks across clients: "Jarvis, add a task for Acme: send the revised quote by Friday"
 
@@ -267,7 +267,7 @@ When a WhatsApp, Teams, Outlook, Mail, Gmail or Telegram notification pops up on
 
 - *"Reply saying I'm on my way"*, *"reply to Ravi: call me at five"*, *"what came in?"*
 - **Nothing is sent without your OK.** The reply is shown on a *Needs your OK* card and read out; say yes or tap Allow.
-- WhatsApp replies are sent through Hermes when it's running (Settings › Hermes); otherwise a WhatsApp draft opens and you press send. Mail replies go from your mailbox in Accounts. Other apps: Jarvis opens the app with the reply on the clipboard.
+- WhatsApp replies are sent in WhatsApp itself. Mail replies go from your mailbox in Accounts. Other apps: Jarvis opens the app with the reply on the clipboard.
 - Settings › **Notifications**: turn it off, keep it to cards only, or choose the apps (type "all" for every app). He stays quiet on calls and in meetings.
 - Windows may ask once to let Jarvis read notifications (Settings › Privacy & security › Notifications). If it's blocked, Jarvis says so.
 
@@ -325,13 +325,9 @@ Jarvis checks every two hours and downloads in the background. When an update is
 
 **Shipping a new version:** change `"version"` in package.json and push a tag like `v0.6.1`, or run Actions › *Release Windows app* › Run workflow. GitHub builds the installer on its own Windows machine and publishes it to Releases; every PC running Jarvis picks it up.
 
-## Hermes: the back office
+## One brain
 
-Jarvis stays the face, the voice and the Windows hands; Claude Code stays the main brain. **Hermes** (Nous Research's open-source Hermes Agent) runs quietly behind him on this PC and looks after long-term memory, routines (a morning briefing, recurring reminders), phone messages (WhatsApp, Telegram) and the smart home (Home Assistant).
-
-- **Set up:** Settings › Hermes › **Install** (its official Windows installer opens in a window), then type `hermes model` there to pick its brain (your OpenRouter or Groq key is shared automatically). After that it starts with Jarvis.
-- **Use:** just ask, e.g. *"Jarvis, every morning at 8 give me a briefing"* or *"Jarvis, what did I tell you about the GST filing last week?"*
-- **Safety:** anything Hermes would send, post, pay, unlock or switch on/off shows a **Needs your OK** card first. Hermes listens only on this PC (127.0.0.1); its key is made by Jarvis and kept in your local settings.
+Pick it in Settings › Brain. Everything Jarvis does uses that brain and no other; when it doesn't answer, he says so. Building software and long file jobs need Claude Code.
 
 ## Safety
 

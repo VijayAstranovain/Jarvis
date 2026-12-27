@@ -8,7 +8,7 @@ if (!wav || !models) { console.log('SKIP wake-live: set WAKE_WAV and WAKE_MODELS
 process.env.JARVIS_SMOKE = '1';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-wake-'));
 fs.symlinkSync(models, path.join(dir, 'models'));
-fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ presence: false, camera: false, detectCalls: false, hermes: false, speakReplies: false, fastBrain: false, brain: 'groq', clap: false }));
+fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ presence: false, camera: false, detectCalls: false, speakReplies: false, fastBrain: false, brain: 'groq', clap: false }));
 app.setPath('userData', dir);
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 app.disableHardwareAcceleration();

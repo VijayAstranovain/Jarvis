@@ -38,9 +38,12 @@ function callAppsFrom(lines) {
   return [...apps];
 }
 
+// Another assistant holding the microphone: Claude, ChatGPT, Copilot (not Jarvis himself).
+const assistantIn = lines => lines.some(l => /claude|anthropic|chatgpt|openai|copilot/i.test(l));
+
 // onTalking(kind): 'natural' or 'windows' while his voice plays, null when it stops (the overlay listens for you talking over him).
 function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalking = () => {}, local = null) {
-  let speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null, epoch = 0;
+  let assistant = false, speaker = null, wake = null, live = null, speakId = 0, wakeHandler = null, epoch = 0;
 
   function windowsVoice(text) {
     return new Promise(resolve => {
@@ -255,11 +258,11 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
   function micUsers() {
     return new Promise(resolve => {
       execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir, 'mic-users.ps1')],
-        { windowsHide: true, timeout: 15000 }, (err, stdout) => resolve(err ? [] : callAppsFrom(stdout.split(/\r?\n/))));
+        { windowsHide: true, timeout: 15000 }, (err, stdout) => { const l = err ? [] : stdout.split(/\r?\n/); assistant = assistantIn(l); resolve(callAppsFrom(l)); });
     });
   }
 
-  return { speak, stopSpeaking, epoch: () => epoch, lastUnsaid: () => unsaid, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers };
+  return { speak, stopSpeaking, epoch: () => epoch, lastUnsaid: () => unsaid, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers, assistantOnMic: () => assistant };
 }
 
 // The online hearing engines for this config, best first. purpose 'wake' never uses OpenAI (paid).
@@ -282,4 +285,4 @@ function restMs(status, retryAfterSeconds) {
   return Math.round(Math.min(3600, Math.max(20, s)) * 1000);
 }
 
-module.exports = { createSpeech, callAppsFrom, hearingEngines, restMs };
+module.exports = { createSpeech, assistantIn, callAppsFrom, hearingEngines, restMs };
