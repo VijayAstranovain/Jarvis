@@ -411,7 +411,7 @@ test('he keeps enough of the conversation to follow it (40 lines kept, 24 sent t
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'config.js'), 'utf8');
   assert.match(src, /history: m\.history\.slice\(-40\)/);
   const b = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'brain.js'), 'utf8');
-  assert.equal((b.match(/memory\.history\.slice\(-24\)/g) || []).length, 2);
+  assert.match(b, /memory\.history\.slice\(-24\)/); assert.match(b, /slice\(small \? -8 : -24\)/);   // Groq's free plan: 8
 });
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
@@ -490,6 +490,12 @@ atest('one brain: the chosen one does everything, and nothing stands in when it 
     }
     await assert.rejects(brain.complete('x', { brain: 'groq', openrouterApiKey: 'o' }), /Add your Groq key/); await assert.rejects(brain.complete('x', { brain: 'api' }), /Add your Anthropic API key/);
   } finally { global.fetch = realFetch; Object.assign(process.env, env); }
+});
+test('Groq gets instructions that fit its free plan, with the actions his words need', () => {
+  const { shortPrompt } = require('../src/shortprompt'), full = require('../src/live').systemPrompt({ name: 'sir' });
+  for (const [said, act] of [['schedule a post on my Facebook page for tomorrow at 6', 'social_post'], ['follow up with Ravi on Friday about the quote', 'followup_add'], ['find 10 dentists in Hyderabad as leads', 'lead_find'], ['where is my GST invoice', 'file_find'], ['make an Instagram image for our Diwali offer', 'design_make'], ['shut down the computer', 'shutdown'], ['Ravi replied, take him off the follow ups', 'followup_done']]) {
+    const p = shortPrompt(full, said); assert.ok(p.length < 18500, said + ' ' + p.length); assert.match(p, new RegExp('^- ' + act + ' ', 'm'), said); assert.match(p, /TO_ME: yes or no/); assert.match(p, /His order is enough/); assert.match(p, /never guess one of his projects/);
+  }
 });
 test('Hermes is gone: no file, no action, no setting, and the brain is told what does its work', () => {
   assert.ok(!fs.existsSync(path.join(__dirname, '../src/hermes.js'))); const { CATALOG } = require('../src/actions'); assert.ok(!CATALOG.hermes);

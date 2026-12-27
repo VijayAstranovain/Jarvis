@@ -376,7 +376,7 @@ async function keepPromise(text, p, cfg, memory, ctx, log) {
   log(`brain: said ${JSON.stringify(p.say.slice(0, 80))} without an action; asking for it`);
   let fixed = null;
   try {
-    const raw = await complete(`${systemPrompt(cfg)}\n\n${liveMessage(text, cfg, memory, ctx)}\n\nYou just answered him: "${p.say}" but gave no action, so NOTHING happened. Give the action that really does it, in the same three lines, with "actions" filled in. If no action fits, or he was only talking, leave "actions" empty.`, cfg, { maxTokens: 500, timeoutMs: 30000 });
+    const raw = await complete(`${cfg.brain === 'groq' ? require('./shortprompt').shortPrompt(systemPrompt(cfg), text) : systemPrompt(cfg)}\n\n${liveMessage(text, cfg, memory, ctx)}\n\nYou just answered him: "${p.say}" but gave no action, so NOTHING happened. Give the action that really does it, in the same three lines, with "actions" filled in. If no action fits, or he was only talking, leave "actions" empty.`, cfg, { maxTokens: 500, timeoutMs: 30000 });
     fixed = planFrom(raw);
   } catch (e) { log('brain: no action came: ' + e.message); }
   if (fixed && fixed.actions.length) return { ...p, actions: fixed.actions, remember: fixed.remember || p.remember };
@@ -385,9 +385,11 @@ async function keepPromise(text, p, cfg, memory, ctx, log) {
 
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
-  const history = cloudHistory(memory.history.slice(-24));
+  const small = which === 'groq', history = cloudHistory(memory.history.slice(small ? -8 : -24));   // src/shortprompt.js: Groq's free plan is small
+  const before = small ? memory.history.filter(h => h.role === 'user').slice(-1).map(h => h.text).join(' ') : '';
+  const rules = small ? require('./shortprompt').shortPrompt(systemPrompt(cfg), `${text} ${before}`) : systemPrompt(cfg);
   const stream = createSentenceStream(s => onSay && onSay(s));
-  const raw = await askChat(which, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
+  const raw = await askChat(which, cfg, [{ role: 'system', content: rules }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
     onText: t => {
       if (!onSay || stream.ended) return;
       const to = t.match(/TO_ME:\s*(yes|no)/i);
