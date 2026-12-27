@@ -283,8 +283,16 @@ function createClerk({ home, places = {}, extra = () => [], journalFile, trash =
     return back === entry.moves.length ? `Undone: ${entry.what.charAt(0).toLowerCase() + entry.what.slice(1)}.` : `Put back ${back} of ${entry.moves.length}; the rest were moved or changed since.`;
   }
 
+  // The file he means, for others to read: "D2", a path, words from its name, or nothing for the newest that fits.
+  function locate(ref, ok = () => true) {
+    const s = String(ref || '').trim();
+    if (/^d\d+$/i.test(s) || path.isAbsolute(s)) return resolve(s).path;
+    const w = words(s).filter(x => !/^(newest|latest|last|recording|call|the|that|this|video|audio|memo|voice)$/i.test(x));
+    const list = scan(roots(), f => ok(f.name) && w.every(x => norm(f.name).includes(x))).sort((a, b) => b.mtime - a.mtime);
+    return list.length ? list[0].path : '';
+  }
   return {
-    roots, allowed, resolve, folder, find, recent, open, rename, move: moveTo, sortPlan, sort, remove, undo,
+    locate, roots, allowed, resolve, folder, find, recent, open, rename, move: moveTo, sortPlan, sort, remove, undo,
     history: () => readJournal().slice().reverse().map(e => ({ id: e.id, at: e.at, what: e.what, count: e.moves.length })),
     found: () => found.slice(),
     context: () => found.map((f, i) => `D${i + 1} · ${f.name} · ${path.basename(f.dir)}`).join('\n')

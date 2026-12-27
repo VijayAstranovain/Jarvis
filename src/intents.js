@@ -30,7 +30,13 @@ function namedRepo(t) {
 function match(raw, name = 'Jarvis') {
   const who = String(name || 'Jarvis').replace(/[^\p{L} ]/gu, '') || 'Jarvis';
   const t = String(raw || '').trim().replace(new RegExp(`^(hey |ok |okay |hi )?(jarvis|${who})[,.!]?\\s*`, 'i'), '').replace(/[.!?]+$/, '');
-  if (!t || t.length > 120) return null;
+  if (!t || t.length > 300) return null;
+  // Several questions in one sentence (credits, who has access, how many apps: 26 Dec) are all answered.
+  if (/\bazure\b/i.test(t)) {
+    const money = /\b(credits?|balance)\b/i.test(t), who = /\b(who|people|users?)\b.*\baccess\b|\baccess\b.*\b(who|people|users?)\b/i.test(t), what = /\b(apps?|websites?|sites?|vms?|servers?|machines?|resources?)\b/i.test(t);
+    if (who || (money && what)) return plan('Checking Azure.', [money && { type: 'azure_credits', account: 'all' }, who && { type: 'azure_access', account: 'all' }, what && { type: 'azure_overview', account: 'all' }].filter(Boolean));
+  }
+  if (t.length > 120) return null;
   let m;
   if (/\bazure\b/i.test(t) && /\b(credits?|balance)\b/i.test(t)) return plan('Checking your Azure credits.', [{ type: 'azure_credits', account: 'all' }]);
   if (/\bazure\b/i.test(t) && /\b(up|down|running|status|check|how|website|site|app|vm|working)\b/i.test(t)) return plan('Checking Azure.', [{ type: 'azure_overview', account: 'all' }]);
@@ -81,6 +87,19 @@ function match(raw, name = 'Jarvis') {
   if (/^(?:please )?(?:show|open) (?:me )?(?:the|those|your) (?:code )?changes$/i.test(t)) return plan('', [{ type: 'code_show', ref: 'that' }]);
   if (/^(?:please )?(?:throw|throw away|discard|scrap|drop) (?:that|the|this) change(?: away)?$|^throw (?:that|the|this) change away$/i.test(t)) return plan('', [{ type: 'code_discard', ref: 'that' }]);
   if (/^(?:what|which|list|show)(?: me)? (?:are )?(?:my |the )?(?:code )?projects(?: do i have)?$|^what projects do i have$/i.test(t)) return plan('', [{ type: 'code_list' }]);
+  // Learns by watching, points, focus, the memory map, live pages, brain and humour by voice (26 Dec).
+  if ((m = t.match(/^(?:please )?(?:(?:now )?watch (?:me(?: (?:do|doing) (?:this|it|that))?|what i(?:'m| am)? do(?:ing)?|how i (.{3,60}?))|learn (?:this|it) from me|let me show you(?: (?:this|how (?:it'?s done|to do (?:it|this)|i (.{3,60}?))))?|i(?:'ll| will) show you how(?: to| i)? ?(.{3,60}?)?)(?: now| once| carefully)?$/i))) return plan('', [{ type: 'watch_me', what: m[1] || m[2] || m[3] || '' }]);
+  if ((m = t.match(/^(?:ok(?:ay)?,? )?(?:now )?(?:it'?s )?your turn(?: now)?(?:[,.:]? *(?:and |now )?(?:do (?:it|the same) )?(?:for |with |this time )?(.{2,}))?$/i))) return plan('', [{ type: 'do_taught', name: '', details: (m[1] || '').trim() }]);
+  if (/^what (?:have i|did i) (?:taught|teach|shown?) you(?: to do)?$|^what can you do that i (?:taught|showed) you$/i.test(t)) return plan('', [{ type: 'taught_list' }]);
+  if ((m = t.match(/^(?:please )?(?:point (?:to|at|out)|show me where)(?: me)? (.{3,60}?)(?: is| are)?(?: on (?:the|my|this) screen)?$/i)) || (m = t.match(/^where(?:'s| is| are) (the .{2,50}?(?:button|icon|option|menu|link|tab|box|field|toggle|switch))(?: here| on (?:the|my|this) (?:screen|page))?$/i))) return plan('', [{ type: 'point_at', what: m[1] }]);
+  if ((m = t.match(/^(?:please )?(?:(?:start |begin )?(?:a )?focus(?: mode| time| session)?|help me focus|keep me focused)(?: on (.{3,60}?))?(?: for (\d{1,3}|half an|an?) ?(minutes?|mins?|hours?))?(?: on (.{3,60}))?$/i)) && !/^(?:me|it|that|this)$/i.test(m[1] || '') && !/ me$/i.test(t)) return plan('', [{ type: 'focus_start', topic: (m[1] || m[4] || '').trim(), minutes: m[2] ? Math.round((/^half/i.test(m[2]) ? 0.5 : /^an?$/i.test(m[2]) ? 1 : Number(m[2])) * (/hour/i.test(m[3]) ? 60 : 1)) : 30 }]);
+  if (/^(?:please )?(?:stop|end|finish|cancel) (?:the |my )?focus(?: mode| time| session)?$/i.test(t)) return plan('', [{ type: 'focus_stop' }]);
+  if (/^(?:please )?(?:show|open|bring up|pull up)(?: me)? (?:your|the|my) (?:memory(?: map)?|brain(?: map)?|second brain|mind)$|^(?:show me )?(?:everything|what all|all) (?:that )?you know$/i.test(t)) return plan('', [{ type: 'map_show', about: '' }]);
+  if ((m = t.match(/^(?:please )?(?:show|pull up|bring up|light up)(?: me)? (?:everything|all|whatever) (?:you know |we have |we know )?(?:about|on) (.{2,60})$/i))) return plan('', [{ type: 'map_show', about: m[1] }]);
+  if ((m = t.match(/^(?:please )?(?:set |put |turn |change |make )?(?:your |the )?humou?r(?: level| setting)?(?: (?:to|at))? ?(\d{1,3})(?: ?%| percent)?$/i)) || (m = t.match(/^(?:please )?(?:be (more funny|less funny|funnier|more serious|serious)|(stop joking|no jokes|no more jokes)|(?:turn |put )?(?:your |the )?humou?r (up|down|off))$/i))) { const w = (m[1] || m[2] || m[3] || ''); return plan('', [{ type: 'set_humour', to: /more serious|less funny/i.test(w) ? 'less' : /funn/i.test(w) ? 'more' : /serious|jok/i.test(w) ? 'off' : w }]); }
+  if (/\b(?:your|brain|model|ai|think)\b/i.test(t) && (m = t.match(/^(?:please )?(?:switch|change|move)(?: your| the)?(?: brain| model| ai)? (?:to|over to) (?:the |your )?(claude|chat ?gpt|gpt|codex|groq|grok|open ?router|local(?: brain| model)?|offline(?: brain| model)?)(?: brain| model| ai)?$/i)) || (m = t.match(/^(?:please )?(?:think|use|work) (?:with |using )?(claude|chat ?gpt|codex|groq|open ?router|the local (?:brain|model)|your local brain) (?:as your brain|to think|from now on|now)$/i))) return plan('', [{ type: 'set_brain', to: m[1] }]);
+  if (/^(?:please )?(?:say|tell me|speak)(?: out loud)? (?:each|every|your) steps?(?: out loud| aloud)?(?: (?:as|while) you .*)?$/i.test(t)) return plan('', [{ type: 'set_narrate', on: true }]);
+  if (/^(?:please )?(?:don'?t (?:say|tell me|speak) (?:each|every|your|the) steps?|work (?:quietly|silently)|stop (?:saying|telling me) (?:each|every|your) steps?)(?: out loud| aloud)?$/i.test(t)) return plan('', [{ type: 'set_narrate', on: false }]);
   // Video chat with Jarvis himself: the camera stays on and he looks when you ask about what he sees.
   if (/^(?:(?:ok|okay|so) )?(?:can|could|shall) (?:we|you) (?:have|do|start) (?:a )?video chat(?: with me)?$|^(?:start |let'?s (?:do |have )?)(?:a )?video chat(?: with me)?$|^video chat(?: with me)?$|^(?:turn|switch) on (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: true }]);
   if (/^(?:stop|end|close|finish|turn off|switch off) (?:the )?video chat$/i.test(t)) return plan('', [{ type: 'video_chat', on: false }]);

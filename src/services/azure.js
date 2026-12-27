@@ -72,6 +72,14 @@ async function overview(sub) {
   return { vms, apps, resourceCounts: counts };
 }
 
+// Who can get in: the people, groups and apps with a role on the subscription.
+async function access(sub, { run = az } = {}) {
+  const l = await run(['role', 'assignment', 'list', '--all', '--include-inherited', '--subscription', sub]);
+  const by = new Map();
+  for (const a of l || []) { const who = a.principalName || `${a.principalType || 'someone'} without a name`; by.set(who, { who, type: a.principalType || '', roles: [...new Set([...((by.get(who) || {}).roles || []), a.roleDefinitionName].filter(Boolean))] }); }
+  return [...by.values()];
+}
+
 const ACTIONS = {
   vm_start: ['vm', 'start'], vm_stop: ['vm', 'stop'], vm_restart: ['vm', 'restart'], vm_deallocate: ['vm', 'deallocate'],
   webapp_restart: ['webapp', 'restart'], webapp_stop: ['webapp', 'stop'], webapp_start: ['webapp', 'start']
@@ -84,4 +92,4 @@ async function act(sub, { kind, group, name }) {
   return `${kind.replace('_', ' ')} done for ${name}.`;
 }
 
-module.exports = { signIn, signInScript, check, credits, subscriptions, overview, act, ACTIONS };
+module.exports = { access, signIn, signInScript, check, credits, subscriptions, overview, act, ACTIONS };

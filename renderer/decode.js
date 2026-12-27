@@ -1,0 +1,4 @@
+// Turns a recording into 16 kHz sound, one channel, and hands it over in pieces.
+let pcm = null;
+window.load = async url => { const b = await (await fetch(url)).arrayBuffer(), a = await new OfflineAudioContext(1, 16000, 16000).decodeAudioData(b), n = a.numberOfChannels; pcm = a.getChannelData(0); if (n > 1) { const r = a.getChannelData(1); for (let i = 0; i < pcm.length; i++) pcm[i] = (pcm[i] + r[i]) / 2; } return a.duration; };
+window.piece = (from, sec) => { const s = pcm.subarray(Math.floor(from * 16000), Math.floor((from + sec) * 16000)), o = new Int16Array(s.length); for (let i = 0; i < s.length; i++) o[i] = Math.max(-32768, Math.min(32767, s[i] * 32767)); const u = new Uint8Array(o.buffer); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(t); };

@@ -158,6 +158,13 @@
   J.on('working', t => { if (shows('working')) card('reply', `<span class="who">WORKING</span>${esc(t)}`, 20000); });
   J.on('error', t => { addHistory('Jarvis', t); if (shows('error')) card('error', esc(t), 9000); });
   J.on('alert', a => card('alert ' + (a.level === 'amber' ? 'amber' : ''), `<b>${esc(a.title)}</b><span>${esc(a.detail || '')}</span>`, 30000));
+  // "Where is the mute button?": a ring on it and an arrow, for a few seconds.
+  J.on('point', p => {
+    document.querySelectorAll('.spot').forEach(x => x.remove());
+    const s = document.createElement('div'), b = document.createElement('b'); s.className = 'spot' + (p.x > innerWidth - 320 ? ' left' : '') + (p.y > innerHeight - 150 ? ' up' : ''); s.style.left = p.x + 'px'; s.style.top = p.y + 'px';
+    s.innerHTML = '<i></i><svg viewBox="0 0 74 74" aria-hidden="true"><path d="M70 70 L14 14 M14 14 L40 16 M14 14 L16 40" fill="none" stroke="#ffb84a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>'; b.textContent = p.label || 'Here'; s.append(b); document.body.append(s);
+    setTimeout(() => s.remove(), 8000);
+  });
   J.on('nap', () => { deep = true; goSleep(); });
   J.on('wake-up', () => { deep = false; wakeUp(true); });
   J.on('step', s => {

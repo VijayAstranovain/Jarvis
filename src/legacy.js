@@ -65,6 +65,7 @@ function createLegacy({ dir, name = () => 'sir', password = () => '', copyTo = (
     try { if (!fs.existsSync(to)) return log('my life: the second place is not there right now'); fs.cpSync(dir, path.join(to, 'My life'), { recursive: true }); } catch (e) { log('my life: copy failed: ' + e.message); }
   }
   return {
+    stories: () => load().stories.map(x => ({ title: x.title, text: x.text })),
     // His exact words. voice: the recording of him saying it, when he spoke.
     tell({ title, text, question = '', voice = null }) {
       text = hideSecrets(String(text || '').trim()); if (!text) throw new Error('Tell me the story, sir, and I will keep it.');

@@ -36,9 +36,9 @@ function loginsForPrompt(logins = []) {
   return `\nSaved logins (you never see passwords; the app types them):\n${logins.map(l => `- ${clip(l.label, 40)}${l.user ? ` (user ${clip(l.user, 40)})` : ''}${l.site ? ` for ${clip(l.site, 50)}` : ''}`).join('\n')}\n`;
 }
 
-function stepPrompt(goal, snap, history, name = 'sir', logins = []) {
+function stepPrompt(goal, snap, history, name = 'sir', logins = [], how = '') {
   return `You are Jarvis, operating a Windows desktop app for ${name}, one step at a time. Goal: ${goal}
-
+${how ? '\n' + how + '\n' : ''}
 Steps done so far:
 ${history.length ? history.map((h, i) => `${i + 1}. ${h}`).join('\n') : '(none yet)'}
 
@@ -57,11 +57,11 @@ Rules: only use refs from the list. "text" items were read from the screen's pix
 
 // When the window lists nothing usable (games, canvas apps, some installers), he looks at a screenshot with a faint
 // grid every 100 units and picks a point on it, 0–1000 across and down the whole screen (idea from Opensky, MIT).
-function pointPrompt(goal, snap, history, name = 'sir') {
+function pointPrompt(goal, snap, history, name = 'sir', how = '') {
   return `You are Jarvis, operating a Windows app for ${name}, one step at a time, by looking at this screenshot of the whole screen.
 Faint grid lines are drawn every 100 units; positions run 0–1000 left to right (x) and 0–1000 top to bottom (y).
 Goal: ${goal}
-Window in front: ${clip(snap.title, 100)} (${clip(snap.app, 40)})
+${how ? how + '\n' : ''}Window in front: ${clip(snap.title, 100)} (${clip(snap.app, 40)})
 
 Steps done so far:
 ${history.length ? history.map((h, i) => `${i + 1}. ${h}`).join('\n') : '(none yet)'}
@@ -107,15 +107,18 @@ const past = t => t.replace(/^Click/, 'Clicked').replace(/^Type/, 'Typed').repla
 // guard (optional): watches the mouse while he works. 'stop' = the pointer went into a screen corner (emergency stop);
 // 'moved' = you used the mouse yourself, so he pauses and asks before going on. Never checked while a card waits for you.
 const valid = n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= 1000;
-async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, logins = [], secretFor = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS }) {
+async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, logins = [], secretFor = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS, how = '', before = [], tell = () => {}, pause = async () => {}, taken = () => '', onEnd = () => {} }) {
   if (!String(goal || '').trim()) throw new Error('What should I do on the screen?');
   if (OFF_LIMITS.test(app)) throw new Error("I don't drive that window.");
-  const history = [];
+  const history = before.slice();   // steps from before he took over himself
+  const over = done => onEnd({ done, history: history.slice() });
   await screen.focus(app);
   let bad = 0;
   const stopped = () => { screen.show('Stopped'); return `Stopped: you moved the pointer into a corner.${history.length ? ` ${history.length === 1 ? 'One step' : history.length + ' steps'} done.` : ''}`; };
   // true = carry on; false = he said stop; 'stop' = emergency stop
   const watch = async () => {
+    await pause();   // "wait": he holds between two clicks too
+    if (taken()) return false;
     const g = guard ? guard.check() : '';
     if (g === 'stop') return 'stop';
     if (g !== 'moved') return true;
@@ -128,7 +131,7 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
   for (let n = 0; n < maxSteps; n++) {
     let w = await watch();
     if (w === 'stop') return stopped();
-    if (!w) { screen.show('Stopped'); return 'Okay, you have it. I stopped.'; }
+    if (!w) { screen.show('Stopped'); over(false); return "All yours, sir. Say carry on when you want me back on it."; }
     const snap = await screen.snapshot();
     if (!snap || OFF_LIMITS.test(`${snap.title} ${snap.app}`)) return `I don't drive ${snap && snap.title ? clip(snap.title, 40) : 'that window'}. Bring the app you want to the front and ask again.`;
     // No readable controls: read the words off the screen with Windows' own OCR (offline) and number them, so he
@@ -139,12 +142,12 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
     }
     const pointing = !(snap.items || []).length && Boolean(screen.see);
     if (!(snap.items || []).length && !pointing && screen.look && !snap.seen) snap.seen = await screen.look(goal).catch(() => '');
-    const step = parseStep(pointing ? await screen.see(pointPrompt(goal, snap, history, name)) : await think(stepPrompt(goal, snap, history, name, logins)));
+    const step = parseStep(pointing ? await screen.see(pointPrompt(goal, snap, history, name, how)) : await think(stepPrompt(goal, snap, history, name, logins, how)));
     if (!step) { if (++bad >= 2) throw new Error("I couldn't work out that window."); continue; }
     const item = Number.isFinite(step.ref) ? (snap.items || []).find(i => i.ref === step.ref) : null;
     log(`screen step ${n + 1}: ${JSON.stringify(step).slice(0, 200)}`);
-    if (step.do === 'done') { screen.show('Done'); return clip(step.answer || 'Done.', 400); }
-    if (step.do === 'ask') return clip(step.question || 'What should I fill in?', 300);
+    if (step.do === 'done') { screen.show('Done'); over(true); return clip(step.answer || 'Done.', 400); }
+    if (step.do === 'ask') { over(false); return clip(step.question || 'What should I fill in?', 300); }
     if (['click', 'type', 'login'].includes(step.do) && !item) { history.push(`(tried ref ${step.ref}, which is not in the window)`); if (++bad >= 3) throw new Error('The window kept changing under me.'); continue; }
     if (step.do === 'point' && (!pointing || !valid(step.x) || !valid(step.y))) { history.push('(pointed outside the screen)'); if (++bad >= 3) throw new Error("I couldn't find it on the screen."); continue; }
     // A saved login: always his OK first, naming the window; the value goes from the vault straight to the app.
@@ -186,8 +189,9 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
     }
     w = await watch();
     if (w === 'stop') return stopped();
-    if (!w) { screen.show('Stopped'); return 'Okay, you have it. I stopped.'; }
+    if (!w) { screen.show('Stopped'); over(false); return "All yours, sir. Say carry on when you want me back on it."; }
     screen.show(clip(step.say, 80) || label);
+    tell(clip(step.say, 80) || label);
     if (guard && guard.acting) guard.acting(true);   // his own clicks move the pointer: not counted as you
     try {
       if (step.do === 'click' && item.ocr) await screen.clickPx(item.x, item.y);
@@ -202,7 +206,7 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
     await screen.settle();
     if (guard) { if (guard.acting) guard.acting(false); if (guard.check() === 'stop') return stopped(); guard.reset(); }
   }
-  screen.show('Paused: too many steps');
+  screen.show('Paused: too many steps'); over(false);
   return `I took ${maxSteps} steps and stopped there. Tell me what's next.`;
 }
 
@@ -384,7 +388,13 @@ $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
 [void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
 Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(sendKeys)}); 'OK'`,
-  snapshot: app => `${PS_HEAD}
+  // The program and the title in front: for "focus" (is he still on it?).
+  front: () => `${PS_HEAD}
+$h=[JW]::GetForegroundWindow(); if ($h -eq [IntPtr]::Zero) { '{}'; exit }
+[pscustomobject]@{ app=(JProc $h); title=(JName $h) } | ConvertTo-Json -Compress`,
+  // real: positions in real screen pixels, for pointing at something.
+  snapshot: (app, { real = false } = {}) => `${PS_HEAD}
+${real ? '[void][JW]::SetProcessDPIAware()' : ''}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { '{}'; exit }
 $items=@([JA]::Read($h) | ForEach-Object { [pscustomobject]@{ ref=$_.Ref; kind=$_.Kind; label=$_.Label; value=$_.Value; enabled=$_.Enabled; secret=$_.Secret; x=$_.X; y=$_.Y } })
