@@ -109,15 +109,16 @@ app.whenReady().then(async () => {
     // #6 Memory page lists the people he was introduced to (none yet on a fresh test machine).
     await js(`document.querySelector('[data-v="memory"]').click()`); await wait(500);
     ok(await js(`!!document.getElementById('people-list') && /People he knows/.test(document.querySelector('main').textContent)`), 'Memory page shows "People he knows"');
-    // One brain: the page shows only what the chosen one needs, and nothing stands by behind it.
+    // The page shows only what the chosen brain needs, with all its models.
     await js(`document.querySelector('[data-v="brain"]').click()`); await wait(500);
-    ok(await js(`(() => { const t = document.querySelector('main').textContent, k = [...document.querySelectorAll('main select[data-k="brain"] option')].map(o => o.value); return k.length === 6 && !/stands by|stands in|Hermes|backup/i.test(t) && /one brain/i.test(t); })()`), 'Brain page: one choice, no stand-ins');
+    ok(await js(`(() => { const t = document.querySelector('main').textContent, k = [...document.querySelectorAll('main select[data-k="brain"] option')].map(o => o.value); return k.length === 6 && !/Hermes/i.test(t) && /Others step in when it fails/.test(t) && document.querySelectorAll('main select[data-models="claude"] option').length > 20; })()`), 'Brain page: one choice, every Claude version listed, the others step in');
     await js(`document.querySelector('[data-v="smarthome"]').click()`); await wait(400);
     ok(await js(`/Home Assistant address/.test(document.querySelector('main').textContent)`), 'Smart home page opens');
     // Voice page: male/female choice with a Preview button; choosing Female offers only female speakers.
     await js(`document.querySelector('[data-v="voice"]').click()`); await wait(500);
     ok(await js(`!!document.querySelector('select[data-k="voiceGender"]') && !!document.querySelector('[data-preview]')`), 'Voice page has Male/Female and Preview');
     ok(await js(`!!document.querySelector('[data-k="interruptByVoice"]')`), 'Voice page has "Interrupt him by talking"');
+    await js(`(() => { const s = document.querySelector('select[data-k="voiceProvider"]'); s.value = 'sarvam'; s.dispatchEvent(new Event('change')); })()`); await wait(900);
     await js(`(() => { const s = document.querySelector('select[data-k="voiceGender"]'); s.value = 'female'; s.dispatchEvent(new Event('change')); })()`); await wait(1200);
     const sp = await js(`[...document.querySelectorAll('select[data-k="sarvamSpeaker"] option')].map(o => o.textContent).join(',')`);
     ok(/Ishita/.test(sp) && !/Shubh/.test(sp), 'Female shows female speakers (' + sp.slice(0, 60) + ')');
@@ -701,6 +702,12 @@ public class SmokeForm : Form {
       R.beside(false);
       await speak('okay bye', 0.6); ok(/Okay, sir/.test(said[said.length - 1]) && !R.talk.isOpen(), 'bye ends it');
       const n = thought.length; await speak('what about lunch', 0.7); ok(thought.length === n, 'after bye he waits for his name again');
+      // Slow to think: a small human sound first, then the answer, both whole. And another brain standing in is said once.
+      R.brain.think = async t => { await wait(2600); return { say: 'Here it is.', addressed: true, actions: [], remember: '' }; };
+      const at0 = said.length; await R.handle('tell me something nice', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle();
+      ok(/^(Hmm|One second|Let me see|Mm)/.test(said[at0]) && said[at0 + 1] === 'Here it is.', 'while he thinks he makes a small sound, then answers (' + said.slice(at0).join(' | ') + ')');
+      R.brain.think = async () => { R.brain.backup.onStandIn('claude-code', 'codex', 'usage limit reached'); return { say: 'Sure.', addressed: true, actions: [], remember: '' }; };
+      await R.handle('and now', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle(); ok(said.includes("Claude has used up its limit, so I'm on ChatGPT for now."), 'another brain stepping in is told to him');
       Object.assign(R.speech, { transcribe: keep.transcribe, speak: keep.speak, hasWhisper: keep.hasWhisper }); Object.assign(R.voiceprints, { count: keep.count, identify: keep.identify }); R.brain.think = keep.think; R.set(old);
     }
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));

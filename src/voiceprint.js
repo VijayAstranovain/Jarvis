@@ -38,14 +38,14 @@ function createVoiceprints({ dir, enc = s => s, dec = s => s, log = () => {}, fe
   function load() {
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8')).map(v => ({
-        name: v.name, role: v.role, added: v.added,
+        name: v.name, role: v.role, added: v.added, ...(v.base ? { base: v.base } : {}),
         embs: v.embs.map(s => { const b = Buffer.from(dec(s), 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); })
       })).filter(v => v.embs.length && v.embs[0].length);
     } catch { return []; }
   }
   function save() {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(V().map(v => ({ name: v.name, role: v.role, added: v.added, embs: v.embs.map(e => enc(Buffer.from(e.buffer, e.byteOffset, e.byteLength).toString('base64'))) }))));
+    fs.writeFileSync(file, JSON.stringify(V().map(v => ({ name: v.name, role: v.role, added: v.added, ...(v.base ? { base: v.base } : {}), embs: v.embs.map(e => enc(Buffer.from(e.buffer, e.byteOffset, e.byteLength).toString('base64'))) }))));
   }
 
   async function ensureModel() {
@@ -96,6 +96,16 @@ function createVoiceprints({ dir, enc = s => s, dec = s => s, log = () => {}, fe
       save();
       log(`voiceprint: added ${name} (${r}, ${good.length} clips, consistency ${consistent.toFixed(2)})`);
       return this.list();
+    },
+    // He gets to know the voice better by himself: a long clip he is sure about is kept beside the first recordings
+    // (at most 6, the oldest goes first), so the same voice from across the room or on another day is known too.
+    // Only from a clear match: a doubtful one never teaches him anything.
+    async learn(name, samples, score) {
+      const v = V().find(x => x.name === name), secs = (samples ? samples.length : 0) / RATE;
+      if (!v || score < 0.6 || score > 0.85 || secs < 2.5 || secs > 20 || Date.now() - (v.learned || 0) < 10 * 60000) return false;
+      const e = await embed(samples); v.base = v.base || v.embs.length;
+      if (cosine(e, v.embs[v.base - 1]) < 0.55) return false;   // checked again against the first recordings, so it never drifts to someone else
+      v.embs = [...v.embs.slice(0, v.base), ...v.embs.slice(v.base).slice(-5), e]; v.learned = Date.now(); save(); log(`voiceprint: knows ${name} a little better (${v.embs.length - v.base} extra)`); return true;
     },
     remove(name) { voices = V().filter(v => v.name !== name); save(); return this.list(); },
     // Who said this? { known, name, role, score }. With nobody enrolled, everyone is allowed.

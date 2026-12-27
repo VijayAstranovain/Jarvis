@@ -3,6 +3,7 @@
   "astraUrl": "https://admin.rankpulse.io",
   "name": "sir",
   "brain": "claude-code",
+  "backupBrains": true,
   "claudeModel": "sonnet",
   "fastBrain": true,
   "liveModel": "haiku",

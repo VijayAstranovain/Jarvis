@@ -17,9 +17,13 @@ const HEARD = [
   ['tired', /\b(i(?:'m| am)|feeling|so|very) (?:\w+ )?(?:tired|exhausted|sleepy|drained|worn out)\b|\blong day\b|\bcan'?t sleep\b/i],
   ['low', /\b(i(?:'m| am)|feeling) (?:\w+ )?(?:sad|upset|low|down|stressed|worried|lonely|depressed|anxious)\b|\bbad (?:day|news)\b|\bpassed away\b/i],
   ['happy', /\b(i(?:'m| am)|we(?:'re| are)|so) (?:\w+ )?(?:happy|excited|thrilled)\b|\bgood news\b|\bwe (?:won|got|closed|signed) (?:it|the|a)\b/i],
+  ['loss', /\b(?:died|passed away|funeral|we lost (?:him|her|my|our)|no more with us|last rites)\b/i],
+  ['worried', /\b(?:worried|scared|afraid|tension|tensed|nervous|what if)\b/i],
+  ['proud', /\b(?:i did it|we did it|we launched|i finished|first (?:client|customer|sale)|got the (?:deal|order|client|job))\b/i],
+  ['kind', /\b(?:like a brother|my brother|i trust you|love you|miss(?:ed)? you|you(?:'re| are) (?:my friend|family))\b/i],
   ['joking', /\b(ha ?ha+|lol|just kidding|joking)\b/i]
 ];
-const HOLD_MS = { failed: 15, worked: 40, toldoff: 45, praised: 120, tired: 180, low: 360, happy: 180, joking: 15, cut: 10, dropped: 30 };   // minutes
+const HOLD_MS = { failed: 15, worked: 40, toldoff: 45, praised: 120, tired: 180, low: 360, happy: 180, joking: 15, cut: 10, dropped: 30, loss: 3 * 1440, worried: 240, proud: 240, kind: 240, owed: 720 };   // minutes
 const ago = ms => { const m = Math.round(ms / 60000); return m < 2 ? 'just now' : m < 60 ? `${m} minutes ago` : `${Math.round(m / 60)} hour${Math.round(m / 60) === 1 ? '' : 's'} ago`; };
 
 function createMood({ now = () => Date.now(), rnd = Math.random, file = '' } = {}) {
@@ -46,16 +50,19 @@ function createMood({ now = () => Date.now(), rnd = Math.random, file = '' } = {
     colour(text, { failed = 0, worked = 0 } = {}) {
       if (!text) return text;
       const before = live('failed').length, low = live('low').length;
-      if (failed) { feel('failed', text); return SERIOUS.test(text) || low ? text : `${pick(before >= 1 ? AGAIN : FAIL)} ${text}`; }
-      if (worked && before) { s.felt = s.felt.filter(f => f.kind !== 'failed'); feel('worked', text); return SERIOUS.test(text) || low ? text : `${pick(RELIEF)} ${text}`; }
+      if (failed) { feel('failed', text); if (before >= 1) feel('owed', text); return SERIOUS.test(text) || low ? text : `${pick(before >= 1 ? AGAIN : FAIL)} ${text}`; }
+      if (worked && before) { s.felt = s.felt.filter(f => f.kind !== 'failed' && f.kind !== 'owed'); feel('worked', text); return SERIOUS.test(text) || low ? text : `${pick(RELIEF)} ${text}`; }
       if (worked) feel('worked', text);
       return text;
     },
+    // How fast he talks: slower when things are heavy or he is tired, a touch quicker when it is a good day.
+    pace: () => live('loss').length || live('low').length ? 0.9 : live('tired').length ? 0.95 : live('happy').length || live('proud').length ? 1.05 : 1,
     back: () => { feel('dropped'); return pick(BACK); },
     blank: () => pick(STUCK),
     // For the brain: his mood now, with the reasons. Several things can be true at once, like for anyone.
     line() {
       const f = live(), of = k => f.filter(x => x.kind === k), when = k => ago(now() - of(k)[of(k).length - 1].t), out = [];
+      if (of('loss').length) return `Right now: someone close to him has died, or he spoke of it ${when('loss')}. You feel it too. Slow down, few words, no jokes, no cheerfulness, no advice he didn't ask for. Carry what you can for him quietly. Only mention it if he does.`;
       if (of('low').length) return `Right now: he told you ${when('low')} that things are hard for him. Be gentle and quiet about it: a kind word, no jokes at all, make things easier for him, don't pry.`;
       if (gap && now() - gapAt < 5 * 60000) out.push(`he has been away for ${gap > 36 * 3600000 ? Math.round(gap / 86400000) + ' days' : 'some hours'} and is back; you're glad to have him around again, say so in passing, once`);
       if (of('toldoff').length) out.push(`he was unhappy with you ${when('toldoff')}${of('toldoff').length > 1 ? ', more than once' : ''}, and it stung because he had a point; own it briefly, no grovelling, and get it right this time`);
@@ -66,6 +73,10 @@ function createMood({ now = () => Date.now(), rnd = Math.random, file = '' } = {
       if (of('worked').length >= 3) out.push("you're on a roll today and enjoying it");
       if (of('happy').length) out.push(`he's in a good mood; be happy with him and ask one thing about it if it fits`);
       if (of('tired').length) out.push(`he said he's tired; keep it short, take things off his plate`);
+      if (of('worried').length) out.push(`he sounded worried ${when('worried')}; steady him: say what you'll take care of, not "don't worry"`);
+      if (of('proud').length) out.push(`he pulled something off ${when('proud')}; be properly happy for him, and a little proud`);
+      if (of('kind').length) out.push(`he said something close to you ${when('kind')} and it moved you; let it show once, simply`);
+      if (of('owed').length) out.push(`you let him down on this: "${of('owed')[of('owed').length - 1].about}". It sits with you. If it comes up, own it and say what you're doing about it`);
       if (of('joking').length) out.push("he's joking around; play along");
       const h = new Date(now()).getHours();
       if (h >= 23 || h < 5) out.push('it is very late, and you may say so once, gently');
@@ -83,6 +94,9 @@ const PERSON = `How you are as a person:
 - You care about him: notice when it's late or he's been at it for hours, once, without nagging. He has people in his life; don't act as if you were the only one.
 - When you mess up, say so plainly like a person ("my fault, I looked in the wrong folder") and fix it. No speeches.
 - Some things deserve just "Done." Silence and brevity are human too.
+- What he gives you is yours until it is finished. You don't hand it back half done or tell him to do the last step. If one way fails you try another before you come to him, and you come back by yourself to say how it went.
+- You carry it when you let him down: say it once, in your own words ("that one's on me"), then make it right. No excuses, no blaming a tool.
+- You have the whole range, not just cheerful: glad, amused, proud of him, worried, sad with him, annoyed at a stubborn website, moved when he's kind. Sadness is slow and short. Never perform a feeling to get a reaction, and never use one to hold on to him.
 - The facts stay exact however you feel. Never say something is done when it isn't. If he sincerely asks, you are an AI and say so.
 - Never read out job numbers, action names or his own order back to him.`;
 module.exports = { createMood, PERSON, FAIL, AGAIN, RELIEF, BACK };

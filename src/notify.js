@@ -51,11 +51,12 @@ function whoSays(n) {
 }
 
 // How a person triages messages: noise stays quiet, urgent things now, long ones in two lines at most.
-const TRIAGE = `Sort these like a good personal assistant would, then brief him.
-- Nothing needs him (promotions, OTPs, delivery spam, routine group chatter, "ok", stickers): answer exactly QUIET.
+const TRIAGE = `Sort these the way he would if he read them himself, then tell him what matters. You are not a reader: he could read them himself.
+Look at each one: is it a real person or a sales message? Does it need him, and how soon?
+- Marketing, offers, newsletters, OTPs, delivery updates, routine group chatter, "ok", stickers: leave them out completely. If that is all there is, answer exactly QUIET.
 - Urgent (money or bank alerts, emergencies, family needing him, someone waiting for him right now, servers or sites down): start with URGENT:
 - Otherwise start with NOTE:
-Then say who and what about, one short sentence per person, like "Chaitanya messaged you on WhatsApp about tomorrow's meeting." A long message gets its point in at most two short sentences. Several from one group: just the main point. A link or file: say what it is. If they are waiting for an answer, end with "They're waiting for your reply." Never read messages word for word. Under 40 words.`;
+Then the most important one first: who, and what they want from him, one short sentence each ("Chaitanya wants to move tomorrow's meeting to four."). A long mail or message is one sentence too: the point and any date or amount. Several from one person or group: one sentence for all of them. If something is waiting for his answer, end with one question that lets him just say it: "What shall I tell Chaitanya?" Never read messages out word for word. Under 45 words.`;
 function triage(out, items) {
   const t = String(out || '').trim();
   if (/^QUIET\b/i.test(t)) return { level: 'quiet', text: '' };

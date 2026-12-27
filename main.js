@@ -106,6 +106,25 @@ const speech = createSpeech(scriptsDir, () => cfg, quiet, log, player, kind => s
 let spokeLately = { text: '', at: 0 }, bargeCapturing = false;
 const rememberSpoken = text => { const fresh = Date.now() - spokeLately.at < 60000; spokeLately = { text: ((fresh ? spokeLately.text + ' ' : '') + text).slice(-1200), at: Date.now() }; };
 const live = createLiveBrain({ command: brain.claudeCommand, getConfig: () => cfg, log });
+// ChatGPT stays awake too, so it doesn't start from cold for every question.
+const chatgpt = require('./src/codexlive').createCodexLive({ command: () => 'codex', getConfig: () => cfg, log, version: app.getVersion() });
+if (!process.env.JARVIS_SMOKE) brain.useChatGPT(chatgpt);
+const brains = {
+  warm() { if (cfg.brain === 'codex') chatgpt.warm(); else if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); },
+  stop() { live.stop(); chatgpt.stop(); }, cancel() { live.cancel(); chatgpt.cancel(); },
+  again() { brain.backup.reset(); this.stop(); this.warm(); }
+};
+// Another of his brains stepped in: he hears it once, in one line, and the chosen one starts fresh when it is back.
+let standIn = '';
+brain.backup.log = log;
+brain.backup.onStandIn = (mine, other, why) => {
+  const N = require('./src/knobs').BRAINS, spent = /limit|quota|429|credit/i.test(why), out = /401|403|log ?in|sign/i.test(why);
+  log(`${N[mine]} is out (${String(why).slice(0, 120)}); ${N[other]} stands in`); if (mine === 'claude-code') live.stop(); else if (mine === 'codex') chatgpt.forget();
+  standIn = `${N[mine]} ${spent ? 'has used up its limit' : out ? 'is signed out' : "isn't answering"}, so I'm on ${N[other]} for now.`;
+};
+// A natural voice on this PC, free. His pace follows his mood a little.
+const localVoice = require('./src/localvoice').createLocalVoice({ dir: store.dir, log, pace: () => mood ? mood.pace() : 1 });
+require('./src/voice').useLocal(localVoice);
 // Account secrets are encrypted with Windows' own data protection (DPAPI), tied to your Windows sign-in.
 const vault = {
   enc: s => safeStorage.isEncryptionAvailable() ? 'v1:' + safeStorage.encryptString(String(s)).toString('base64') : 'p:' + Buffer.from(String(s)).toString('base64'),
@@ -648,6 +667,16 @@ const background = backgroundLib.createBackground({
     sayUnprompted(j.status === 'done' ? line : mood.colour(line, { failed: 1 }), { kind: 'job', urgent: Date.now() - j.start < 30 * 60000, private: true, ttlMs: 24 * 3600000 }).catch(e => log('job: ' + e.message));
   }
 });
+// A long job he is waiting for: now and then a word that it is still going, never while he talks.
+const STILL = ['Still on it, sir.', "Still working on it. It's moving.", 'Not forgotten, sir, still going.']; let stillN = 0;
+setInterval(() => {
+  const j = background.running().filter(x => !x.resume || Date.now() - x.start < 15 * 60000).sort((a, b) => a.start - b.start)[0]; if (!j) return;
+  const age = Date.now() - j.start, due = j.id === stillFor.id ? stillFor.next : 60000; if (age < due || age > 30 * 60000) return;
+  stillFor = { id: j.id, next: age + 4 * 60000 };
+  if (busy || voiceAsk || sleeping || meeting || quiet() || curState !== 'idle' || awayNow() || !inTalk() && Date.now() - lastTalkAt > 10 * 60000) return;
+  say(STILL[stillN++ % STILL.length]).catch(() => {});
+}, 15000);
+let stillFor = { id: '', next: 0 };
 // The assistant core (docs/ASSISTANT.md): one agent loop over every tool, the trust policy, and the event stream.
 const agentLib = require('./src/agent');
 const trust = require('./src/trust');
@@ -697,10 +726,14 @@ const webAnswer = async question => {
 // Reminders survive a restart and are said when he is free to talk (src/reminders.js).
 const reminders = require('./src/reminders').createReminders({
   file: path.join(store.dir, 'reminders.json'), log,
-  show: r => send('alert', { title: r.late ? 'Reminder (late: I was off)' : 'Reminder', detail: r.text, level: 'amber' }),
+  show: r => r.do || send('alert', { title: r.late ? 'Reminder (late: I was off)' : 'Reminder', detail: r.text, level: 'amber' }),
   speak: async r => {
     if (busy || voiceAsk || curState !== 'idle' || quiet()) return false;   // tried again in 3 seconds
     if (sleeping) { sleeping = false; send('wake-up'); }
+    if (r.do) {   // "send Shiva a message tomorrow at 9": he said it once, so it is simply done, and he hears how it went
+      if (Date.now() - r.at > 3 * 3600000) { await say(`${cfg.name}, I was off when this was due: ${r.text}. Say "do it now" if you still want it.`); memory.history.push({ role: 'jarvis', text: `I missed this one while I was off: ${r.do}` }); return true; }
+      log('on time: ' + r.do); handle(r.do, { later: true }).catch(e => log('on time failed: ' + e.message)); return true;
+    }
     await say(`${cfg.name}, ${r.late ? 'I was off when this was due, sorry' : 'your reminder'}: ${r.text}`);
     return true;
   }
@@ -772,7 +805,7 @@ async function offerFace() {
 }
 // One reminder, one that comes back every day, which are set, and taking one off.
 const whenSaid = r => { const d = new Date(r.at), t = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); return r.repeat === 'daily' ? `every day at ${t}` : r.repeat === 'weekdays' ? `every weekday at ${t}` : r.repeat === 'weekly' ? `every ${d.toLocaleDateString('en-IN', { weekday: 'long' })} at ${t}` : `${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString('en-IN', { weekday: 'long' })} at ${t}`; };
-const remindMe = Object.assign((minutes, text, a = {}) => `I'll remind you ${whenSaid(reminders.add(minutes, text, a))}.`, {
+const remindMe = Object.assign((minutes, text, a = {}) => a.do ? `I'll do that ${whenSaid(reminders.add(minutes, text, a))}, sir.` : `I'll remind you ${whenSaid(reminders.add(minutes, text, a))}.`, {
   list: () => { const l = reminders.list().slice(0, 6); return l.length ? `${l.length === 1 ? 'One reminder' : l.length + ' reminders'}: ${l.map(r => `${r.text}, ${whenSaid(r)}`).join('; ')}.` : 'No reminders are set, sir.'; },
   cancel: which => { const out = reminders.cancel(which); return out.length ? `${out.length === 1 ? `"${out[0].text}" is off.` : `${out.length} reminders are off.`}` : 'I have no reminder like that, sir.'; }
 });
@@ -781,7 +814,7 @@ const handsLib = require('./src/hands');
 const more = moreLib.createMore({
   electron: { BrowserWindow, session, screen, shell }, storeDir: store.dir, root: __dirname, log, brain, actions, screenOp: require('./src/screen'), say, send, wait, orders, background, brand,
   cfg: () => cfg, memory: () => memory, days: () => life.dump().days.map(x => ({ day: lifeLib.dayName(x.t, Date.now()), text: x.x })), stories: () => legacy.stories(), projects: () => coder.projects().map(p => p.name),
-  saveCfg: (patch, { brain: again } = {}) => { cfg = { ...cfg, ...patch }; store.save(cfg); if (again) { live.stop(); if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); } pushConfig(); },
+  saveCfg: (patch, { brain: again } = {}) => { cfg = { ...cfg, ...patch }; store.save(cfg); if (again) { brains.again(); } pushConfig(); },
   operateScreen: (goal, app, o) => operateScreen(goal, app, o), sayUnprompted: (t, o) => sayUnprompted(t, { ttlMs: 60000, ...o }), overlay: () => win.getBounds(),
   seeScreen: async prompt => String(await brain.see(prompt, gridded(await captureScreen()), cfg, 'screen', { raw: true }) || ''),
   spawnPs: process.platform === 'win32' ? (script, env) => spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, env: { ...process.env, ...env } }) : null,
@@ -812,7 +845,7 @@ const execute = actions.createExecutor({
   lifeAsk: () => legacy.ask() || "I've asked you everything on my list, sir. Tell me anything else you want them to know.",
   forgetTalk: about => {
     const n = life.forget(about) + legacy.forget(about), w = lifeLib.tokens(about), had = memory.facts.length, hit = t => w.length && w.every(x => lifeLib.tokens(t).includes(x));
-    memory.facts = memory.facts.filter(f => !hit(f)); memory.history = memory.history.filter(h => !hit(h.text)); live.stop(); store.saveMemory(memory); lifeCopy();
+    memory.facts = memory.facts.filter(f => !hit(f)); memory.history = memory.history.filter(h => !hit(h.text)); brains.stop(); store.saveMemory(memory); lifeCopy();
     return n || had !== memory.facts.length ? "Gone, sir. I've wiped that from my memory." : "I had nothing about that, sir.";
   },
   askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.by === 'usual' ? '' : `(from ${r.by}) `}${r.out}`; },
@@ -1293,7 +1326,8 @@ const ACK = /^(?:ok(?:ay)?|okey|go ahead|do it|yes|yeah|yep|fine|sure|right|alri
 const ACKS = ['Mm-hm.', 'Yep.', 'Okay.', 'Mm.'];
 let ackN = 0; const pickAck = () => ACKS[ackN++ % ACKS.length];
 const HOLDS = ['Okay, sir.', 'Mm-hm.', 'Sure, go ahead.']; let holdN = 0;
-async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false } = {}) {
+const HUMS = ['Hmm.', 'One second.', 'Let me see.', 'Mm, let me think.']; let humN = 0;
+async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false, later = false } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
   const guest = speaker && speaker.role && speaker.role !== 'owner';
@@ -1363,7 +1397,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     send('heard', text); talk.close(); wakeArm.disarm(); log('the talk is over'); await speech.speak('Okay, sir.'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return;
   }
   if (/^(stop|cancel|never ?mind|shut up)\.?$/i.test(text) && !image) {
-    speech.stopSpeaking(); stopList = true; queued = []; if (busy && phase === 'thinking') { gen++; live.cancel(); busy = false; phase = 'idle'; } setState(busy ? 'acting' : 'idle'); return;
+    speech.stopSpeaking(); stopList = true; queued = []; if (busy && phase === 'thinking') { gen++; brains.cancel(); busy = false; phase = 'idle'; } setState(busy ? 'acting' : 'idle'); return;
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
   if (!guest && !unsure) mood.hear(text);
@@ -1372,7 +1406,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   const intro = !image && !guest && !busy && !(unsure && otherAI) ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
   if (busy) {
-    if (phase === 'thinking') { gen++; live.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); if (thinkingOn && !image) earlier = { text: thinkingOn.text, age: Date.now() - thinkingOn.at }; }
+    if (phase === 'thinking') { gen++; brains.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); if (thinkingOn && !image) earlier = { text: thinkingOn.text, age: Date.now() - thinkingOn.at }; }
     else if (phase === 'telling') { gen++; speech.stopSpeaking(); log('he was only telling how it went: the new request goes first'); }
     else { if (queued.length < 10) queued.push({ text, force, image, voice, speaker, unsure });   // every order, in turn, with who said it
       send('heard', text); send('working', 'Got it. Right after this.'); log('queued until the current task is done: ' + JSON.stringify(text.slice(0, 120))); return; }
@@ -1396,12 +1430,14 @@ async function handle(text, { force = false, image = null, voice = false, speake
       return;
     }
     // The brain hands over each sentence as soon as it's written, so Jarvis starts talking while it finishes the plan.
-    let early = null;
+    let early = null, hum = null;
+    // Nothing to say yet after a moment: a small human sound, not silence. Only when he was surely talking to Jarvis.
+    const humT = voice && !unsure && !remoteTurn && !image ? setTimeout(() => { if (current() && !early && phase === 'thinking' && !hold.active()) { const h = HUMS[humN++ % HUMS.length]; rememberSpoken(h); hum = speech.speak(h); } }, 1800) : null;
     const onSay = s => {
       if (!current() || remoteTurn) return;
       s = reply.cleanSentence(s);   // "Certainly, sir!" and "Let me know if…" are never spoken (#4)
       if (!s) return;
-      if (!early) { const ep = speech.epoch(); early = { ep, done: speakPart(s) }; return; }
+      if (!early) { clearTimeout(humT); const ep = speech.epoch(); early = { ep, done: hum ? hum.then(() => current() && speech.epoch() === ep ? speakPart(s) : null) : speakPart(s) }; return; }
       const ep = early.ep;
       early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
     };
@@ -1410,8 +1446,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
     const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, { self: aboutSelf(guest, speaker), past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', beside: otherAI, meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: [mood.line(), require('./src/knobs').humourLine(cfg.humour)].filter(Boolean).join(' ') },
       { live, log, onSay });
-    lag.mark('planned');
+    lag.mark('planned'); clearTimeout(humT);
     if (!current()) return;
+    if (hum && !early) await hum;
     if (early && plan.addressed && plan.say) send('reply', plan.say);
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
     memory.history.push({ role: 'user', text, ...(guest ? { who: speaker.name } : {}) }); if (plan.say) memory.history.push({ role: 'jarvis', text: plan.say, actions: (plan.actions || []).slice(0, 4) });
@@ -1461,6 +1498,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (plan.empty && current()) { const t = mood.colour('I said that, but nothing actually happened. Say it once more for me?', { failed: 1 }); memory.history.push({ role: 'jarvis', text: t }); await say(t); }
     const confirmation = mood.colour(reply.confirm(outcomes.filter(o => !o.told)), { failed: outcomes.filter(o => o.status === 'failed').length, worked: outcomes.filter(o => o.status === 'done').length });
     phase = 'telling';
+    if (standIn && current() && !remoteTurn) { const t = standIn; standIn = ''; memory.history.push({ role: 'jarvis', text: t }); await say(t); }
     if (confirmation && current()) { memory.history.push({ role: 'jarvis', text: confirmation }); store.saveMemory(memory); await say(confirmation); }
     // Ended on a question, or you were talking: keep listening for your answer without needing "Jarvis" again.
     followUp = voice || /\?\s*$/.test(plan.say);
@@ -1981,6 +2019,7 @@ async function whoSpoke() {
   if (!x || Date.now() - x.t > 8000) { log('voice: no clip to check'); return { known: true, unchecked: true }; }
   try {
     const id = talkLib.settle(await voiceprints.identify(new Float32Array(x.p), cfg.voiceStrictness || 0.45), inTalk() && !voiceAsk);
+    if (id.known && !id.loose) voiceprints.learn(id.name, new Float32Array(x.p), id.score).catch(e => log('voiceprint: ' + e.message));
     log(`voice: ${id.known ? 'approved' : 'NOT approved'}${id.loose ? ' for this talk' : ''} (${id.name || '?'} ${id.score})`);
     return id;
   } catch (e) { log('voiceprint failed: ' + e.message); return { known: true, unchecked: true }; }
@@ -2125,7 +2164,7 @@ function openAccounts(view) {
 }
 const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey', 'familyPassword', 'telegramToken'];
 const SETTING_TYPES = {
-  name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
+  name: 'str', brain: 'str', backupBrains: 'bool', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   lifeCopyTo: 'str', sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   narrateSteps: 'bool', humour: 'num', meetingPrepMinutes: 'num', camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
@@ -2282,7 +2321,7 @@ function setupAccountsIpc() {
     const wakeChanged = ['wakeWord', 'smartWake', 'localHearing', 'wakeName', 'groqApiKey', 'transcription'].some(k => k in patch && next[k] !== cfg[k]);
     cfg = next; store.save(cfg);
     if (hotkeyChanged) registerHotkey();
-    if (brainChanged) { live.stop(); if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) live.warm(); }   // ready again before you speak
+    if (brainChanged) { brains.again(); }   // ready again before you speak
     if (wakeChanged) { wakeFallback.resume(); startWakeWord(); }
     if ('radar' in patch) restartRadar();
     if (telegramChanged) { telegram.stop(); telegram.start(); }
@@ -2323,8 +2362,8 @@ function setupAccountsIpc() {
     memory.facts = [...new Set([...(m.facts || []), ...memory.facts])]; const names = new Set((memory.people || []).map(p => p.name)); memory.people = (memory.people || []).concat((m.people || []).filter(p => !names.has(p.name)));
     store.saveMemory(memory); return `He remembers again: ${n} lines came back.`;
   });
-  h('clearLife', () => { memory.history = []; life.clear(); store.saveMemory(memory); lifeCopy(); live.stop(); return true; });
-  h('clearHistory', () => { memory.history = []; store.saveMemory(memory); live.stop(); return true; });
+  h('clearLife', () => { memory.history = []; life.clear(); store.saveMemory(memory); lifeCopy(); brains.stop(); return true; });
+  h('clearHistory', () => { memory.history = []; store.saveMemory(memory); brains.stop(); return true; });
   h('connectBrain', () => connectBrain());
   // Settings › Brain › Model: the live list for the chosen brain (Groq, OpenRouter: free first; Codex: its own catalog).
   h('brainModels', ({ brain: which } = {}) => brain.modelChoices(String(which || cfg.brain), cfg));
@@ -2447,6 +2486,8 @@ app.whenReady().then(() => {
   // Hearing on this PC: fetch the model once in the background (a minute after start, so start-up stays quick).
   const fetchLocalHearing = () => { if (cfg.localHearing !== false && app.isPackaged && !localHearing.installed()) localHearing.install().then(ok => { if (ok) startWakeWord(); }); };
   setTimeout(fetchLocalHearing, 60000);
+  const fetchVoice = () => { if (app.isPackaged && cfg.voiceProvider !== 'windows' && !localVoice.installed()) localVoice.install().then(ok => { if (ok) localVoice.warm(); }); };
+  setTimeout(fetchVoice, 20000); setInterval(fetchVoice, 3600000);
   if (cfg.telegramToken && !cfg.telegramChatId && !cfg.telegramPairCode) { cfg.telegramPairCode = telegramLib.newCode(); store.save(cfg); }
   telegram.start();
   setInterval(fetchLocalHearing, 6 * 3600000);
@@ -2459,13 +2500,13 @@ app.whenReady().then(() => {
     if (!what) return;
     log(`stuck in "${curState}" for ${Math.round((Date.now() - stateAt) / 1000)} s: ${what === 'idle' ? 'listening again' : 'giving up on that request'}`);
     bargeCapturing = false; wakeArm.disarm();
-    if (what === 'give-up') { gen++; live.cancel(); busy = false; phase = 'idle'; setState('idle'); say(mood.blank()).catch(() => {}); return; }
+    if (what === 'give-up') { gen++; brains.cancel(); busy = false; phase = 'idle'; setState('idle'); say(mood.blank()).catch(() => {}); return; }
     speech.stopSpeaking(); setState('idle');
   }, 5000);
   if (!process.env.JARVIS_SMOKE) setInterval(() => offerFace().catch(e => log('face offer: ' + e.message)), 60000);
   setInterval(pollCalls, 10000);
   if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); setInterval(() => sayHeld().catch(e => log('held: ' + e.message)), 60000); }
-  if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
+  setTimeout(() => { if (!process.env.JARVIS_SMOKE) brains.warm(); localVoice.warm(); }, 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
 app.on('second-instance', (_e, argv) => {
@@ -2474,5 +2515,5 @@ app.on('second-instance', (_e, argv) => {
   argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
 });
 app.on('will-quit', () => {
-  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); stopNotifications(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
+  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} brains.stop(); stopNotifications(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

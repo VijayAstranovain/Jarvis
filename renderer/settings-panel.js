@@ -41,7 +41,7 @@
   const toggle = k => `<button class="sw ${C.cfg[k] ? 'on' : ''}" role="switch" aria-checked="${Boolean(C.cfg[k])}" data-k="${k}"><i></i></button>`;
   // A model list for one brain: shows the saved choice now, filled from the service's live list once it answers.
   const MODEL_KEY = { groq: 'groqModel', openrouter: 'openrouterModel', codex: 'codexModel' };
-  const modelSelect = b => { const k = MODEL_KEY[b], cur = String(C.cfg[k] || ''); return `<select class="f sel" data-k="${k}" data-models="${b}"><option value="" ${cur ? '' : 'selected'}>Auto</option>${cur ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}</select>`; };
+  const modelSelect = (b, field) => { const k = field || MODEL_KEY[b], cur = String(C.cfg[k] || ''); return `<select class="f sel" data-k="${k}" data-models="${b}"><option value="" ${cur ? '' : 'selected'}>Auto</option>${cur ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}</select>`; };
   // Long lists (OpenRouter has hundreds) get a search box; a list that can't load says why under the box, not in a tooltip.
   async function fillModels(main) {
     for (const sel of main.querySelectorAll('select[data-models]')) {
@@ -161,39 +161,39 @@
         group('', [
           row('Speak replies', 'Off: replies only appear on screen.', toggle('speakReplies')),
           row('Show conversation', 'Off: only his face, plus a card when he needs your OK (and reminders). What you said, his replies and his steps stay off screen; he just does it and tells you. On: they appear beside the face and in the panel.', toggle('showCards')),
-          row('Keep the conversation going', 'After he answers, he listens a few seconds for your reply, so you don’t have to say “Jarvis” again.', toggle('followUp')),
+          row('Keep the conversation going', 'Call him once, then just talk. He stays with you until you say bye or are quiet for three minutes.', toggle('followUp')),
           row('Interrupt him by talking', 'While he speaks, just start talking: he stops and listens. Works best with a natural voice or headphones.', toggle('interruptByVoice')),
           row('Male or female voice', 'Used by every voice below, including the free Windows voice.', `<div class="btns">${select('voiceGender', [['male', 'Male'], ['female', 'Female']])}<button data-preview>Preview</button></div>`, 'gender'),
-          row('Voice', 'Auto picks the best voice you have a key for, otherwise the Windows voice.', select('voiceProvider', [['auto', 'Auto'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
+          row('Voice', 'Automatic: a free natural voice made on this PC. If one fails, the next takes over by itself.', select('voiceProvider', [['auto', 'Automatic (free)'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
           row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))
         ]),
-        group('Sarvam: natural Indian English, Telugu and Hindi', [
+        ...(c.voiceProvider === 'sarvam' ? [group('Sarvam: natural Indian English, Telugu and Hindi', [
           row('Sarvam key', 'Free credits to start, then very low cost.', key('sarvamApiKey', 'sarvam')),
           row('Speaker', '', select('sarvamSpeaker', [['', `${cap(sarvam[0])} (default)`], ...sarvam.slice(1).map(n => [n, cap(n)])]))
-        ]),
-        group('ElevenLabs: the most lifelike English', [
+        ])] : []),
+        ...(c.voiceProvider === 'elevenlabs' ? [group('ElevenLabs: the most lifelike English', [
           row('ElevenLabs key', 'Free tier covers light use.', key('elevenlabsApiKey', 'elevenlabs')),
           row('Voice ID', `Leave empty for ${female ? '“Alice”, a clear British woman' : '“George”, a calm British butler'}. Your own voice ID is used as it is.`, text('elevenlabsVoiceId', female ? 'Xb7hH8MSUJpSbSDYk0k2' : 'JBFqnCBsd6RMkjVDRZzb'))
-        ]),
-        group('OpenAI voice', [
+        ])] : []),
+        ...(c.voiceProvider === 'openai' ? [group('OpenAI voice', [
           row('Voice', 'Uses the OpenAI key from Hearing.', select('openaiVoice', [['', `${openai[0][1]} (default)`], ...openai.slice(1)]))
-        ])
+        ])] : [])
       ].join('');
     }
 
     if (v === 'brain') return [
       (() => { const NAMES = { 'claude-code': 'Claude', codex: 'ChatGPT', groq: 'Groq', openrouter: 'OpenRouter', local: 'the brain on this PC', api: 'the Claude API' };
         const ok = c.brain === 'claude-code' ? C.brainReady : c.brain === 'groq' ? C.has.groqApiKey : c.brain === 'openrouter' ? C.has.openrouterApiKey : c.brain === 'api' ? C.has.anthropicApiKey : true;
-        return `<div class="hero ${ok ? 'good' : 'warn'}"><div><b>${ok ? `Jarvis thinks with ${NAMES[c.brain] || 'Claude'}` : 'Brain not connected yet'}</b><p>${ok ? 'Everything he does uses this one brain. If it doesn’t answer, he tells you.' : c.brain === 'claude-code' ? 'Connect Claude Code to your Claude plan (about two minutes).' : 'Add the key below.'}</p></div>${c.brain === 'claude-code' && !ok ? '<button class="primary" data-do="connectBrain">Connect brain</button>' : ''}</div>`; })(),
+        return `<div class="hero ${ok ? 'good' : 'warn'}"><div><b>${ok ? `Jarvis thinks with ${NAMES[c.brain] || 'Claude'}` : 'Brain not connected yet'}</b><p>${ok ? 'He does everything with this one. If it fails, your others step in by themselves and he tells you once.' : c.brain === 'claude-code' ? 'Connect Claude Code to your Claude plan (about two minutes).' : 'Add the key below.'}</p></div>${c.brain === 'claude-code' && !ok ? '<button class="primary" data-do="connectBrain">Connect brain</button>' : ''}</div>`; })(),
       group('', [
-        row('Think with', 'One brain for everything. By voice: “switch your brain to Groq”.', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['codex', 'Codex (your ChatGPT plan)'], ['groq', 'Groq (free, very fast)'], ['openrouter', 'OpenRouter free models'], ['api', 'Anthropic API key (pay per use)'], ['local', 'On this PC (offline)']])),
+        row('Think with', 'Or just say it: “switch your brain to ChatGPT”, “switch to Claude Opus 5.6”.', select('brain', [['claude-code', 'Claude Code (your Claude plan)'], ['codex', 'Codex (your ChatGPT plan)'], ['groq', 'Groq (free, very fast)'], ['openrouter', 'OpenRouter free models'], ['api', 'Anthropic API key (pay per use)'], ['local', 'On this PC (offline)']])),
         ...(c.brain === 'claude-code' ? [row('Fast replies', 'Keeps a quick model ready so Jarvis starts talking in about a second.', toggle('fastBrain'))] : []),
         ...(['claude-code', 'api'].includes(c.brain) ? [
-          row('Quick model', 'For everyday commands.', select('liveModel', [['haiku', 'Haiku (fastest)'], ['sonnet', 'Sonnet (smarter)']])),
-          row('Deep model', 'For bigger jobs, notes and vision.', select('claudeModel', [['sonnet', 'Sonnet'], ['opus', 'Opus (smartest, slower)'], ['haiku', 'Haiku']]))
+          row('Model for talking', 'Haiku answers quickest.', modelSelect('claude', 'liveModel')),
+          row('Model for bigger jobs', 'Building, notes and looking at pictures.', modelSelect('claude', 'claudeModel'))
         ] : []),
         ...(c.brain === 'api' ? [row('API key', '', key('anthropicApiKey', 'anthropic'))] : []),
-        ...(c.brain === 'codex' ? [row('Model', 'Codex takes about 20 seconds per answer, so Jarvis is slower with it. Auto uses Codex’s default.', modelSelect('codex'))] : []),
+        ...(c.brain === 'codex' ? [row('Model', 'All the models your ChatGPT plan offers. He keeps it awake, so only the first answer waits.', modelSelect('codex'))] : []),
         ...(c.brain === 'groq' ? [
           row('Groq key <span class="tag cy">free</span>', 'Sign in at console.groq.com › API Keys › Create, then paste it here.', key('groqApiKey', 'groq')),
           row('Model', 'Groq’s models are free on its free plan. Auto picks the best one today.', modelSelect('groq'))] : []),
@@ -204,7 +204,7 @@
           row('Address', 'Needs Ollama, Magnitude or LM Studio running with a small model. It only talks: it can’t do things on the PC. Ollama: http://127.0.0.1:11434/v1.', text('localBrainUrl', 'http://127.0.0.1:11434/v1')),
           row('Model', 'The model name as your app shows it.', text('localBrainModel', 'qwen3.5:2b')),
           row('Check it', 'Asks it one short question and times the answer.', `<div class="btns"><button data-do="localBrainTest">Test</button></div>`)] : []),
-        ...(!['claude-code'].includes(c.brain) ? [row('Building software and long file jobs', 'These need Claude Code. With another brain he tells you so instead of switching by himself.', '')] : [])
+        row('Others step in when it fails', 'Claude, ChatGPT, Groq and OpenRouter: whichever you have connected. Off: he stops and tells you.', toggle('backupBrains'))
       ]),
       group('Your phone <span class="tag cy">Telegram</span>', [
         row('Bot token', 'In Telegram, message @BotFather, send /newbot, and paste the token it gives you. Only your own chat can talk to Jarvis; risky steps ask you there first. Replies come as text only: nothing is said or shown at the PC.', key('telegramToken', '', 'Paste bot token')),
@@ -700,7 +700,7 @@
   function wire(v, main, rerender) {
     const q = s => main.querySelectorAll(s);
     q('.sw[data-k]').forEach(b => b.onclick = async () => { const k = b.dataset.k, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); await save({ [k]: on }); if (['fastBrain', 'brain', 'localBrain'].includes(k)) rerender(); });
-    q('select[data-k]').forEach(s => s.onchange = async () => { await save({ [s.dataset.k]: s.value }); if (s.dataset.k === 'voiceGender') { await save({ sarvamSpeaker: '', openaiVoice: '' }, 'Voice changed'); rerender(); } else if (['transcription', 'brain'].includes(s.dataset.k)) rerender(); });
+    q('select[data-k]').forEach(s => s.onchange = async () => { await save({ [s.dataset.k]: s.value }); if (s.dataset.k === 'voiceGender') { await save({ sarvamSpeaker: '', openaiVoice: '' }, 'Voice changed'); rerender(); } else if (['transcription', 'brain', 'voiceProvider'].includes(s.dataset.k)) rerender(); });
     q('[data-preview]').forEach(b => b.onclick = async () => {
       b.disabled = true;
       try {
