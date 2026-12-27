@@ -5,13 +5,13 @@
 
 // Common ways Whisper writes "Jarvis", plus Hindi, Telugu, Kannada and Tamil script.
 // The speech model on this PC hears an Indian "Jarvis" as "Javiss", "Ya vis" or "Rejaviss" (Dec 24 log): those count too.
-const JARVIS = 'ja+r?v[ie]+s+h?|jarvees|jarvas|jarves|jervis|jarwis|charvis|zarvis|darvis|starvis|javiz|jarviz|jar vis|ja vis|ya ?vi+s+|re ?ja+r?vi+s+|जार्विस|जारविस|జార్విస్|జార్విస|ಜಾರ್ವಿಸ್|ஜார்விஸ்';
+const JARVIS = 'ja+r?v[ie]+s+h?|jarvees|jarvas|jarves|jervis|jarwis|charvis|zarvis|darvis|starvis|javiz|jarviz|jar vis|ja vis|ya ?vi+s+|j[aá] ?bi+s+|re ?ja+r?vi+s+|जार्विस|जारविस|జార్విస్|జార్విస|ಜಾರ್ವಿಸ್|ஜார்விஸ்';
 const clean = s => String(s || '').replace(/[^\p{L} '-]/gu, '').trim();
 const escRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Real names that an accent turns "Jarvis" into ("Hey Davis"): only with a greeting in front, so talk about a
 // Mr Davis never wakes him.
-const GREETED = 'davis|devis|daavis|travis|harvis|garvis|service';
+const GREETED = 'davis|devis|daavis|travis|harvis|garvis|service|javi|jabi';
 function nameRegex(name = 'Jarvis', { greeted = false } = {}) {
   const n = clean(name) || 'Jarvis';
   const alts = greeted ? GREETED : n.toLowerCase() === 'jarvis' ? JARVIS : `${escRx(n)}|${JARVIS}`;

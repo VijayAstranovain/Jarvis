@@ -17,6 +17,7 @@ function buildPrompt(text, cfg, memory, ctx = {}) {
   const situation = [
     ctx.speaker ? `This was said by ${ctx.speaker}, an approved voice, not ${cfg.name}. Call them ${ctx.speaker}, never "${cfg.name}". Help with everyday things; anything risky still waits for ${cfg.name}'s own OK.` : '',
     ctx.onCall ? `The user is on a ${ctx.onCall} call right now. Your reply is shown on screen, not spoken.` : '',
+    ctx.beside ? `He is also talking with another assistant (Claude or ChatGPT) right now. If these words answer or instruct that one, or are about building or fixing you, they are not for you.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = the user, "Call" = other people on the call, "Room" = mixed):\n${ctx.meeting}` : '',
     ctx.camera ? cameraLine(cfg, ctx.camera) : '',
     ctx.self ? `About you, right now (facts: never say otherwise): ${ctx.self}` : '',
@@ -429,6 +430,7 @@ function liveMessage(text, cfg, memory, ctx = {}) {
   const situation = [
     ctx.speaker ? `This was said by ${ctx.speaker}, an approved voice, not ${cfg.name}. Call them ${ctx.speaker}, never "${cfg.name}". Help with everyday things; anything risky still waits for ${cfg.name}'s own OK.` : '',
     ctx.onCall ? `${cfg.name} is on a ${ctx.onCall} call right now; your reply is shown on screen, not spoken.` : '',
+    ctx.beside ? `He is also talking with another assistant (Claude or ChatGPT) right now. If these words answer or instruct that one, or are about building or fixing you, they are not for you.` : '',
     ctx.meeting ? `You are silently taking meeting notes. Recent transcript ("You" = ${cfg.name}, "Call" = other people):\n${ctx.meeting}` : '',
     ctx.camera ? cameraLine(cfg, ctx.camera) : '',
     ctx.self ? `About you, right now (facts: never say otherwise): ${ctx.self}` : '',

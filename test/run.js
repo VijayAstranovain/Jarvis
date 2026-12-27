@@ -507,6 +507,29 @@ test('Groq: the instructions start the same every time, so the remembered part d
   const [a, b] = ['find 10 dentists as leads', 'make an Instagram image for Diwali'].map(t => shortPrompt(full, t).split('\nMore for what he just said:'));
   assert.equal(a[0], b[0]); assert.ok(a[0].length > 9000); assert.notEqual(a[1], b[1]);
 });
+test('a talk stays open without his name until he says bye or is quiet, shorter while Claude is on the line', () => {
+  const T = require('../src/talk'); let t = 1000; const k = T.createTalk({ now: () => t });
+  assert.equal(k.isOpen(), false); k.touch(); t += 50000; assert.ok(k.isOpen() && k.isOpen({ beside: true })); t += 60000; assert.ok(k.isOpen()); assert.equal(k.isOpen({ beside: true }), false); t += 120000; assert.equal(k.isOpen(), false);
+  for (const b of ['Bye.', 'Okay, bye Jarvis', "That's all, thank you", 'Jarvis, stop listening', 'thanks, you can go now']) assert.ok(T.isBye(b), b);
+  for (const b of ['Send bye to Ravi', "that's it, now open Chrome", 'Thank you', 'Okay', 'you can go to the next video']) assert.equal(T.isBye(b), false, b);
+  for (const b of ['Claude, are you there', 'Hey Clawed, merge it']) assert.ok(T.toOther(b), b);
+  for (const b of ['Open ChatGPT and ask it for a caption', 'Ask Claude to plan it']) assert.equal(T.toOther(b), false, b);
+});
+test('his real voice scores from 27 Dec go on with a talk he began; other voices never do, and nobody gets in cold', () => {
+  const { settle } = require('../src/talk'), who = score => ({ known: false, role: 'owner', name: 'Vijay', score });
+  for (const s of [0.319, 0.353, 0.382, 0.42, 0.424]) { assert.ok(settle(who(s), true).known, s); assert.ok(settle(who(s), true).loose); assert.equal(settle(who(s), false).known, false); }
+  for (const s of [0.01, 0.04, 0.05, 0.271]) assert.equal(settle(who(s), true).known, false, s);
+});
+test('a short name works whether it is saved as TOM or T O M', () => {
+  const { nameHint } = require('../src/talk');
+  for (const n of ['T O M', 'TOM', 'Tom', 'T. O. M']) assert.match(nameHint(n), /"T.. ?.*with spaces/i, n);
+  assert.equal(nameHint('Rampal Rajkumar'), '');
+});
+test('the ways his PC wrote "Jarvis" on 27 Dec count as his name', () => {
+  const { calledIn } = require('../src/wakeword');
+  for (const t of ['Yavis', 'Já bis.', 'Mm. Já bis.', 'Hey Javi', 'Javish, open Chrome']) assert.ok(calledIn(t), t);
+  for (const t of ['Javi called me', 'just this one']) assert.equal(calledIn(t), null, t);
+});
 test('Hermes is gone: no file, no action, no setting, and the brain is told what does its work', () => {
   assert.ok(!fs.existsSync(path.join(__dirname, '../src/hermes.js'))); const { CATALOG } = require('../src/actions'); assert.ok(!CATALOG.hermes);
   for (const p of [require('../src/live').systemPrompt({ name: 'sir' }), buildPrompt('x', { name: 'sir' }, { facts: [], history: [] })]) { assert.doesNotMatch(p, /hermes/i); assert.match(p, /"recall"/); assert.match(p, /never guess one of his projects/); }
@@ -3534,7 +3557,7 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
       await assert.rejects(noPcm.transcribe(Buffer.from('a')), /429|resting/i);
     } finally { global.fetch = realFetch; }
     const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(m, /speech\.transcribe\(Buffer\.from\(bytes\), \{ pcm: clip \}\)/); assert.match(m, /if \(!wakeFree && !wakeBudget\.take\(\)\)/);
+    assert.match(m, /speech\.transcribe\(Buffer\.from\(bytes\), \{ pcm: clip \}\)/); assert.match(m, /if \(!wakeFree && !inTalk\(\) && !wakeBudget\.take\(\)\)/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('localHearing'\)/);
     assert.equal(require('../config.example.json').localHearing, true);
   });

@@ -677,6 +677,32 @@ public class SmokeForm : Form {
       ok(out2 === 'Ordered.' && await bjs(`document.title === 'ORDERED'`), 'browser operator presses it after his OK (' + out2 + ')');
       bw.close(); srv.close();
     }
+    // A whole talk, as on his PC on 27 Dec: his name alone (too short to know his voice by), then one request after
+    // another without it, another voice in between, words meant for Claude, a pause, and bye.
+    {
+      const R = global.jarvisSmoke.talkRig, said = [], thought = []; let words = '', score = 0;
+      const keep = { transcribe: R.speech.transcribe, speak: R.speech.speak, hasWhisper: R.speech.hasWhisper, identify: R.voiceprints.identify, count: R.voiceprints.count, think: R.brain.think };
+      const old = R.set({ wakeWord: true, smartWake: true, groqApiKey: 'gsk_test', transcription: 'groq', localHearing: false, followUp: true, wakeName: 'Radhika', quietOnCalls: false, voiceLock: true });
+      Object.assign(R.speech, { transcribe: async () => words, speak: async t => { said.push(t); await wait(30); }, hasWhisper: () => true });
+      Object.assign(R.voiceprints, { count: () => 1, identify: async () => ({ name: 'Vijay', role: 'owner', score, known: score >= 0.45 }) });
+      R.brain.think = async (t, _c, _m, ctx) => { thought.push(t + (ctx.beside ? ' (beside)' : '')); return { say: 'Answer to ' + t, addressed: !/for the other one/.test(t), actions: [], remember: '' }; };
+      const idle = async () => { for (let i = 0; i < 60 && (R.busy() || R.state() !== 'idle'); i++) { await wait(250); if (!R.busy() && R.state() === 'listening' && i > 6) ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); } };
+      const speak = async (t, sc) => { await idle(); words = t; score = sc; await R.onWakeClip({ bytes: [1], pcm: new Float32Array(16000), voicedMs: 900 }); await idle(); };
+      R.talk.close(); await idle();
+      await speak('what time is it', 0.7); ok(thought.length === 0, 'before he is called, he leaves talk in the room alone');
+      await speak('Yavis', 0.33); ok(said.some(t => /^(Yes|I'm here)/.test(t)), 'his name alone is answered, though one word is too short to know his voice by (' + said.join('|') + ')');
+      await speak('tell me something about Hampi', 0.55); ok(thought.length === 1, 'then he just talks, without the name');
+      await speak('Got it, sir.', 0.04); ok(thought.length === 1, "another voice in the room is left alone");
+      await speak('and tomorrow', 0.35); ok(thought.length === 2, 'and it does not end the talk: he goes on, also with a weak voice match');
+      R.beside(true);
+      await speak('open the second one', 0.6); ok(thought.length === 3 && /beside/.test(thought[2]), 'the talk goes on while he is also on a call with Claude, and the brain is told');
+      await speak('Claude, merge it', 0.6); ok(thought.length === 3, 'words that call Claude are not for him');
+      const before = said.length; await speak('this is for the other one', 0.6); ok(said.length === before, 'what is not for him gets no answer');
+      R.beside(false);
+      await speak('okay bye', 0.6); ok(/Okay, sir/.test(said[said.length - 1]) && !R.talk.isOpen(), 'bye ends it');
+      const n = thought.length; await speak('what about lunch', 0.7); ok(thought.length === n, 'after bye he waits for his name again');
+      Object.assign(R.speech, { transcribe: keep.transcribe, speak: keep.speak, hasWhisper: keep.hasWhisper }); Object.assign(R.voiceprints, { count: keep.count, identify: keep.identify }); R.brain.think = keep.think; R.set(old);
+    }
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   } catch (e) { problems.push(e.message); say('FAIL ' + e.stack); }
   if (problems.length) { try { say('--- jarvis.log ---\n' + fs.readFileSync(path.join(out, 'userdata', 'jarvis.log'), 'utf8').split('\n').slice(-40).join('\n')); } catch {} }
