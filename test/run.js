@@ -310,14 +310,11 @@ test('home finds the right Home Assistant devices by name', () => {
   assert.deepEqual(pick(states, 'living room lights', domainOf('living room lights')).map(s => s.entity_id), ['light.living_room']);
   assert.deepEqual(pick(states, 'the fan', domainOf('the fan')).map(s => s.entity_id), ['fan.living_room']);
 });
-atest('home falls back to Hermes when Home Assistant is not set up; join_call is wired', async () => {
-  const { createExecutor } = require('../src/actions');
-  let asked = '', joined = '';
-  const ex = createExecutor({ openExternal() {}, schedule() {}, home: { ready: () => false }, hermes: { ask: async r => { asked = r; return 'done'; } }, joinCall: async l => { joined = l; return null; } });
-  await ex({ type: 'home', target: 'bedroom lights', state: 'off' });
-  assert.match(asked, /off the bedroom lights/);
-  await ex({ type: 'join_call', link: 'new' });
-  assert.equal(joined, 'new');
+atest('home without Home Assistant says what is missing; join_call is wired', async () => {
+  const { createExecutor } = require('../src/actions'); let joined = '';
+  const ex = createExecutor({ openExternal() {}, schedule() {}, home: { ready: () => false }, joinCall: async l => { joined = l; return null; } });
+  await assert.rejects(ex({ type: 'home', target: 'OnePlus TV', state: 'on' }), /can't reach the OnePlus TV yet\. Home Assistant isn't connected/);
+  await ex({ type: 'join_call', link: 'new' }); assert.equal(joined, 'new');
 });
 test('voiceprints: the closest approved voice wins, strangers are refused', () => {
   const { bestMatch, threshold } = require('../src/voiceprint');
@@ -414,7 +411,7 @@ test('he keeps enough of the conversation to follow it (40 lines kept, 24 sent t
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'config.js'), 'utf8');
   assert.match(src, /history: m\.history\.slice\(-40\)/);
   const b = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'brain.js'), 'utf8');
-  assert.equal((b.match(/memory\.history\.slice\(-24\)/g) || []).length, 2);
+  assert.ok(b.includes('memory.history.slice(-24)') && b.includes('slice(small ? -8 : -24)'));   // Groq's free plan: 8
 });
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
@@ -476,19 +473,71 @@ atest('free cloud brain streams its answer and speaks before it finishes', async
     assert.equal(plan.actions[0].type, 'youtube');
   } finally { global.fetch = realFetch; }
 });
-atest('Claude Code failing falls back to a free brain', async () => {
-  const brain = require('../src/brain');
-  const realFetch = global.fetch;
-  global.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'TO_ME: yes\nSAY: Hello sir.\nJSON: {"actions":[],"remember":""}' } }] }), body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"TO_ME: yes\\nSAY: Hello sir.\\nJSON: {\\"actions\\":[]}"}}]}\n\n')); c.close(); } }) });
-  const live = { ask: async () => { throw new Error('the fast brain did not answer'); } };
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.PATH = ''; process.env.HOME = process.env.USERPROFILE = os.tmpdir();   // no Claude Code on this "PC"
+// 27 Dec, his words: "when I select Groq, it has to go for the Groq… the rest should not be there".
+atest('one brain: the chosen one does everything, and nothing stands in when it fails', async () => {
+  const brain = require('../src/brain'), realFetch = global.fetch, env = { PATH: process.env.PATH }, keys = { groqApiKey: 'k', groqModel: 'm', openrouterApiKey: 'o', openrouterModel: 'm', anthropicApiKey: 'a', localBrain: true };
+  const mem = { facts: [], history: [] }, urls = []; global.fetch = async u => { urls.push(String(u)); return { ok: false, status: 503, text: async () => 'down', json: async () => ({}), headers: { get: () => null } }; };
+  const jpeg = Buffer.from('x'); process.env.PATH = '';
   try {
-    const plan = await brain.think('hello', { name: 'sir', brain: 'claude-code', fastBrain: true, groqApiKey: 'gsk_x', groqModel: 'test-model', claudeModel: 'sonnet' }, { facts: [], history: [] }, {}, { live }).catch(e => ({ error: e.message }));
-    // Classic Claude Code is not installed here either, so the free brain must have answered.
-    assert.equal(plan.say, 'Hello sir.', JSON.stringify(plan));
+    // Claude chosen, not answering: no call to anyone else, for talk, side jobs and pictures.
+    for (const job of [c => brain.think('hi', c, mem, {}, {}), c => brain.complete('x', c, { timeoutMs: 8000 }), c => brain.see('what is it', jpeg, c), c => brain.summarize('mail', 'x', c)]) await assert.rejects(job({ name: 'sir', brain: 'claude-code', ...keys }));
+    assert.deepEqual(urls, []);
+    for (const [which, host] of [['groq', /api\.groq\.com/], ['openrouter', /openrouter\.ai/], ['local', /127\.0\.0\.1:11434/], ['api', /api\.anthropic\.com/]]) {
+      urls.length = 0; const c = { name: 'sir', brain: which, ...keys };
+      await assert.rejects(brain.complete('x', c, { timeoutMs: 8000 })); await assert.rejects(brain.see('q', jpeg, c)); await assert.rejects(brain.think('hi', c, mem, {}, {}));
+      assert.ok(urls.length && urls.every(u => host.test(u)), which + ' only: ' + urls.join(' '));
+      for (const job of [() => brain.codeTask('x', c, os.tmpdir()), () => brain.deepTask('x', c, os.tmpdir()), () => brain.radar({ ...c, radar: { watch: ['x'] } }, mem)]) await assert.rejects(job(), /needs Claude, and you have me on/);
+    }
+    await assert.rejects(brain.complete('x', { brain: 'groq', openrouterApiKey: 'o' }), /Add your Groq key/); await assert.rejects(brain.complete('x', { brain: 'api' }), /Add your Anthropic API key/);
   } finally { global.fetch = realFetch; Object.assign(process.env, env); }
 });
+test('Groq gets instructions that fit its free plan, with the actions his words need', () => {
+  const { shortPrompt } = require('../src/shortprompt'), full = require('../src/live').systemPrompt({ name: 'sir' });
+  for (const [said, act] of [['schedule a post on my Facebook page for tomorrow at 6', 'social_post'], ['follow up with Ravi on Friday about the quote', 'followup_add'], ['find 10 dentists in Hyderabad as leads', 'lead_find'], ['where is my GST invoice', 'file_find'], ['make an Instagram image for our Diwali offer', 'design_make'], ['shut down the computer', 'shutdown'], ['Ravi replied, take him off the follow ups', 'followup_done']]) {
+    const p = shortPrompt(full, said); assert.ok(p.length < 18500, said + ' ' + p.length); assert.match(p, new RegExp('^- ' + act + ' ', 'm'), said); assert.match(p, /TO_ME: yes or no/); assert.match(p, /His order is enough/); assert.match(p, /never guess one of his projects/);
+  }
+});
+atest('Groq busy for this minute: he waits it out himself, since nobody stands in', async () => {
+  const { askChat } = require('../src/brain'), real = global.fetch; let n = 0;
+  global.fetch = async () => ++n <= 2 ? { ok: false, status: 429, text: async () => 'Rate limit reached on tokens per minute. Please try again in 12ms', headers: { get: () => null } } : { ok: true, json: async () => ({ choices: [{ message: { content: 'Here.' } }] }) };
+  try { assert.equal(await askChat('groq', { groqApiKey: 'k', groqModel: 'one' }, [{ role: 'user', content: 'x' }]), 'Here.'); assert.equal(n, 3); } finally { global.fetch = real; }
+});
+test('Groq: the instructions start the same every time, so the remembered part does not count against his limit', () => {
+  const { shortPrompt } = require('../src/shortprompt'), full = require('../src/live').systemPrompt({ name: 'sir' });
+  const [a, b] = ['find 10 dentists as leads', 'make an Instagram image for Diwali'].map(t => shortPrompt(full, t).split('\nMore for what he just said:'));
+  assert.equal(a[0], b[0]); assert.ok(a[0].length > 9000); assert.notEqual(a[1], b[1]);
+});
+test('Hermes is gone: no file, no action, no setting, and the brain is told what does its work', () => {
+  assert.ok(!fs.existsSync(path.join(__dirname, '../src/hermes.js'))); const { CATALOG } = require('../src/actions'); assert.ok(!CATALOG.hermes);
+  for (const p of [require('../src/live').systemPrompt({ name: 'sir' }), buildPrompt('x', { name: 'sir' }, { facts: [], history: [] })]) { assert.doesNotMatch(p, /hermes/i); assert.match(p, /"recall"/); assert.match(p, /never guess one of his projects/); }
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8') + JSON.stringify(require('../config.example.json')), /hermes/i);
+});
+atest('told to send, he sends it; only "draft" leaves it open', async () => {
+  const { createExecutor } = require('../src/actions'); const did = []; let said = 'send Rampal Rajkumar good morning on WhatsApp';
+  const ex = createExecutor({ openExternal: async u => did.push('open ' + u), sendInApp: async (a, w, t) => { did.push(`sent ${a} ${w}: ${t}`); return 'Sent.'; }, orderSaid: () => said });
+  const a = { type: 'whatsapp_draft', to: 'Rampal Rajkumar', text: 'Good morning' };
+  assert.equal(await ex(a), 'Sent.'); assert.deepEqual(did, ['sent whatsapp Rampal Rajkumar: Good morning']);
+  said = 'draft a WhatsApp to Rampal'; assert.match(await ex(a), /Pick Rampal Rajkumar/); said = ''; await ex(a); assert.match(did[2], /^open whatsapp:/);
+});
+test('talk about Jarvis is not an order to him; with another assistant on the line only "Jarvis, …" counts', () => {
+  const { calledIn } = require('../src/wakeword'), S = { strict: true };
+  for (const t of ['So you have to rework on this Jarvis.', 'Jarvis sent a WhatsApp message to Raj', 'I am building Jarvis', "Jarvis doesn't answer me", 'that is my Jarvis']) assert.equal(calledIn(t), null, t);
+  for (const t of ['Jarvis, open YouTube', 'Jarvis can you connect to my TV', 'Jarvis is it raining', 'Jarvis did you send it', 'Open the camera, Jarvis', 'Hey Jarvis, will you call me']) assert.ok(calledIn(t), t);
+  assert.equal(calledIn('Open the camera, Jarvis', 'Jarvis', S), null); assert.equal(calledIn('okay so Jarvis open it', 'Jarvis', S), null); assert.ok(calledIn('Jarvis, open YouTube', 'Jarvis', S)); assert.ok(calledIn('Hey Jarvis, stop now', 'Jarvis', S));
+  const { assistantIn, callAppsFrom } = require('../src/speech'); assert.ok(assistantIn(['C:#x#AnthropicClaude#claude.exe'])); assert.ok(!assistantIn(['C:#Program Files#Jarvis#Jarvis.exe'])); assert.deepEqual(callAppsFrom(['claude.exe']), []);
+});
+test('reminders at a clock time: the next time is worked out', () => {
+  const { nextAt } = require('../src/reminders'), t = new Date(2026, 11, 25, 9, 0).getTime();   // a Friday
+  assert.equal(nextAt('8:30', '', t), new Date(2026, 11, 26, 8, 30).getTime()); assert.equal(nextAt('8:30', 'weekdays', t), new Date(2026, 11, 28, 8, 30).getTime()); assert.equal(nextAt('5:15 pm', '', t), new Date(2026, 11, 25, 17, 15).getTime()); assert.throws(() => nextAt('27:00', '', t));
+});
+asyncTests.push(['a daily reminder is set again after it was said', async () => {
+  const { createReminders } = require('../src/reminders'); let t = new Date(2026, 11, 25, 9, 0).getTime(); const timers = [];
+  const r = createReminders({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rem-')), 'r.json'), now: () => t, later: (f, ms) => timers.push([f, ms]), speak: async () => true });
+  r.add(1, 'take the tablet', { at: '10:00', repeat: 'daily' }); t = new Date(2026, 11, 25, 10, 0).getTime(); timers[0][0](); await new Promise(x => setTimeout(x, 20));
+  assert.equal(r.list()[0].at, new Date(2026, 11, 26, 10, 0).getTime()); assert.equal(timers.length, 2);
+  assert.equal(r.cancel('something else').length, 0); assert.equal(r.cancel('the tablet').length, 1); assert.equal(r.list().length, 0);
+}]);
+
 atest('OpenRouter picks a free model from today\'s list', async () => {
   const brain = require('../src/brain');
   const realFetch = global.fetch;
@@ -500,124 +549,6 @@ atest('OpenRouter picks a free model from today\'s list', async () => {
     assert.equal(await brain.openrouterFree('k'), 'meta-llama/llama-3.3-70b-instruct:free');
     assert.equal(await brain.openrouterFree('k', { vision: true }), 'google/gemma-3-27b-it:free');
   } finally { global.fetch = realFetch; }
-});
-
-// ---- Hermes, the back office (#51)
-const { createHermes, mergeEnv, changesSomething } = require('../src/hermes');
-test('Hermes requests that change things ask first; questions do not', () => {
-  const [a, b, c, d] = normalize([{ type: 'hermes', request: 'Send Janu a WhatsApp saying I am late' }, { type: 'hermes', request: 'What did I ask you to remember about the GST filing?' },
-    { type: 'hermes', request: 'Unlock the front door' }, { type: 'hermes', request: 'Turn off the hall lights', risky: false }]);
-  assert.deepEqual([a.risky, b.risky, c.risky, d.risky], [true, false, true, true]);
-  assert.ok(changesSomething('reply to the plumber') && !changesSomething('what is on my morning briefing'));
-  assert.ok(!changesSomething('Remind me to send Ravi the file after lunch') && changesSomething('Remind Ravi on WhatsApp to send the file'));
-  assert.ok(describe({ type: 'hermes', request: 'brief me' }).includes('brief me'));
-});
-test('Hermes setup keeps the user\'s own .env lines and turns on the local API server', () => {
-  const out = mergeEnv('# mine\nOPENROUTER_API_KEY=sk-or-mine\nAPI_SERVER_ENABLED=false\n', { API_SERVER_ENABLED: 'true', API_SERVER_KEY: 'k1', API_SERVER_HOST: '127.0.0.1', OPENROUTER_API_KEY: 'sk-or-jarvis', GROQ_API_KEY: 'gsk' });
-  assert.ok(out.includes('# mine') && out.includes('OPENROUTER_API_KEY=sk-or-mine') && !out.includes('sk-or-jarvis'));
-  assert.ok(out.includes('API_SERVER_ENABLED=true') && !out.includes('API_SERVER_ENABLED=false') && out.includes('API_SERVER_KEY=k1') && out.includes('GROQ_API_KEY=gsk'));
-});
-test('the prompts tell the brain what Hermes is for', () => {
-  const { systemPrompt } = require('../src/live');
-  assert.ok(systemPrompt({ name: 'sir' }).includes('"hermes"') && buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }).includes('"hermes"'));
-});
-atest('Jarvis talks to a (fake) Hermes: key, session and spoken answer', async () => {
-  const http = require('http');
-  const seen = [];
-  const server = http.createServer((req, res) => {
-    let body = ''; req.on('data', d => body += d);
-    req.on('end', () => {
-      seen.push({ url: req.url, auth: req.headers.authorization, session: req.headers['x-hermes-session-id'], body });
-      if (req.url === '/health') { res.end('{"status":"ok"}'); return; }
-      if (req.headers.authorization !== 'Bearer jv-test') { res.statusCode = 401; res.end('{}'); return; }
-      const msg = JSON.parse(body).messages.at(-1).content;
-      res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: `Done: ${msg}` } }] }));
-    });
-  });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hermes-'));
-  let cfg = { name: 'sir', hermesUrl: `http://127.0.0.1:${server.address().port}`, hermesApiKey: 'jv-test', openrouterApiKey: 'sk-or-x' };
-  try {
-    const h = createHermes({ getConfig: () => cfg, home });
-    assert.equal((await h.status()).running, true);
-    assert.equal(await h.ask('brief me'), 'Done: brief me');
-    const call = seen.find(x => x.url === '/v1/chat/completions');
-    assert.equal(call.session, 'jarvis-desktop'); assert.equal(JSON.parse(call.body).model, 'hermes-agent');
-    // Through the action, the way the brain uses it.
-    const exec = require('../src/actions').createExecutor({ hermes: h });
-    assert.equal(await exec({ type: 'hermes', request: 'what is on today?' }), 'Done: what is on today?');
-    // Setup writes Hermes's own settings on this PC (never into the repo).
-    h.configure();
-    const env = fs.readFileSync(path.join(home, '.hermes', '.env'), 'utf8');
-    assert.ok(env.includes('API_SERVER_KEY=jv-test') && env.includes('OPENROUTER_API_KEY=sk-or-x'));
-    // A wrong key is explained plainly; turned off means off.
-    cfg = { ...cfg, hermesApiKey: 'wrong' };
-    await assert.rejects(h.ask('hi'), /refused Jarvis's key/);
-    cfg = { ...cfg, hermes: false };
-    await assert.rejects(h.ask('hi'), /turned off/);
-  } finally { server.close(); }
-});
-atest('Hermes not installed: a clear message, no crash', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-nohermes-'));
-  const env = { PATH: process.env.PATH }; process.env.PATH = '';
-  try {
-    const h = createHermes({ getConfig: () => ({ hermesUrl: 'http://127.0.0.1:9', hermesApiKey: 'k' }), home });
-    assert.equal((await h.status()).installed, false);
-    await assert.rejects(h.ask('hi'), /isn't installed yet/);
-    let made = null; createHermes({ getConfig: () => ({}), saveSecret: k => { made = k; }, home }).configure();
-    assert.match(made, /^jv-[0-9a-f]{48}$/);
-  } finally { Object.assign(process.env, env); }
-});
-
-atest('Hermes start: settings go where Hermes reads them, and a gateway that stops says why (not a silent 30 s)', async () => {
-  const { EventEmitter } = require('events');
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hermes-start-'));
-  const local = path.join(home, 'AppData', 'Local'), installDir = path.join(local, 'hermes');
-  fs.mkdirSync(installDir, { recursive: true }); fs.writeFileSync(path.join(installDir, 'config.yaml'), 'model: x\n');
-  fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(home, '.local', 'bin', process.platform === 'win32' ? 'hermes.exe' : 'hermes'), '');
-  let spawned = null;
-  const spawnImpl = (cmd, args, opts) => {
-    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {};
-    spawned = { cmd, args, env: opts.env };
-    setTimeout(() => { c.stderr.emit('data', 'Gateway already running (pid 4242)\n'); c.emit('exit', 1); }, 20);
-    return c;
-  };
-  const h = createHermes({ getConfig: () => ({ hermesApiKey: 'jv-k', hermesUrl: 'http://127.0.0.1:9' }), home, env: { LOCALAPPDATA: local }, spawnImpl, waitMs: 3000, fetchImpl: async () => { throw new Error('refused'); } });
-  assert.deepEqual(h.homes(), [path.join(home, '.hermes'), installDir]);
-  await assert.rejects(h.start(), /gateway stopped \(exit code 1\): Gateway already running \(pid 4242\)\. If Hermes is already running on its own, close it/);
-  assert.deepEqual(spawned.args, ['gateway']);
-  assert.equal(spawned.env.API_SERVER_ENABLED, 'true'); assert.equal(spawned.env.API_SERVER_KEY, 'jv-k'); assert.equal(spawned.env.API_SERVER_PORT, '9'); assert.equal(spawned.env.API_SERVER_HOST, '127.0.0.1');
-  for (const dir of [path.join(home, '.hermes'), installDir]) assert.match(fs.readFileSync(path.join(dir, '.env'), 'utf8'), /API_SERVER_ENABLED=true\nAPI_SERVER_KEY=jv-k/);
-  // /v1/health counts as healthy too.
-  const h2 = createHermes({ getConfig: () => ({ hermesUrl: 'http://x' }), home, env: {}, fetchImpl: async u => ({ ok: /\/v1\/health$/.test(u) }) });
-  assert.equal(await h2.health(), true);
-});
-
-// ---- cloud brain: Hermes on a server over Tailscale
-atest('cloud brain: a Hermes address off this PC is only talked to, never installed, started or rewritten', async () => {
-  const { isRemote } = require('../src/hermes');
-  assert.equal(isRemote('http://127.0.0.1:8642'), false); assert.equal(isRemote('http://localhost:8642'), false); assert.equal(isRemote('http://[::1]:8642'), false);
-  assert.equal(isRemote('http://100.101.102.103:8642'), true); assert.equal(isRemote('http://jarvis-brain:8642'), true);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cloud-'));
-  const calls = []; let up = true; let spawned = false;
-  const fetchImpl = async (u, o = {}) => {
-    calls.push({ u, auth: o.headers && o.headers.Authorization });
-    if (/health$/.test(u)) return { ok: up };
-    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Your 9 AM is with Ravi.' } }] }) };
-  };
-  let cfg = { name: 'sir', hermesUrl: 'http://100.101.102.103:8642/', hermesApiKey: 'jv-cloud-key-0123456789' };
-  const h = createHermes({ getConfig: () => cfg, home, fetchImpl, spawnImpl: () => { spawned = true; }, saveSecret: () => { throw new Error('must not make a key'); } });
-  assert.equal(await h.ask("what's on today?"), 'Your 9 AM is with Ravi.');
-  assert.equal(calls.pop().auth, 'Bearer jv-cloud-key-0123456789');
-  assert.equal(h.configure(), null); assert.equal(fs.existsSync(path.join(home, '.hermes', '.env')), false);
-  const st = await h.status(); assert.equal(st.remote, true); assert.equal(st.installed, true);
-  assert.throws(() => h.install(), /cloud server/);
-  up = false;
-  await assert.rejects(h.ask('hi'), /Can't reach your cloud brain at http:\/\/100\.101\.102\.103:8642\. Check that Tailscale is on/);
-  assert.equal(spawned, false);
-  cfg = { ...cfg, hermesApiKey: '' }; up = true;
-  await assert.rejects(h.ask('hi'), /Paste your cloud brain's key/);
 });
 
 // ---- model lists: OpenRouter shows its list before a key is added; Groq says where its key goes
@@ -1287,18 +1218,12 @@ test('the brain sees what came in and how to reply', () => {
   const p = buildPrompt('reply to that saying on my way', { name: 'sir' }, { facts: [], history: [] }, { messages: 'N1 · WhatsApp · Janu: Coming?' });
   assert.ok(p.includes('N1 · WhatsApp · Janu') && p.includes('notify_reply'));
 });
-atest('a WhatsApp reply goes through Hermes when it runs, else as a draft; other apps via the clipboard', async () => {
+atest('a WhatsApp reply is sent in the app itself; other apps via the clipboard', async () => {
   const box = N.createInbox(); box.add({ app: 'WhatsApp', title: 'Janu', body: 'Coming?' }); box.add({ app: 'Slack', title: 'Asha', body: 'Ping' });
-  const did = [];
-  const mk = ready => N.createNotifications({ inbox: box, hermesReady: async () => ready, hermes: { ask: async r => did.push('hermes ' + r) }, openExternal: async u => did.push('open ' + u), copy: t => did.push('copy ' + t), openApp: async n => did.push('app ' + n) });
-  assert.match(await mk(true).reply({ ref: 'Janu', text: 'On my way' }), /Sent to Janu/);
-  assert.equal(did.pop(), 'hermes Send a WhatsApp message to Janu: "On my way"');
-  assert.match(await mk(false).reply({ ref: 'Janu', text: 'On my way' }), /Pick Janu and press send/);
-  assert.match(did.pop(), /^open whatsapp:\/\/send\?text=On%20my%20way$/);
-  assert.match(await mk(false).reply({ ref: 'that', text: 'Done' }), /clipboard/);
-  assert.deepEqual(did.slice(-2), ['copy Done', 'app Slack']);
-  await assert.rejects(mk(false).reply({ ref: 'nobody', text: 'x' }), /don't have a message/);
-  assert.match(mk(false).check(), /WhatsApp from Janu: Coming\?\. Slack from Asha: Ping\./);
+  const did = [], n = N.createNotifications({ inbox: box, sendInApp: async (a, w, t) => { did.push(`${a} ${w} ${t}`); return 'Sent.'; }, openExternal: async u => did.push('open ' + u), copy: t => did.push('copy ' + t), openApp: async x => did.push('app ' + x) });
+  assert.equal(await n.reply({ ref: 'Janu', text: 'On my way' }), 'Sent.'); assert.equal(did.pop(), 'whatsapp Janu On my way');
+  assert.match(await n.reply({ ref: 'that', text: 'Done' }), /clipboard/); assert.deepEqual(did.slice(-2), ['copy Done', 'app Slack']);
+  await assert.rejects(n.reply({ ref: 'nobody', text: 'x' }), /don't have a message/); assert.match(n.check(), /WhatsApp from Janu: Coming\?\. Slack from Asha: Ping\./);
 });
 test('notifications can be switched off, kept silent, or limited to some apps in Settings', () => {
   const ex = require('../config.example.json');
@@ -1810,26 +1735,24 @@ test('the app routes introductions and learning, and Settings › Memory lists p
     assert.deepEqual(F.expand([{ type: 'followup_send', ref: 'Ravi', text: 'Hi Ravi!' }], st), [{ type: 'followup_send', ref: 'Ravi', text: 'Hi Ravi!' }]);
     assert.deepEqual(F.expand([{ type: 'followup_send', ref: 'due' }], mk('empty')).map(a => [a.type, a.risky]), [['followup_list', false]]);
   });
-  atest('follow-ups: sent through Hermes when it runs, a WhatsApp draft otherwise; comes back until they reply', async () => {
+  atest('follow-ups: sent in WhatsApp itself; one that did not go stays on the list; comes back until they reply', async () => {
     clock = C.zoned(2026, 12, 12, 10, 0, 0, tz);
     const st = mk('c', { followupEveryDays: 2, followupMaxTimes: 2 });
     st.add({ name: 'Ravi', about: 'the quote', when: 'today', phone: '9848012345' });
     st.add({ name: 'Sita', when: 'today' });
     st.add({ name: 'Kiran', when: 'today' });
-    const asked = [], opened = [];
-    let hermesUp = true;
-    const fa = F.createFollowupActions({ store: st, hermes: { ask: async r => { asked.push(r); return 'sent'; } }, hermesReady: () => hermesUp, openExternal: async u => opened.push(u) });
+    const asked = []; let answer = 'Sent.';
+    const fa = F.createFollowupActions({ store: st, sendInApp: async (...a) => { asked.push(a); return answer; } });
+    answer = "I couldn't find that chat."; assert.equal(await fa.send({ ref: 'F1', text: 'Hi' }), answer); assert.equal(st.find('F1').times || 0, 0); answer = 'Sent.'; asked.length = 0;
     assert.equal(await fa.send({ ref: 'F1', text: 'Hi Ravi, any update on the quote?' }), 'Follow-up sent to Ravi on WhatsApp.');
-    assert.equal(asked[0], 'Send a WhatsApp message to Ravi (+919848012345): "Hi Ravi, any update on the quote?"');
+    assert.deepEqual(asked[0], ['whatsapp', 'Ravi', 'Hi Ravi, any update on the quote?', '919848012345']);
     assert.equal(st.find('F1').due, '2026-12-14'); assert.equal(st.find('F1').times, 1);
-    hermesUp = false;
-    assert.equal(await fa.send({ ref: 'Sita' }), 'The follow-up is ready in WhatsApp. Pick Sita and press send.');
-    assert.match(opened[0], /^whatsapp:\/\/send\?text=Hi%20Sita%2C%20just%20following%20up\./);
+    assert.equal(await fa.send({ ref: 'Sita' }), 'Follow-up sent to Sita on WhatsApp.'); assert.match(asked[1][2], /^Hi Sita, just following up\./);
     // Second and last nudge: off the list with "no reply".
     clock = C.zoned(2026, 12, 14, 10, 0, 0, tz);
     assert.deepEqual(st.due().map(f => f.name), ['Kiran', 'Ravi', 'Sita']);
     await fa.send({ ref: 'Ravi' });
-    assert.match(opened[1], /^https:\/\/wa\.me\/919848012345\?text=Hi%20Ravi%2C%20checking%20in%20again/);
+    assert.match(asked[2][2], /^Hi Ravi, checking in again/);
     assert.equal(st.list().find(f => f.name === 'Ravi').status, 'no reply');
     // Sita answers on WhatsApp: off the list. Someone not followed up yet isn't closed by a message.
     assert.equal(st.replied('Sita').status, 'replied');
@@ -3728,17 +3651,15 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
     const src = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
     assert.match(src, /live\.ask\(hide\(cfg, liveMessage/); assert.match(src, /prompt = hide\(cfg, prompt\)/);
   });
-  atest('brain on this PC: the last backup when every online brain fails; short talk, no actions', async () => {
+  atest('brain on this PC, when he chose it: short talk, no actions', async () => {
     const brain = require('../src/brain'); const real = global.fetch; const urls = [];
     global.fetch = async (url, o) => { urls.push(url); if (/groq/.test(url)) return { ok: false, status: 503, text: async () => 'down', headers: { get: () => null } };
-      const body = JSON.parse(o.body); assert.equal(body.model, 'qwen3.5:2b'); assert.match(body.messages[0].content, /running offline on his own PC/);
+      const body = JSON.parse(o.body); assert.equal(body.model, 'qwen3.5:2b'); assert.match(body.messages[0].content, /running on his own PC/);
       return { ok: true, json: async () => ({ choices: [{ message: { content: '<think>hmm</think>It is 3 PM, sir.' } }] }) }; };
     try {
       const mem = { facts: [], history: [] };
-      const p = await brain.think('what time is it', { name: 'sir', brain: 'groq', groqApiKey: 'k', groqModel: 'm', localBrain: true }, mem, {}, {});
-      assert.equal(p.say, 'It is 3 PM, sir.'); assert.deepEqual(p.actions, []);
-      assert.ok(urls.some(u => u === 'http://127.0.0.1:11434/v1/chat/completions'));
-      await assert.rejects(brain.think('x', { name: 'sir', brain: 'groq', groqApiKey: 'k', groqModel: 'm' }, mem, {}, {}), /503/);
+      const p = await brain.think('what time is it', { name: 'sir', brain: 'local' }, mem, {}, {});
+      assert.equal(p.say, 'It is 3 PM, sir.'); assert.deepEqual(p.actions, []); assert.deepEqual(urls, ['http://127.0.0.1:11434/v1/chat/completions']);
       const q = await brain.think('hi', { name: 'sir', brain: 'local', localBrainUrl: 'http://127.0.0.1:8080/v1/' }, mem, {}, {});
       assert.equal(q.say, 'It is 3 PM, sir.'); assert.equal(urls[urls.length - 1], 'http://127.0.0.1:8080/v1/chat/completions');
       global.fetch = async () => { const e = new TypeError('fetch failed'); e.cause = { code: 'ECONNREFUSED' }; throw e; };
@@ -3774,7 +3695,7 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
     const pre = fs.readFileSync(path.join(__dirname, '../accounts-preload.js'), 'utf8');
     for (const c of ['addLogin', 'telegramTest', 'telegramUnpair', 'localBrainTest']) assert.ok(pre.includes(`'${c}'`), c + ' is allowed from the settings window');
     const st = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
-    assert.match(st, /toggle\('redactSecrets'\)/); assert.match(st, /toggle\('localBrain'\)/); assert.match(st, /key\('telegramToken'/);
+    assert.match(st, /toggle\('redactSecrets'\)/); assert.doesNotMatch(st, /localBrain'\)|stands in|stands by|Hermes/); assert.match(st, /key\('telegramToken'/);
   });
 }
 
@@ -4032,11 +3953,11 @@ asyncTests.push(['a long job goes on after a restart, and waits when the brain i
   assert.equal((await ag.run({ goal: 'g', order: 'his' })).summary, 'ok'); assert.deepEqual(waits, [1, 2]); assert.equal(asked, 0);
   n = 2; await ag.run({ goal: 'g' }); assert.equal(asked, 1);
 }]);
-asyncTests.push(['a part of the work goes to the AI he named, or to the next one that is there', async () => {
+asyncTests.push(['a part of the work goes only to the AI he named; without a name, to his own brain', async () => {
   const { askOther, aiName } = require('../src/brain'); assert.equal(aiName('ChatGPT'), 'codex'); assert.equal(aiName('Google Gemini'), 'gemini');
-  const no = async () => { throw new Error('ENOENT'); }, use = { claude: async () => 'by claude', codex: no, gemini: async () => 'ui', usual: no };
-  assert.deepEqual(await askOther('Gemini', 'the UI', {}, { use }).then(r => [r.by, r.out, r.instead]), ['gemini', 'ui', false]);
-  assert.deepEqual(await askOther('codex', 'the plan', {}, { use }).then(r => [r.by, r.instead]), ['claude', true]);
+  const no = async () => { throw new Error('ENOENT'); }, use = { claude: async () => 'by claude', codex: no, gemini: async () => 'ui', usual: async () => 'mine' };
+  assert.deepEqual(await askOther('Gemini', 'the UI', {}, { use }), { by: 'gemini', out: 'ui' }); assert.deepEqual(await askOther('best', 'x', {}, { use }), { by: 'usual', out: 'mine' });
+  await assert.rejects(askOther('codex', 'the plan', {}, { use }), /ChatGPT didn't answer: it isn't set up on this PC/);
 }]);
 asyncTests.push(['new software: a new project starts, and each part builds on the one before', async () => {
   const { createCoder } = require('../src/coder'); const root = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); let k = 0;

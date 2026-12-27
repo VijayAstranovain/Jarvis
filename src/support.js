@@ -5,7 +5,7 @@
 //   question gets a ticket (S1, S2 …). Ones the notes cover get a drafted answer in his style; the rest are handed
 //   to him with what they want: money, refunds, discounts, complaints, promises, legal, anything not in the notes.
 // - "Send S1" / "send the answers" always asks first (risky); the answer goes back the way the message came
-//   (WhatsApp through Hermes or a draft, mail as a reply). "S2 I'll handle it" closes a ticket.
+//   (in WhatsApp itself, mail as a reply). "S2 I'll handle it" closes a ticket.
 // Notes and tickets are kept in one file on this PC.
 const fs = require('fs');
 const path = require('path');

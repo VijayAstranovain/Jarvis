@@ -7,7 +7,7 @@ Vijay's words (18 Dec): Jarvis should handle whatever happens in his day the way
 1. **Notice.** Something happens: a message, mail, call, meeting, something he says, something on screen.
 2. **Understand.** Use memory: people, clients, projects, the conversation so far, how he usually handles things.
 3. **Decide.** Is it for him? Now, later or never? Can Jarvis handle it, or does it need Vijay?
-4. **Act.** Use any tool: any app or website he is signed into (his own Chrome), GitHub and code (Claude Code), files, mail, phone (Hermes).
+4. **Act.** Use any tool: any app or website he is signed into (his own Chrome), GitHub and code (Claude Code), files, mail, WhatsApp and Telegram.
 5. **Follow through.** Reply, report back, remember the outcome.
 
 ## Three pieces everything hangs off

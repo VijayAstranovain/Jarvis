@@ -100,7 +100,8 @@ Rules:
 - To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
 - If the request needs real work over many steps (research, writing files, coding), use "deep_task".
 - For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview…). "Where is X code" is github_search; "what's new in a repo" is github_news; a code change he hands over is code_change (it runs in the background, so reply briefly); "what's the update / is it done" is job_status. Anything that takes several steps or apps (find something then reply, check a website and update a sheet, do something in WhatsApp or Instagram) is one agent_task with his full words as the goal: you work on it in the background; don't plan the steps yourself. To send or reply, write the complete message in "body"; the user approves it first.
-- Use "hermes" (your back office) only when the user asks you for something from earlier days, a routine or recurring reminder like a morning briefing, a phone message on WhatsApp or Telegram, or the smart home. Never for words said to someone else.
+- What he said on earlier days: "recall". Something at a set time or every day: "reminder" with "at" and "repeat". The TV, lights and fans: "home".
+- What you know about him, his projects and old tasks is background. He is not talking about them unless his words say so. When you can't tell what he means, ask "What should I do, sir?" and nothing more: never guess one of his projects, never offer a list of old or unfinished things, and never bring up a task he didn't just give you.
 - If the user tells you a lasting fact about themselves, put it in "remember" (short). Otherwise "".
 - "addressed": false if these words were probably said to other people, not to you (talking about Jarvis, quoting someone, half a conversation). Then return no actions.
 - If you are unsure what they want, ask one short question in "say" and return no actions.
@@ -248,7 +249,7 @@ async function openrouterFree(key, { vision = false } = {}) { return (await line
 // online brain fails or the internet is down. A small model on a laptop: short talk only, no actions, and its
 // instructions are kept short so it answers in seconds. Nothing it sees leaves the PC.
 const localBase = cfg => String(cfg.localBrainUrl || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
-const localOn = cfg => cfg.localBrain === true || cfg.brain === 'local';
+const localOn = cfg => cfg.brain === 'local';
 async function askLocal(cfg, messages, { maxTokens = 300, timeoutMs = 120000 } = {}) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -266,7 +267,7 @@ async function askLocal(cfg, messages, { maxTokens = 300, timeoutMs = 120000 } =
 }
 async function thinkLocal(text, cfg, memory) {
   const facts = memory.facts.slice(-15).map(f => '- ' + f).join('\n') || '- (nothing yet)';
-  const sys = `You are Jarvis, ${cfg.name || 'sir'}'s assistant, running offline on his own PC because the online brains can't be reached. Reply in English, in one to three short spoken sentences, no markdown. Call him "${cfg.name || 'sir'}". You can talk, answer and think things through, but you can't do things on the PC or online right now: if he asks for that, say it needs the online brain and he can try again when the internet is back. Never invent facts.
+  const sys = `You are Jarvis, ${cfg.name || 'sir'}'s assistant, running on his own PC. Reply in English, in one to three short spoken sentences, no markdown. Call him "${cfg.name || 'sir'}". You can talk, answer and think things through, but you can't do things on the PC or online right now: if he asks for that, say it needs the online brain and he can try again when the internet is back. Never invent facts.
 Now: ${new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' })}
 What you know about him:\n${facts}`;
   const history = memory.history.slice(-6).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: String(h.text).slice(0, 600) }));
@@ -275,8 +276,14 @@ What you know about him:\n${facts}`;
 }
 
 function cloudReady(cfg, which) { return Boolean(CLOUD[which] && CLOUD[which].key(cfg)); }
-// First free cloud brain with a key: the one chosen, else Groq, else OpenRouter.
-function cloudFor(cfg) { return [cfg.brain, 'groq', 'openrouter'].find(b => cloudReady(cfg, b)) || null; }
+// One brain (27 Dec, his words: "when I select Groq, it has to go for the Groq… the rest should not be there"):
+// everything Jarvis does thinks with the brain chosen in Settings › Brain, and with nothing else. When that one doesn't
+// answer he says so; no other brain steps in behind his back.
+const BRAIN_NAME = { 'claude-code': 'Claude', codex: 'ChatGPT', groq: 'Groq', openrouter: 'OpenRouter', local: 'the brain on this PC', api: 'the Claude API' };
+const brainName = cfg => BRAIN_NAME[cfg.brain] || 'Claude';
+const needKey = cfg => { if (CLOUD[cfg.brain] && !cloudReady(cfg, cfg.brain)) throw new Error(`Add your ${brainName(cfg)} key in Settings › Brain.`); if (cfg.brain === 'api' && !cfg.anthropicApiKey) throw new Error('Add your Anthropic API key in Settings › Brain.'); };
+// Work with files and programs runs inside Claude Code; other brains can't do that part.
+const needClaude = cfg => { if (cfg.brain && cfg.brain !== 'claude-code') throw new Error(`That job needs Claude, and you have me on ${brainName(cfg)}. Say "switch your brain to Claude" and ask me again`); };
 
 async function chatOnce(which, key, model, messages, { onText, maxTokens, timeoutMs }) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -284,7 +291,7 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
     const res = await fetch(CLOUD[which].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) })
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : which === 'groq' && /qwen/.test(model) ? { reasoning_effort: 'none' } : {}) })
     });
     if (!res.ok) {
       const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status;
@@ -323,7 +330,7 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
   // Models that just said "too many requests" wait a minute at the back of the line.
   const now = Date.now(), cool = m => (cooling[m] || 0) > now;
   models = [...models.filter(m => !cool(m)), ...models.filter(cool)];
-  let last;
+  let last, soon = null;   // soon: the model whose minute is over first
   for (const model of models) {
     try {
       let out;
@@ -340,13 +347,19 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
     }
     catch (e) {
       last = e;
-      if (e.status === 429) cooling[model] = Date.now() + 60000;
+      if (e.status === 429) { cooling[model] = Date.now() + 60000; if (!e.perDay && e.retryMs > 0 && e.retryMs <= 25000 && (!soon || Date.now() + e.retryMs < soon.at)) soon = { model, at: Date.now() + e.retryMs }; }
       // Gone, busy or rate-limited: try the next model on the list. Anything else (bad key) stops here.
       if (![400, 404, 408, 413, 429, 500, 502, 503, 'empty'].includes(e.status) && e.name !== 'AbortError') throw e;
       if (e.status === 'empty') cooling[model] = Date.now() + 10 * 60000;
       if (e.status === 404 && lineups[which + (vision ? ':vision' : '')]) lineups[which + (vision ? ':vision' : '')].ids = lineups[which + (vision ? ':vision' : '')].ids.filter(m => m !== model);
     }
   }
+  if (soon) {   // every model is only busy for this minute, and no other brain stands in: wait for the first one
+    await new Promise(x => setTimeout(x, Math.max(0, soon.at - Date.now()) + 300));
+    const out = await chatOnce(which, key, soon.model, messages, { onText, maxTokens, timeoutMs }); if (String(out || '').trim()) { delete cooling[soon.model]; return out; }
+  }
+  // Every model thought and then said nothing: once more, with room to finish.
+  if (last && last.status === 'empty' && maxTokens < 2000) return askChat(which, cfg, messages, { onText, maxTokens: 2000, timeoutMs, vision });
   throw last;
 }
 
@@ -369,7 +382,7 @@ async function keepPromise(text, p, cfg, memory, ctx, log) {
   log(`brain: said ${JSON.stringify(p.say.slice(0, 80))} without an action; asking for it`);
   let fixed = null;
   try {
-    const raw = await complete(`${systemPrompt(cfg)}\n\n${liveMessage(text, cfg, memory, ctx)}\n\nYou just answered him: "${p.say}" but gave no action, so NOTHING happened. Give the action that really does it, in the same three lines, with "actions" filled in. If no action fits, or he was only talking, leave "actions" empty.`, cfg, { maxTokens: 500, timeoutMs: 30000 });
+    const raw = await complete(`${cfg.brain === 'groq' ? require('./shortprompt').shortPrompt(systemPrompt(cfg), text) : systemPrompt(cfg)}\n\n${liveMessage(text, cfg, memory, ctx)}\n\nYou just answered him: "${p.say}" but gave no action, so NOTHING happened. Give the action that really does it, in the same three lines, with "actions" filled in. If no action fits, or he was only talking, leave "actions" empty.`, cfg, { maxTokens: 500, timeoutMs: 30000 });
     fixed = planFrom(raw);
   } catch (e) { log('brain: no action came: ' + e.message); }
   if (fixed && fixed.actions.length) return { ...p, actions: fixed.actions, remember: fixed.remember || p.remember };
@@ -378,11 +391,11 @@ async function keepPromise(text, p, cfg, memory, ctx, log) {
 
 // One turn with a cloud brain, in the same TO_ME / SAY / JSON shape as the fast brain.
 async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
-  const history = cloudHistory(memory.history.slice(-24));
+  const small = which === 'groq', history = cloudHistory(memory.history.slice(small ? -8 : -24));   // src/shortprompt.js: Groq's free plan is small
+  const before = small ? memory.history.filter(h => h.role === 'user').slice(-1).map(h => h.text).join(' ') : '';
+  const rules = small ? require('./shortprompt').shortPrompt(systemPrompt(cfg), `${text} ${before}`) : systemPrompt(cfg);
   const stream = createSentenceStream(s => onSay && onSay(s));
-  const other = which === 'groq' ? 'openrouter' : 'groq';
-  const ask = (w, opts) => askChat(w, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], opts);
-  const raw = await askChat(which, cfg, [{ role: 'system', content: systemPrompt(cfg) }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
+  const raw = await askChat(which, cfg, [{ role: 'system', content: rules }, ...history, { role: 'user', content: liveMessage(text, cfg, memory, ctx) }], {
     onText: t => {
       if (!onSay || stream.ended) return;
       const to = t.match(/TO_ME:\s*(yes|no)/i);
@@ -390,27 +403,18 @@ async function thinkCloud(which, text, cfg, memory, ctx, { onSay } = {}) {
       if (to[1].toLowerCase() === 'no') { stream.push('', true); return; }
       const s = partialSay(t); if (s) stream.push(s.text, s.complete);
     }
-  }).catch(e => {
-    // Every model on this service busy or down: the other free service answers instead.
-    if (!cloudReady(cfg, other) || e.name === 'AbortError' && e.message === 'cancelled') throw e;
-    return ask(other, {});
   });
   return raw;
 }
 
 async function complete(prompt, cfg, { maxTokens, timeoutMs } = {}) {
   prompt = hide(cfg, prompt);   // every brain behind complete() is in the cloud (askChat hides again: harmless)
-  if (CLOUD[cfg.brain] && cloudReady(cfg, cfg.brain)) return askChat(cfg.brain, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 });
+  needKey(cfg);
+  if (CLOUD[cfg.brain]) return askChat(cfg.brain, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 });
+  if (cfg.brain === 'local') return askLocal(cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 600, timeoutMs: timeoutMs || 120000 });
   if (cfg.brain === 'codex') return askCodex(prompt, { timeoutMs, model: cfg.codexModel });
-  if (cfg.brain === 'api' && cfg.anthropicApiKey) return askAPI(prompt, cfg, maxTokens);
-  try { return await askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs }); }
-  catch (e) {
-    const backup = cloudFor(cfg);
-    const viaLocal = () => askLocal(cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 600, timeoutMs: timeoutMs || 120000 });
-    if (!backup) { if (localOn(cfg)) return viaLocal(); throw e; }
-    try { return await askChat(backup, cfg, [{ role: 'user', content: prompt }], { maxTokens: maxTokens || 1500, timeoutMs: timeoutMs || 90000 }); }
-    catch (e2) { if (localOn(cfg)) return viaLocal(); throw e2; }
-  }
+  if (cfg.brain === 'api') return askAPI(prompt, cfg, maxTokens);
+  return askClaudeCode(prompt, cfg, ['--max-turns', '2'], { timeoutMs });
 }
 
 // What the fast brain gets with each command (its instructions are set once, when it starts).
@@ -468,26 +472,12 @@ function planFrom(raw) {
 async function think(text, cfg, memory, ctx, opts = {}) {
   const log = opts.log || (() => {});
   if (cfg.brain === 'local') return thinkLocal(text, cfg, memory);
-  try { return await keepPromise(text, await thinkOnline(text, cfg, memory, ctx, opts), cfg, memory, ctx || {}, log); }
-  catch (e) {
-    if (e.message === 'cancelled' || !localOn(cfg) || /Add your .* key/.test(e.message)) throw e;
-    log('brain fell back to this PC: ' + e.message);
-    return thinkLocal(text, cfg, memory);
-  }
+  return keepPromise(text, await thinkOnline(text, cfg, memory, ctx, opts), cfg, memory, ctx || {}, log);
 }
 async function thinkOnline(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
-  if (CLOUD[cfg.brain]) {
-    if (!cloudReady(cfg, cfg.brain)) throw new Error(`Add your ${cfg.brain === 'groq' ? 'Groq' : 'OpenRouter'} key in Settings › Brain.`);
-    return planFrom(await thinkCloud(cfg.brain, text, cfg, memory, ctx, { onSay }));
-  }
-  try { return await thinkClaude(text, cfg, memory, ctx, { live, onSay, log }); }
-  catch (e) {
-    // Claude Code not set up or not answering: a free cloud brain keeps Jarvis talking.
-    const backup = cloudFor(cfg);
-    if (!backup || e.message === 'cancelled') throw e;
-    log(`brain fell back to ${backup}: ${e.message}`);
-    return planFrom(await thinkCloud(backup, text, cfg, memory, ctx, { onSay }));
-  }
+  needKey(cfg);
+  if (CLOUD[cfg.brain]) return planFrom(await thinkCloud(cfg.brain, text, cfg, memory, ctx, { onSay }));
+  return thinkClaude(text, cfg, memory, ctx, { live, onSay, log });
 }
 
 async function thinkClaude(text, cfg, memory, ctx, { live, onSay, log = () => {} } = {}) {
@@ -500,7 +490,6 @@ async function thinkClaude(text, cfg, memory, ctx, { live, onSay, log = () => {}
       if (raw.trim()) return plan(raw.trim().slice(0, 300), [], true, '');
     } catch (e) { if (e.message === 'cancelled') throw e; log('fast brain unavailable, using the standard one: ' + e.message); }
   }
-  // Claude Code missing: complete() hands this to a free brain, which may answer in either format.
   return planFrom(await complete(buildPrompt(text, cfg, memory, ctx), cfg));
 }
 
@@ -538,24 +527,16 @@ If someone other than ${cfg.name} is in it and you don't know who they are, desc
 Question: ${question || 'What do you see?'}`;
   const ask = raw ? `This image is a screenshot of the user's screen.\n\n${question}` : spoken;
   try {
-    const cloudSeeOne = which => askChat(which, cfg, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') } }] }], { vision: true, maxTokens: 400, timeoutMs: 60000 }).then(t => t.trim());
-    // A free service may have no vision model today: try the other one before giving up.
-    const cloudSee = async which => {
-      const order = [which, ...['groq', 'openrouter'].filter(w => w !== which && cloudReady(cfg, w))];
-      let last;
-      for (const w of order) { try { return await cloudSeeOne(w); } catch (e) { last = e; } }
-      throw last;
-    };
-    if (CLOUD[cfg.brain]) return cloudSee(cfg.brain);
-    if (cfg.brain === 'api' && cfg.anthropicApiKey) {
+    needKey(cfg);
+    if (cfg.brain === 'local') throw new Error('The brain on this PC can\'t see pictures. Say "switch your brain to Claude" for that');
+    if (CLOUD[cfg.brain]) return (await askChat(cfg.brain, cfg, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') } }] }], { vision: true, maxTokens: 400, timeoutMs: 60000 })).trim();
+    if (cfg.brain === 'api') {
       return (await askAPI([{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } }, { type: 'text', text: ask }], cfg, 400)).trim();
     }
     if (cfg.brain === 'codex') return String(await askCodex(ask, { image: file, model: cfg.codexModel })).trim();
-    try {
-      const out = await askClaudeCode(`Use the Read tool to open the image file "look.jpg" in the current folder.\n\n${ask}`, cfg,
-        ['--allowedTools', 'Read', '--max-turns', '4'], { cwd: dir, timeoutMs: 90000 });
-      return String(out).trim();
-    } catch (e) { const backup = cloudFor(cfg); if (!backup) throw e; return cloudSee(backup); }
+    const out = await askClaudeCode(`Use the Read tool to open the image file "look.jpg" in the current folder.\n\n${ask}`, cfg,
+      ['--allowedTools', 'Read', '--max-turns', '4'], { cwd: dir, timeoutMs: 90000 });
+    return String(out).trim();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -583,6 +564,7 @@ ${meeting.text()}`;
 
 // Radar: uses Claude Code with web search to scan what you asked it to watch.
 async function radar(cfg, memory) {
+  needClaude(cfg);
   const prompt = `You are Jarvis's radar for ${cfg.name}. Search the web now for the latest on each of these:
 ${cfg.radar.watch.map(w => '- ' + w).join('\n')}
 What you know about the user: ${memory.facts.join('; ') || 'nothing yet'}.
@@ -595,6 +577,7 @@ Reply with only JSON: {"alerts":[{"title":string,"detail":string,"level":"red"|"
 
 // Deep task: hands a bigger job to Claude Code, working inside Documents\Jarvis\work.
 async function deepTask(task, cfg, workDir) {
+  needClaude(cfg);
   fs.mkdirSync(workDir, { recursive: true });
   const prompt = `${task}\n\nWork inside the current folder. Save anything you produce here. When done, reply with one or two plain spoken sentences saying what you did and where the result is.`;
   const raw = await askClaudeCode(prompt, cfg, ['--allowedTools', 'WebSearch', 'WebFetch', 'Read', 'Write', 'Edit', '--max-turns', '30'], { timeoutMs: 600000, cwd: workDir })
@@ -605,6 +588,7 @@ async function deepTask(task, cfg, workDir) {
 // A change in one of his own projects (#27), in Jarvis's separate copy of it. Edits files and runs the project's own
 // tools (npm, node, python, go, cargo …); git itself is left to Jarvis, so nothing is committed or pushed here.
 async function codeTask(prompt, cfg, workDir) {
+  needClaude(cfg);
   const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash(npm:*)', 'Bash(npx:*)', 'Bash(node:*)', 'Bash(python:*)', 'Bash(py:*)', 'Bash(pytest:*)', 'Bash(pip:*)', 'Bash(dotnet:*)', 'Bash(go:*)', 'Bash(cargo:*)', 'Bash(ls:*)', 'Bash(dir:*)'];
   const q = t => process.platform === 'win32' ? `"${t}"` : t;
   const raw = await askClaudeCode(prompt, cfg, ['--allowedTools', ...tools.map(q), '--disallowedTools', q('Bash(git:*)'), '--max-turns', '60'], { timeoutMs: 1500000, cwd: workDir });
@@ -612,7 +596,7 @@ async function codeTask(prompt, cfg, workDir) {
 }
 
 // Another AI for a part of the work: "UI from Gemini, plan from ChatGPT, build with Claude", or whoever is best at it.
-// Each runs through its own program on this PC with his own plan; when one isn't there, the next one that is does it.
+// Only the one he names, through its own program on this PC with his own plan; no name: the brain he chose.
 const OTHERS = {
   claude: (p, cfg, o) => askClaudeCode(p, { ...cfg, claudeModel: cfg.claudeModel }, [], o),
   codex: (p, cfg, o) => askCodex(p, { ...o, model: cfg.codexModel }),
@@ -621,16 +605,11 @@ const OTHERS = {
 };
 const aiName = to => /gemini|google/i.test(to) ? 'gemini' : /codex|chat ?gpt|gpt|openai/i.test(to) ? 'codex' : /claude|anthropic/i.test(to) ? 'claude' : '';
 async function askOther(to, task, cfg, { use = OTHERS, timeoutMs = 600000, log = () => {} } = {}) {
-  const first = aiName(String(to || '')), order = [...new Set([first, 'claude', 'codex', 'gemini', 'usual'].filter(Boolean))];
+  const k = aiName(String(to || '')) || 'usual';
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ai-'));   // an empty folder: it answers, it doesn't touch his files
   const prompt = hide(cfg, `${String(task || '').slice(0, 30000)}\n\nAnswer with the finished work itself as text. You are working alone: decide what is unclear and say in one line what you assumed.`);
-  let why = '';
-  try {
-    for (const k of order) {
-      try { const out = String(await use[k](prompt, cfg, { timeoutMs, cwd }) || '').trim(); if (out) return { by: k, out, instead: Boolean(first && k !== first), why }; }
-      catch (e) { why = why || e.message; log(`ask ${k}: ${String(e.message).slice(0, 160)}`); }
-    }
-  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
-  throw new Error('none of the AIs answered');
+  try { const out = String(await use[k](prompt, cfg, { timeoutMs, cwd }) || '').trim(); if (!out) throw new Error('it had no answer'); return { by: k, out }; }
+  catch (e) { log(`ask ${k}: ${String(e.message).slice(0, 160)}`); throw new Error(`${k === 'usual' ? brainName(cfg) : k === 'codex' ? 'ChatGPT' : k === 'gemini' ? 'Gemini' : 'Claude'} didn't answer: ${/ENOENT|not recognized|not found/i.test(e.message) ? "it isn't set up on this PC" : String(e.message).slice(0, 120)}`); }
+  finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
-module.exports = { askOther, aiName, cloudHistory, onlyTalk, webAnswer, askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, cloudFor, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };
+module.exports = { askOther, aiName, cloudHistory, onlyTalk, webAnswer, askLocal, thinkLocal, localOn, codexArgs, rankChoices, modelChoices, codeTask, complete, askChat, openrouterFree, brainName, planFrom, liveMessage, think, see, summarize, meetingNotes, radar, deepTask, extractJSON, buildPrompt, claudeCommand };

@@ -68,7 +68,7 @@ const check = async (name, fn) => {
     });
   }
   // Vision on a free model: a picture with words on it.
-  const visionKey = groq.startsWith('gsk_') ? ['groq', groq] : openrouter ? ['openrouter', openrouter] : null;
+  const visionKey = openrouter ? ['openrouter', openrouter] : groq.startsWith('gsk_') ? ['groq', groq] : null;   // Groq has no picture model on some days, and nothing stands in for it
   if (visionKey && process.env.SMOKE_SHOT && fs.existsSync(process.env.SMOKE_SHOT)) {
     await check(`free models read a screenshot`, async () => {
       const cfg = { name: 'sir', brain: visionKey[0], groqApiKey: groq.startsWith('gsk_') ? groq : '', openrouterApiKey: openrouter };

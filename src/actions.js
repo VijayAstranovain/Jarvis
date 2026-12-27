@@ -3,7 +3,6 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { changesSomething } = require('./hermes');
 
 const APPS = {
   chrome: 'chrome', browser: 'chrome', edge: 'msedge', firefox: 'firefox',
@@ -122,7 +121,7 @@ const CATALOG = {
   design_change: { risky: false, fields: '{"ref": "G2, or that", "how": "make it blue, bigger headline, add the price … in his words", "size": "another size, if he wants the same design as a story, thumbnail, banner …", "photo": "D2 to put his photo behind it"} draws a new version of an image' },
   design_open:  { risky: false, fields: '{"ref": "G2, or that"} opens an image he had made and puts it on the clipboard' },
   design_list:  { risky: false, fields: '{} says the images made lately' },
-  ask_ai:       { risky: false, fields: '{"to": "claude | codex (ChatGPT) | gemini | best", "task": "the whole part of the work, with everything it needs to know, since it sees nothing else"} gives one part of a job to another AI and gets its finished text back: a plan, a design, copy, a review, a second opinion. Use the one he named, else whoever is best at it' },
+  ask_ai:       { risky: false, fields: '{"to": "claude | codex (ChatGPT) | gemini: the one he named", "task": "the whole part of the work, with everything it needs to know, since it sees nothing else"} gives one part of a job to another AI and gets its finished text back: a plan, a design, copy, a review, a second opinion. Use the one he named, else whoever is best at it' },
   code_new:     { risky: false, fields: '{"name": "short project name"} starts a new empty code project of his (a folder with git). Then code_change builds it, step by step' },
   code_list:    { risky: false, fields: '{} his own code projects (folders with git on this PC) and the changes waiting (refs W1, W2 …)' },
   code_change:  { risky: true,  fields: '{"project": "the project name, like astraconnect", "task": "the change in plain words, complete"} Claude Code makes the change in a separate copy on a new branch (his own folder is not touched), then his tests are run; a project only on his GitHub is downloaded first; runs in the background and he hears the result when done' },
@@ -131,14 +130,16 @@ const CATALOG = {
   code_discard: { risky: true,  fields: '{"ref": "W1, or the project, or that"} throws the change away (removes the copy and its branch)' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
-  reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later' },
+  reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later. For a clock time use "at": "08:30" instead of minutes; "repeat": "daily | weekdays | weekly" for one that comes back' },
+  reminder_list: { risky: false, fields: '{} the reminders still to come' },
+  reminder_cancel: { risky: false, fields: '{"which": "words from it, or all"} takes a reminder off' },
   lock:        { risky: true,  fields: '{} locks the PC' },
   screenshot:  { risky: false, fields: '{} saves a screenshot to Pictures\\\\Jarvis' },
   look:        { risky: false, fields: '{"source": "camera | screen", "question": "what to find out"} takes one webcam photo or screenshot and answers' },
   meeting_start: { risky: false, fields: '{"title": "short name"} start silently taking notes of the call or meeting' },
   meeting_stop:  { risky: false, fields: '{} stop taking notes and write them up' },
   close_window: { risky: false, fields: '{"app": "" for the window in front, or an app name like chrome} closes a window the normal way (never deletes anything) — when told to close this, close the window, close Chrome' },
-  home:        { risky: false, fields: '{"target": "living room lights | fan | TV …", "state": "on | off"} smart home through Home Assistant (or Hermes). Locks, doors, garage and alarms ask first' },
+  home:        { risky: false, fields: '{"target": "living room lights | fan | TV …", "state": "on | off"} smart home through Home Assistant. Locks, doors, garage and alarms ask first' },
   camera_view: { risky: false, fields: '{"camera": "front door | gate | living room …, or empty for the door", "question": "what he wants to know, e.g. who is at the door, if anything"} shows a still from his home camera (Home Assistant), and answers the question about it' },
   scene:       { risky: false, fields: '{"name": "good night | i\'m home | leaving | good morning | his own scene name"} runs his scene: his Home Assistant scene or the steps he set in Settings › Scenes; locks in it still ask first' },
   join_call:   { risky: false, fields: '{"link": "a meeting URL, or next for the latest link in his clipboard/messages/mail, or new to start a video call with the camera"} opens the call and starts meeting notes' },
@@ -168,7 +169,6 @@ const CATALOG = {
   hosting_do:    { risky: true,  fields: '{"account": "label", "kind": "vps_restart | vps_start | vps_stop", "id": 123456}' },
   notify_check: { risky: false, fields: '{} says what came in lately on the PC (WhatsApp, Teams, mail notifications …)' },
   notify_reply: { risky: true,  fields: '{"ref": "N2, or the sender\'s name, or that", "text": "the full reply"} replies to a notification he told you about' },
-  hermes:      { risky: false, fields: '{"request": "the full request in plain words"} hands it to Hermes, your back office: memory across days, routines and recurring reminders (morning briefing), phone messages (WhatsApp, Telegram), smart home (Home Assistant). Anything that sends, unlocks or switches something asks first' },
   run_command: { risky: true,  fields: '{"command": "a PowerShell command", "summary": "what it does in a few plain words, e.g. check your processor, memory and disk space"}' },
   deep_task:   { risky: true,  fields: '{"task": "a multi-step job for Claude Code: research, write files, code"}' },
   shutdown:    { risky: true,  fields: '{"mode": "shutdown | restart | sleep"}' }
@@ -180,12 +180,12 @@ function catalogForPrompt() {
 
 // Enforce: unknown actions dropped; always-risky actions stay risky whatever the brain said.
 const SENSITIVE_HOME = /\b(lock|unlock|door|garage|gate|alarm|security)\b/i;
-const MAY_ASK = new Set(['keys', 'type_text', 'hermes']);
+const MAY_ASK = new Set(['keys', 'type_text']);
 function normalize(actions) {
   return (actions || [])
     .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
     // Safe actions he asked for are just done: the brain can't turn them into a popup. Only keys and typing keep its caution.
-    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'hermes' && changesSomething(a.request)) || (a.type === 'home' && SENSITIVE_HOME.test(String(a.target || ''))) || (a.type === 'file_sort' && a.count !== 0) }));   // a sort asks first unless nothing would move
+    .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'home' && SENSITIVE_HOME.test(String(a.target || ''))) || (a.type === 'file_sort' && a.count !== 0) }));   // a sort asks first unless nothing would move
 }
 
 function describe(a) {
@@ -280,7 +280,9 @@ function describe(a) {
     case 'content_plan': return `Plan a post${a.date ? ' for ' + a.date : ''}: ${String(a.idea || '').slice(0, 120)}`;
     case 'content_calendar': return 'Check your content calendar';
     case 'home_scan': return 'Find the devices on your Wi-Fi';
-    case 'reminder': return `Remind you in ${a.minutes} min`;
+    case 'reminder': return a.at ? `Remind you at ${a.at}${a.repeat ? ', ' + a.repeat : ''}` : `Remind you in ${a.minutes} min`;
+    case 'reminder_list': return 'Check your reminders';
+    case 'reminder_cancel': return `Take the reminder off: ${String(a.which || '').slice(0, 60)}`;
     case 'lock': return 'Lock the PC';
     case 'screenshot': return 'Take a screenshot';
     case 'look': return a.source === 'screen' ? 'Look at your screen' : 'Look through the camera';
@@ -344,7 +346,6 @@ function describe(a) {
     case 'deep_task': return `Big job: ${a.task}`;
     case 'notify_check': return 'Check what came in';
     case 'notify_reply': return `Reply to ${a.ref || 'that message'}\n\n${String(a.text || '').slice(0, 400)}`;
-    case 'hermes': return `Ask Hermes: ${String(a.request || '').slice(0, 300)}`;
     case 'shutdown': return `${a.mode || 'Shut down'} the PC`;
     default: return a.type;
   }
@@ -384,7 +385,7 @@ const MEDIA = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_dow
 function docsDir(...p) { const d = path.join(os.homedir(), 'Documents', 'Jarvis', ...p); fs.mkdirSync(d, { recursive: true }); return d; }
 
 // --- executor --------------------------------------------------------------
-function createExecutor({ more, hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, hermes, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, voice, askAI, recall, lifeStory, lifeAsk, forgetTalk, inJob = () => false }) {
+function createExecutor({ more, hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, cameraView, scene, homeScan, guard, operateScreen, siteAudit, learnMe, files, followups, social, calendar, briefing, browse, openExternal, schedule, deepTask, look, meeting, nap, quit, hub, openAccounts, updateSelf, notifications, home, joinCall, watchVideo, learnSkill, background, agentTask, meetingTasks, videoChat, pentest, web, saveFile, face, voice, askAI, recall, lifeStory, lifeAsk, forgetTalk, sendInApp, orderSaid = () => '', inJob = () => false }) {
   const needHub = () => { if (!hub) throw new Error('Accounts are not set up'); return hub; };
   return async function execute(a) {
     switch (a.type) {
@@ -524,6 +525,9 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
         await openExternal('https://mail.google.com/mail/?' + q.toString()); return null;
       }
       case 'whatsapp_draft': {
+        // "Send Raj good morning" is sent, not left for him to press Send (27 Dec). Only the word "draft" leaves it open.
+        const said = orderSaid();
+        if (sendInApp && a.to && String(a.text || '').trim() && said && !/\bdraft\b/i.test(said)) return sendInApp('whatsapp', a.to, String(a.text));
         const phone = String(a.phone || (/^\+?[\d\s-]{8,}$/.test(String(a.to || '')) ? a.to : '')).replace(/\D/g, '');
         if (phone) { await openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(a.text || '')}`); return null; }
         await openExternal(`whatsapp://send?text=${encodeURIComponent(a.text || '')}`);
@@ -559,7 +563,9 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
         return `Saved to ${file}`;
       }
       case 'home_scan': if (!homeScan) throw new Error('Finding home devices is not available here.'); return homeScan();
-      case 'reminder': { schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder')); return null; }
+      case 'reminder': { const said = schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder'), a); return a.at || a.repeat ? said || null : null; }
+      case 'reminder_list': return schedule.list ? schedule.list() : 'No reminders.';
+      case 'reminder_cancel': return schedule.cancel ? schedule.cancel(String(a.which || '')) : 'No reminders.';
       case 'lock': await ps('rundll32.exe user32.dll,LockWorkStation'); return null;
       case 'screenshot': {
         const file = path.join(os.homedir(), 'Pictures', 'Jarvis', `shot-${Date.now()}.png`);
@@ -574,9 +580,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
       case 'quit': if (quit) quit(); return null;
       case 'home': {
         if (home && home.ready()) return home.control(a);
-        if (hermes && (!hermes.installed || hermes.installed())) return hermes.ask(`Turn ${a.state || 'on'} the ${a.target}`);
-        if (hermes || home) throw new Error('Lights need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
-        throw new Error('Smart home is not connected. Add Home Assistant in Settings › Hermes.');
+        throw new Error(`I can't reach the ${a.target || 'device'} yet. Home Assistant isn't connected: add its address and token in Settings, Smart home`);
       }
       case 'learn_skill': if (!learnSkill) throw new Error('Learning new skills is not available here.'); return learnSkill(String(a.skill || ''), String(a.source || ''), a.auto === true);
       case 'watch_video': if (!watchVideo) throw new Error('Watching videos is not available here.'); return watchVideo(a.url || 'last', a.question || '');
@@ -593,7 +597,6 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
         try { if (require('fs').readdirSync(dir).length) await openExternal('file:///' + dir.replace(/\\/g, '/')); } catch {}
         return out;
       }
-      case 'hermes': { if (!hermes) throw new Error("Hermes isn't connected. Open Settings › Hermes."); return hermes.ask(String(a.request || '')); }
       case 'shutdown': {
         const mode = a.mode || 'shutdown';
         if (mode === 'sleep') await ps('rundll32.exe powrprof.dll,SetSuspendState 0,1,0');

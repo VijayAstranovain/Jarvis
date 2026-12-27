@@ -62,7 +62,7 @@ function doneLine(a) {
     case 'email_draft': return 'The email draft is ready for you to send.';
     case 'whatsapp_draft': return 'The WhatsApp message is ready; press send.';
     case 'type_text': return 'Typed it.';
-    case 'reminder': { const m = Math.max(1, Number(a.minutes) || 1); return `I'll remind you in ${m} minute${m === 1 ? '' : 's'}.`; }
+    case 'reminder': if (a.at || a.repeat) return null; else { const m = Math.max(1, Number(a.minutes) || 1); return `I'll remind you in ${m} minute${m === 1 ? '' : 's'}.`; }
     case 'meeting_start': return "I'm taking notes.";
     case 'meeting_mark': return 'Highlighted.';
     case 'close_window': return a.app && !/^(this|that|it|window|current)$/i.test(a.app) ? `${cap(a.app)} is closed.` : 'Closed it.';

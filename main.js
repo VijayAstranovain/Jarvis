@@ -15,7 +15,6 @@ const { createLiveBrain } = require('./src/live');
 const accountsLib = require('./src/accounts');
 const { createHub } = require('./src/hub');
 const { parseYesNo } = require('./src/approval');
-const { createHermes } = require('./src/hermes');
 const { createLagTimer } = require('./src/lag');
 const reply = require('./src/reply');
 const people = require('./src/people');
@@ -65,6 +64,9 @@ const REMOTE_PRIVATE = new Set(['heard', 'reply', 'step', 'working', 'error', 'a
 const send = (ch, data) => { if (remoteTurn && REMOTE_PRIVATE.has(ch)) return; if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 // How long each step of a reply takes (hearing, thinking, first word), written to jarvis.log.
 const lag = createLagTimer(log);
+// He is on a call with Claude, ChatGPT or Copilot on this PC: what he says is for them. Jarvis then answers only to "Jarvis, …",
+// and never goes on listening by himself (27 Dec: "rework this Jarvis", said to Claude, became an order).
+let otherAI = false;
 const quiet = () => Boolean(meeting) || (cfg.quietOnCalls && onCall.length > 0);
 // Natural voices play in the overlay so the face can move its mouth to the real audio.
 const player = {
@@ -149,17 +151,21 @@ const sceneLib = require('./src/scene');
 const scene = sceneLib.createScene({ dir: store.dir, log });
 const hub = createHub({ store: accounts, summarize: (what, data, how) => brain.summarize(what, data, cfg, how), log, onMail: list => list.forEach(m => m.unread && typeof leadReplied === 'function' && leadReplied(m.fromAddress, 'mail')) });
 let accountsWin = null, voiceAsk = null;
-// Hermes, the back office (memory, routines, phone messages, home). Its key is made once and kept in local settings.
 const homeSvc = require('./src/services/home');
 const intents = require('./src/intents');
-const hermes = createHermes({ getConfig: () => cfg, saveSecret: k => { cfg.hermesApiKey = k; store.save(cfg); }, log });
+// A message he told Jarvis to send goes out in the app itself, to the last click: nothing is left for him to press.
+async function sendInApp(app, who, text, phone = '') {
+  const num = String(phone || (/^\+?[\d\s-]{8,}$/.test(String(who)) ? who : '')).replace(/\D/g, '');
+  if (num && /whatsapp/i.test(app)) { await shell.openExternal(`whatsapp://send?phone=${num}&text=${encodeURIComponent(text)}`); await wait(3500); return operateScreen(`WhatsApp is open on the chat with +${num} and the message is already typed. Press send. If the chat did not open or the box is empty, stop and say so.`, 'whatsapp'); }
+  return operateScreen(`Open the chat with ${who}, type exactly "${text}" and send it. Stop if you can't find that chat.`, app);
+}
 // Notifications and messages (#59): what came in, and replies that only go after your OK.
 const inbox = notify.createInbox();
 const notifications = notify.createNotifications({
-  inbox, hermes, hub, hermesReady: () => hermes.health(),
+  inbox, hub,
   openExternal: u => shell.openExternal(u), copy: t => clipboard.writeText(t),
   openApp: name => execute({ type: 'open_app', name: String(name).toLowerCase() }),
-  sendInApp: (app, who, text) => operateScreen(`Open the chat with ${who}, type exactly "${text}" and send it. Stop if you can't find that chat.`, app),
+  sendInApp: (...a) => sendInApp(...a),
   summarize: (data, how) => brain.summarize('his recent messages', data, cfg, how)
 });
 // Calendar (#13): his calendar's private address lives in local settings; read, warned before meetings, briefed in the morning.
@@ -171,7 +177,7 @@ const contentPlan = socialLib.createContentCalendar(path.join(store.dir, 'conten
 // WhatsApp follow-ups (#15): leads and clients to chase, kept on this PC; each message waits for his OK.
 const followupsLib = require('./src/followups');
 const followupStore = followupsLib.createFollowups({ file: path.join(store.dir, 'followups.json'), settings: () => cfg });
-const followups = followupsLib.createFollowupActions({ store: followupStore, hermes, hermesReady: () => cfg.hermes !== false && hermes.health(), openExternal: u => shell.openExternal(u) });
+const followups = followupsLib.createFollowupActions({ store: followupStore, sendInApp: (...a) => sendInApp(...a), openExternal: u => shell.openExternal(u) });
 const followupContext = () => followupStore.open().slice(0, 12).map(f => `${f.id} · ${f.name} · ${f.kind}${f.about ? ' · about ' + f.about : ''} · due ${f.due}${f.times ? ` · nudged ${f.times}x` : ''}`).join('\n');
 // Website security check (#18): only what any visitor sees; a polite report saved in Documents\Jarvis\audits.
 // Project manager (#28): tasks across clients with deadlines, on this PC; a weekly status page in Documents\Jarvis\status.
@@ -763,6 +769,12 @@ async function offerFace() {
   const ok = await ask({ title: 'I don\'t know your face yet', text: 'Shall I learn it now? Look at the camera for five seconds. It stays on this PC, encrypted.', yes: 'Learn my face', no: 'Not now', ttl: 120000, voice: "I don't know your face yet, sir. Shall I learn it now? Yes or no." });
   if (ok) await say(await face.learn('').catch(e => `I couldn't learn it: ${reply.reason(e)}. Say "learn my face" to try again.`));
 }
+// One reminder, one that comes back every day, which are set, and taking one off.
+const whenSaid = r => { const d = new Date(r.at), t = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); return r.repeat === 'daily' ? `every day at ${t}` : r.repeat === 'weekdays' ? `every weekday at ${t}` : r.repeat === 'weekly' ? `every ${d.toLocaleDateString('en-IN', { weekday: 'long' })} at ${t}` : `${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString('en-IN', { weekday: 'long' })} at ${t}`; };
+const remindMe = Object.assign((minutes, text, a = {}) => `I'll remind you ${whenSaid(reminders.add(minutes, text, a))}.`, {
+  list: () => { const l = reminders.list().slice(0, 6); return l.length ? `${l.length === 1 ? 'One reminder' : l.length + ' reminders'}: ${l.map(r => `${r.text}, ${whenSaid(r)}`).join('; ')}.` : 'No reminders are set, sir.'; },
+  cancel: which => { const out = reminders.cancel(which); return out.length ? `${out.length === 1 ? `"${out[0].text}" is off.` : `${out.length} reminders are off.`}` : 'I have no reminder like that, sir.'; }
+});
 // What he saw other builders' assistants do (26 Dec): src/more.js.
 const handsLib = require('./src/hands');
 const more = moreLib.createMore({
@@ -802,7 +814,7 @@ const execute = actions.createExecutor({
     memory.facts = memory.facts.filter(f => !hit(f)); memory.history = memory.history.filter(h => !hit(h.text)); live.stop(); store.saveMemory(memory); lifeCopy();
     return n || had !== memory.facts.length ? "Gone, sir. I've wiped that from my memory." : "I had nothing about that, sir.";
   },
-  askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.instead ? `(${to} isn't set up on this PC, so ${r.by} did it) ` : `(from ${r.by}) `}${r.out}`; },
+  askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.by === 'usual' ? '' : `(from ${r.by}) `}${r.out}`; },
   inJob: () => Boolean((orders.getStore() || {}).job),
   background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
   more: a => { if ((orders.getStore() || {}).guest && !/^(point_at|live_make|live_change|live_open)$/.test(a.type)) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return more.run(a); },
@@ -817,8 +829,8 @@ const execute = actions.createExecutor({
   cameraView: (camera, question) => cameraView(camera, question), scene: a => runScene(a),
   hub, openAccounts: () => openAccounts('email'),
   updateSelf: () => checkUpdates(true),
-  schedule: (minutes, text) => reminders.add(minutes, text),
-  hermes, notifications,
+  schedule: remindMe, sendInApp, orderSaid: () => String((orders.getStore() || {}).said || ''),
+  notifications,
   deepTask: (task, dir) => { send('working', `Working on it: ${task}`); return brain.deepTask(task, cfg, dir); },
   look,
   nap: () => goToSleep('brain'),
@@ -877,7 +889,7 @@ let lastSeen = { present: true, at: Date.now() }, briefingNow = false;
 const briefingFile = () => path.join(store.dir, 'briefing.json');
 const lastBriefed = () => { try { return JSON.parse(fs.readFileSync(briefingFile(), 'utf8')).day || ''; } catch { return ''; } };
 const today = () => new Date().toLocaleDateString('en-CA');
-// Today's calendar, plus Hermes's reminders when Hermes is running. Spoken as is.
+// Today's calendar and reminders. Spoken as is.
 // ---------------------------------------------------------------- home devices (#20)
 // Only his home Wi-Fi: devices announcing themselves, a tiny hello to each address so Windows learns who is
 // there, and Windows' own neighbour list. The list is kept on this PC (Settings › Home devices).
@@ -911,7 +923,7 @@ async function homeScan() {
 // ---------------------------------------------------------------- home security, sensors, scenes (#22, #23, #24)
 const homeplus = require('./src/homeplus');
 async function cameraView(camera, question) {
-  if (!homeSvc.ready(cfg)) throw new Error('Cameras need Home Assistant: add its address and token in Settings › Hermes › Smart home.');
+  if (!homeSvc.ready(cfg)) throw new Error('Cameras need Home Assistant: add its address and token in Settings › Smart home.');
   const cam = homeplus.pickCamera(await homeSvc.haFetch(cfg, '/api/states'), camera);
   if (!cam) throw new Error(`I couldn't find a ${camera || 'door'} camera in Home Assistant.`);
   const base = String(cfg.homeAssistantUrl).replace(/\/+$/, '');
@@ -960,12 +972,7 @@ async function briefingText() {
   if (followupStore.due().length) { parts.push(followups.list()); nudgedFollowups(true); }
   { const t = tasksLib.dueLine(taskStore); if (t) { parts.push(t); nudgedTasks(true); } }
   if (contentPlan.between(today(), today() + '~').length) parts.push(await social.calendar({ range: 'today' }).catch(() => ''));
-  if (cfg.hermes !== false && await hermes.health().catch(() => false)) {
-    try {
-      const r = await hermes.ask("Which of my reminders or routines are due today? One short sentence. If none, reply exactly: none.", { timeoutMs: 25000 });
-      if (r && !/^\s*none\.?\s*$/i.test(r)) parts.push(r);
-    } catch (e) { log('briefing: hermes ' + e.message); }
-  }
+  { const l = reminders.list().filter(r => r.at < new Date().setHours(23, 59, 59, 0)).slice(0, 4); if (l.length) parts.push(`Your reminders today: ${l.map(r => r.text).join(', ')}.`); }
   // What he would most likely start with, the way he works (#84).
   if (twin.ready() && parts.length > 2) {
     try {
@@ -1457,14 +1464,14 @@ async function handle(text, { force = false, image = null, voice = false, speake
     if (!current() || e.message === 'cancelled') return;
     log('brain error: ' + e.message);
     const hint = /ENOENT|not recognized|not found|cannot find/i.test(e.message)
-      ? `My brain isn't connected yet. Open Settings, Brain: connect Claude, or add a free Groq key.`
-      : `Sorry, I couldn't answer that: ${reply.reason(e).replace(/[.!]+$/, '')}.`;
+      ? `${brain.brainName(cfg).replace(/^the/, 'The')} isn't connected on this PC, and it's the brain you chose. Open Settings, Brain.`
+      : `${brain.brainName(cfg).replace(/^the/, 'The')} didn't answer, sir: ${reply.reason(e).replace(/[.!]+$/, '')}.`;
     if (remoteTurn) remoteTurn.reply(hint); else { send('error', hint); speech.speak(hint); }
   } finally {
     if (current()) {
       busy = false; phase = 'idle'; thinkingOn = null; if (!bargeCapturing) setState('idle');
       if (queued.length) { const q = queued.shift(); setTimeout(() => handle(q.text, q), 50); }
-      else if (followUp && !remoteTurn && !bargeCapturing && cfg.followUp !== false && !quiet() && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
+      else if (followUp && !remoteTurn && !bargeCapturing && cfg.followUp !== false && !quiet() && !otherAI && speech.hasWhisper()) { setState('listening'); send('record', { followUp: true }); }
     }
   }
   // Heard while he was only waiting for a follow-up (a song, the TV): let it go, no pop-up.
@@ -1645,6 +1652,7 @@ async function pollCalls() {
   polling = false;
   const was = onCall.length > 0, now = apps.length > 0;
   onCall = apps;
+  { const a = Boolean(speech.assistantOnMic && speech.assistantOnMic()); if (a !== otherAI) { otherAI = a; log(a ? 'he is talking to another assistant: only "Jarvis, …" counts' : 'the other assistant is off the microphone'); } }
   if (now === was) return;
   pushMode();
   log(now ? `call started: ${apps.join(', ')}` : 'call ended');
@@ -1736,7 +1744,7 @@ async function briefNotices() {
   if (notePending.length) scheduleNoticeBrief(4000);
   if (busy || voiceAsk) return;
   // A few seconds to answer ("reply saying I'm on my way"), without saying "Jarvis" first.
-  if (cfg.followUp !== false && speech.hasWhisper() && !quiet()) { setState('listening'); send('record', { followUp: true }); }
+  if (cfg.followUp !== false && speech.hasWhisper() && !quiet() && !otherAI) { setState('listening'); send('record', { followUp: true }); }
   else setState('idle');
 }
 
@@ -1892,7 +1900,7 @@ async function onWakeClip(s) {
   // The request after a plain "Hey Jarvis".
   if (wakeArm.armed() && curState === 'listening' && !busy) { log(`wake: request (heard by ${speech.lastEngine()}) ` + JSON.stringify(text.slice(0, 160))); return ask(text); }
   const long = s.noisy || Number(s.voicedMs) > 4000;
-  const called = long ? wakeword.calledInNoise(text, cfg.wakeName) : wakeword.calledIn(text, cfg.wakeName);
+  const called = long ? wakeword.calledInNoise(text, cfg.wakeName, { strict: otherAI }) : wakeword.calledIn(text, cfg.wakeName, { strict: otherAI });
   if (!called) { log('wake clip ignored: not his name ' + JSON.stringify(text.slice(0, 80))); return; }
   if (!working && (busy || curState !== 'idle')) return;
   log(`wake: heard his name (by ${speech.lastEngine()}): ` + JSON.stringify(text.slice(0, 160)));
@@ -1975,6 +1983,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     }
     if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }   // not an approved voice: stay quiet
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
+    if (otherAI && meta && meta.followUp && !wakeword.calledIn(text, cfg.wakeName, { strict: true })) { log('said to the other assistant, not to me'); setState('idle'); return; }
     lastVoice = { bytes: Buffer.from(bytes), at: Date.now() };
     handle(text, { voice: true, speaker: who, unsure: Boolean(meta && meta.followUp) });
   }
@@ -2024,6 +2033,7 @@ ipcMain.on('barge-audio', async (_e, bytes) => {
     log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
     if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+    if (otherAI && !wakeword.calledIn(text, cfg.wakeName, { strict: true }) && !/^(?:stop|wait|hold on|quiet)\b/i.test(text)) { log('said to the other assistant, not to me'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     if (!turnGate.accept(text, 'barge')) { log('same sentence as the recording, handled once'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     handle(text, { voice: true });
   } catch (e) { setState(busy ? 'acting' : 'idle'); log('barge-in hearing failed: ' + e.message); }
@@ -2091,13 +2101,13 @@ function openAccounts(view) {
   setTimeout(() => { if (accountsWin && !accountsWin.isDestroyed() && !accountsWin.isVisible()) accountsWin.show(); }, 2500);
   accountsWin.on('closed', () => { accountsWin = null; });
 }
-const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hermesApiKey', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey', 'familyPassword', 'telegramToken'];
+const SECRET_KEYS = ['youtubeApiKey', 'facebookPageToken', 'calendarIcsUrl', 'homeAssistantToken', 'anthropicApiKey', 'openaiApiKey', 'groqApiKey', 'openrouterApiKey', 'sarvamApiKey', 'elevenlabsApiKey', 'updateToken', 'hibpApiKey', 'leadsFeedUrl', 'leadsApiKey', 'scannerKey', 'familyPassword', 'telegramToken'];
 const SETTING_TYPES = {
   name: 'str', brain: 'str', claudeModel: 'str', fastBrain: 'bool', liveModel: 'str', transcription: 'str', language: 'str',
   wakeWord: 'bool', wakeName: 'str', voiceLock: 'bool', voiceStrictness: 'num', clap: 'bool', clapSensitivity: 'num', hotkey: 'str', voice: 'str', voiceProvider: 'str', voiceLanguage: 'str', voiceGender: 'str', micId: 'str', micLabel: 'str',
   lifeCopyTo: 'str', sarvamSpeaker: 'str', elevenlabsVoiceId: 'str', openaiVoice: 'str', speakReplies: 'bool', askBeforeRisky: 'bool', voiceApprove: 'bool',
   narrateSteps: 'bool', humour: 'num', meetingPrepMinutes: 'num', camera: 'bool', presence: 'bool', greetOnReturn: 'bool', sceneTalk: 'bool', scannerUrl: 'str', detectCalls: 'bool', quietOnCalls: 'bool', offerNotesOnCalls: 'bool', captureCallAudio: 'bool',
-  groqModel: 'str', openrouterModel: 'str', redactSecrets: 'bool', localBrain: 'bool', localBrainUrl: 'str', localBrainModel: 'str', telegram: 'bool', codexModel: 'str', followUp: 'bool', smartWake: 'bool', localHearing: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', hermes: 'bool', hermesAutoStart: 'bool', hermesUrl: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
+  groqModel: 'str', openrouterModel: 'str', redactSecrets: 'bool', localBrainUrl: 'str', localBrainModel: 'str', telegram: 'bool', codexModel: 'str', followUp: 'bool', smartWake: 'bool', localHearing: 'bool', showCards: 'bool', interruptByVoice: 'bool', notifications: 'bool', speakNotifications: 'bool', notifyApps: 'str', homeAssistantUrl: 'str', followupEveryDays: 'num', homeWatch: 'bool', tankLow: 'num', scenes: 'text', fileFolders: 'str', screenAskEach: 'bool', trustRules: 'text', reportFrom: 'str', reportCompany: 'str', followupMaxTimes: 'num', youtubeChannel: 'str', facebookPageId: 'str', meetingWarnMinutes: 'num', morningBriefing: 'bool', briefingTime: 'str',
   guardDomains: 'str', guardServers: 'str', guardDaily: 'bool', astraUrl: 'str', designColors: 'str', codeFolders: 'str', supportAuto: 'bool', supportHandoff: 'str', hirePlace: 'str', hireProbation: 'str', hireNotice: 'str', hireTitle: 'str',
   radar: 'radar'
 };
@@ -2157,7 +2167,7 @@ function setupAccountsIpc() {
   h('state', () => ({ accounts: accounts.list(), presets: accountsLib.MAIL_PRESETS, encrypted: safeStorage.isEncryptionAvailable(), version: app.getVersion(), updatesFromConfig: Boolean(cfg.updateToken) }));
   h('homeScan', async () => ({ said: await homeScan(), ...homeDevices() }));
   h('homeDevices', () => ({ ...homeDevices(), ha: String(cfg.homeAssistantUrl || '').replace(/\/+$/, '') }));
-  h('homeOpen', ({ domain } = {}) => { const base = String(cfg.homeAssistantUrl || '').replace(/\/+$/, ''); if (!base || !/^[a-z_]+$/.test(String(domain || ''))) throw new Error('Add Home Assistant in Settings › Hermes first.'); shell.openExternal(`${base}/_my_redirect/config_flow_start?domain=${domain}`); return true; });
+  h('homeOpen', ({ domain } = {}) => { const base = String(cfg.homeAssistantUrl || '').replace(/\/+$/, ''); if (!base || !/^[a-z_]+$/.test(String(domain || ''))) throw new Error('Add Home Assistant in Settings › Smart home first.'); shell.openExternal(`${base}/_my_redirect/config_flow_start?domain=${domain}`); return true; });
   h('help', ({ what }) => { if (HELP[what]) shell.openExternal(HELP[what]); });
   h('addEmail', async ({ email, password, provider = 'gmail', label, imap, smtp }) => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) throw new Error('Enter a full email address.');
@@ -2255,7 +2265,6 @@ function setupAccountsIpc() {
     if ('radar' in patch) restartRadar();
     if (telegramChanged) { telegram.stop(); telegram.start(); }
     if ('updateToken' in patch) setupUpdates();
-    if (patch.hermes === false) hermes.stop();
     if ('notifications' in patch) { notifyRestarts = 0; notifyWarned = false; startNotifications(); }
     pushConfig(); pushMode();
     return true;
@@ -2303,7 +2312,6 @@ function setupAccountsIpc() {
     const paths = { config: store.configPath, folder: store.dir, notes: docs('notes'), meetings: docs('meetings'), work: docs('work') };
     if (paths[what]) shell.openPath(paths[what]);
   });
-  h('hermesStatus', () => hermes.status());
   h('calendarTest', async () => {
     if (!calendar.ready()) throw new Error('Paste your calendar\'s private address first.');
     await calendar.events(true);
@@ -2377,8 +2385,6 @@ function setupAccountsIpc() {
   h('ledgerFolder', async () => { fs.mkdirSync(ledger.dir, { recursive: true }); await shell.openPath(ledger.dir); return true; });
   h('followupAdd', a => { followups.add(a || {}); return followupStore.open(); });
   h('followupDone', ({ id } = {}) => { followupStore.done(id); return followupStore.open(); });
-  h('hermesInstall', () => { hermes.install(); return true; });
-  h('hermesStart', async () => { await hermes.start(); return hermes.status(); });
   h('voices', () => ({ list: voiceprints.list(), lock: cfg.voiceLock !== false }));
   h('voiceEnroll', async a => { send('working', 'Learning the voice…'); const list = await voiceprints.enroll(a && a.name, (a && a.clips) || [], a && a.role); return { list }; });
   h('voiceRemove', a => ({ list: voiceprints.remove(a && a.name) }));
@@ -2389,7 +2395,6 @@ function setupAccountsIpc() {
     return { list: await faces.enroll(a && a.name, frames, a && a.role) };
   });
   h('faceRemove', a => ({ list: faces.remove(a && a.name) }));
-  h('hermesTest', async () => ({ answer: await hermes.ask('Say hello to Jarvis in one short sentence.', { timeoutMs: 60000 }) }));
   h('useForUpdates', ({ id }) => { const r = accounts.update(id, { forUpdates: true }); setupUpdates(); return r; });
 }
 
@@ -2438,8 +2443,6 @@ app.whenReady().then(() => {
   if (!process.env.JARVIS_SMOKE) setInterval(() => offerFace().catch(e => log('face offer: ' + e.message)), 60000);
   setInterval(pollCalls, 10000);
   if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); setInterval(() => sayHeld().catch(e => log('held: ' + e.message)), 60000); }
-  // Hermes starts quietly with Jarvis when it is installed (nothing happens if it isn't).
-  if (cfg.hermes !== false && cfg.hermesAutoStart !== false && !process.env.JARVIS_SMOKE && hermes.installed()) setTimeout(() => hermes.start().catch(e => log('hermes: ' + e.message)), 5000);
   if (cfg.brain === 'claude-code' && cfg.fastBrain !== false && brainInstalled()) setTimeout(() => live.warm(), 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
@@ -2449,5 +2452,5 @@ app.on('second-instance', (_e, argv) => {
   argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
 });
 app.on('will-quit', () => {
-  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); hermes.stop(); stopNotifications(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
+  try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} live.stop(); stopNotifications(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

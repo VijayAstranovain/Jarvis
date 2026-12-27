@@ -66,10 +66,6 @@
   "updateToken": "",
   "guardDaily": true,
   "scannerUrl": "",
-  "hermes": true,
-  "hermesAutoStart": true,
-  "hermesUrl": "http://127.0.0.1:8642",
-  "hermesApiKey": "",
   "homeWatch": true,
   "tankLow": 20,
   "scenes": "",
@@ -85,7 +81,6 @@
     ]
   },
   "redactSecrets": true,
-  "localBrain": false,
   "localBrainUrl": "http://127.0.0.1:11434/v1",
   "localBrainModel": "qwen3.5:2b",
   "telegram": true,
