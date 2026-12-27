@@ -291,7 +291,7 @@ async function chatOnce(which, key, model, messages, { onText, maxTokens, timeou
     const res = await fetch(CLOUD[which].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', 'HTTP-Referer': 'https://github.com/VijayAstranovain/Jarvis', 'X-Title': 'Jarvis' },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) })
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.4, stream: Boolean(onText), ...(which === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : which === 'groq' && /qwen/.test(model) ? { reasoning_effort: 'none' } : {}) })
     });
     if (!res.ok) {
       const t = await res.text().catch(() => ''); const e = new Error(`${which} ${res.status}: ${t.slice(0, 160)}`); e.status = res.status;
@@ -358,6 +358,8 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
     await new Promise(x => setTimeout(x, Math.max(0, soon.at - Date.now()) + 300));
     const out = await chatOnce(which, key, soon.model, messages, { onText, maxTokens, timeoutMs }); if (String(out || '').trim()) { delete cooling[soon.model]; return out; }
   }
+  // Every model thought and then said nothing: once more, with room to finish.
+  if (last && last.status === 'empty' && maxTokens < 2000) return askChat(which, cfg, messages, { onText, maxTokens: 2000, timeoutMs, vision });
   throw last;
 }
 

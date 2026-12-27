@@ -502,6 +502,11 @@ atest('Groq busy for this minute: he waits it out himself, since nobody stands i
   global.fetch = async () => ++n <= 2 ? { ok: false, status: 429, text: async () => 'Rate limit reached on tokens per minute. Please try again in 12ms', headers: { get: () => null } } : { ok: true, json: async () => ({ choices: [{ message: { content: 'Here.' } }] }) };
   try { assert.equal(await askChat('groq', { groqApiKey: 'k', groqModel: 'one' }, [{ role: 'user', content: 'x' }]), 'Here.'); assert.equal(n, 3); } finally { global.fetch = real; }
 });
+test('Groq: the instructions start the same every time, so the remembered part does not count against his limit', () => {
+  const { shortPrompt } = require('../src/shortprompt'), full = require('../src/live').systemPrompt({ name: 'sir' });
+  const [a, b] = ['find 10 dentists as leads', 'make an Instagram image for Diwali'].map(t => shortPrompt(full, t).split('\nMore for what he just said:'));
+  assert.equal(a[0], b[0]); assert.ok(a[0].length > 9000); assert.notEqual(a[1], b[1]);
+});
 test('Hermes is gone: no file, no action, no setting, and the brain is told what does its work', () => {
   assert.ok(!fs.existsSync(path.join(__dirname, '../src/hermes.js'))); const { CATALOG } = require('../src/actions'); assert.ok(!CATALOG.hermes);
   for (const p of [require('../src/live').systemPrompt({ name: 'sir' }), buildPrompt('x', { name: 'sir' }, { facts: [], history: [] })]) { assert.doesNotMatch(p, /hermes/i); assert.match(p, /"recall"/); assert.match(p, /never guess one of his projects/); }

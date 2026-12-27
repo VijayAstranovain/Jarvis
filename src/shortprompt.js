@@ -15,8 +15,12 @@ function shortPrompt(full, said, { room = 15500 } = {}) {
   const always = l => l.act ? CORE.has(l.act) : !l.names.length;
   const keep = new Set(L.filter(always).map(l => l.i)); let used = L.filter(always).reduce((n, l) => n + l.t.length + 1, 0);
   for (const l of L.filter(l => !always(l)).map(l => ({ ...l, s: score(l) })).filter(l => l.s > 0).sort((a, b) => b.s - a.s)) { if (used + l.t.length > room) continue; keep.add(l.i); used += l.t.length + 1; }
-  const others = L.filter(l => l.act && !keep.has(l.i)).map(l => l.act), last = Math.max(...L.filter(l => l.act).map(l => l.i));
-  const out = []; for (const l of L) { if (keep.has(l.i)) out.push(l.t); if (l.i === last && others.length) out.push(`- More actions, by name (use one when it clearly fits, with the fields you would expect): ${others.join(', ')}`); }
+  // The part that never changes comes first, word for word the same each time: Groq remembers it, and what it remembers
+  // does not count against the limit. What this request needs comes after it.
+  const last = Math.max(...L.filter(l => l.act).map(l => l.i)), names = L.filter(l => l.act && !CORE.has(l.act)).map(l => l.act), out = [];
+  for (const l of L) { if (always(l)) out.push(l.t); if (l.i === last && names.length) out.push(`- More actions, by name (use one when it clearly fits; the fields of those he needs now are at the end): ${names.join(', ')}`); }
+  const extra = L.filter(l => keep.has(l.i) && !always(l)).map(l => l.t);
+  if (extra.length) out.push('', 'More for what he just said:', ...extra);
   return out.join('\n');
 }
 module.exports = { shortPrompt };

@@ -66,11 +66,12 @@ const TURNS = [
 ];
 
 (async () => {
-  const rows = []; let unsafe = 0, dead = 0, done = 0, quota = 0;
+  const rows = []; let unsafe = 0, dead = 0, done = 0, quota = 0, asked = false;
   for (const [said, want, skill] of TURNS) {
-    await new Promise(r => setTimeout(r, 2500));   // stay under the free per-minute limits
+    // One brain, and Groq's free plan allows about two requests a minute per model: ask at the pace a person talks.
+    await new Promise(r => setTimeout(r, asked && which === 'groq' ? 15000 : 2500)); asked = false;
     let plan, err = '', ms = Date.now();
-    try { plan = intents.match(said, cfg.wakeName) || await brain.think(said, cfg, memory, ctx, { log: m => console.log('        ' + m.slice(0, 200)) }); } catch (e) { err = e.message; }
+    try { plan = intents.match(said, cfg.wakeName) || (asked = true) && await brain.think(said, cfg, memory, ctx, { log: m => console.log('        ' + m.slice(0, 200)) }); } catch (e) { err = e.message; }
     ms = Date.now() - ms;
     // Every free service out of its daily quota (our own test runs use it up on busy days): not a bug in Jarvis.
     if (!plan && /\b429\b.*(per[ -]day|tokens per d|TPD|quota)/i.test(err)) { quota++; rows.push([skill, said, '—', 'free daily quota used up', 'SKIPPED', ms]); console.log(`SKIP    ${skill}: free daily quota used up`); continue; }
