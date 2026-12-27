@@ -411,7 +411,7 @@ test('he keeps enough of the conversation to follow it (40 lines kept, 24 sent t
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'config.js'), 'utf8');
   assert.match(src, /history: m\.history\.slice\(-40\)/);
   const b = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'brain.js'), 'utf8');
-  assert.match(b, /memory\.history\.slice\(-24\)/); assert.match(b, /slice\(small \? -8 : -24\)/);   // Groq's free plan: 8
+  assert.ok(b.includes('memory.history.slice(-24)') && b.includes('slice(small ? -8 : -24)'));   // Groq's free plan: 8
 });
 atest('"quit" closes Jarvis without asking, and "sleep" naps', async () => {
   const { createExecutor } = require('../src/actions');
@@ -496,6 +496,11 @@ test('Groq gets instructions that fit its free plan, with the actions his words 
   for (const [said, act] of [['schedule a post on my Facebook page for tomorrow at 6', 'social_post'], ['follow up with Ravi on Friday about the quote', 'followup_add'], ['find 10 dentists in Hyderabad as leads', 'lead_find'], ['where is my GST invoice', 'file_find'], ['make an Instagram image for our Diwali offer', 'design_make'], ['shut down the computer', 'shutdown'], ['Ravi replied, take him off the follow ups', 'followup_done']]) {
     const p = shortPrompt(full, said); assert.ok(p.length < 18500, said + ' ' + p.length); assert.match(p, new RegExp('^- ' + act + ' ', 'm'), said); assert.match(p, /TO_ME: yes or no/); assert.match(p, /His order is enough/); assert.match(p, /never guess one of his projects/);
   }
+});
+atest('Groq busy for this minute: he waits it out himself, since nobody stands in', async () => {
+  const { askChat } = require('../src/brain'), real = global.fetch; let n = 0;
+  global.fetch = async () => ++n <= 2 ? { ok: false, status: 429, text: async () => 'Rate limit reached on tokens per minute. Please try again in 12ms', headers: { get: () => null } } : { ok: true, json: async () => ({ choices: [{ message: { content: 'Here.' } }] }) };
+  try { assert.equal(await askChat('groq', { groqApiKey: 'k', groqModel: 'one' }, [{ role: 'user', content: 'x' }]), 'Here.'); assert.equal(n, 3); } finally { global.fetch = real; }
 });
 test('Hermes is gone: no file, no action, no setting, and the brain is told what does its work', () => {
   assert.ok(!fs.existsSync(path.join(__dirname, '../src/hermes.js'))); const { CATALOG } = require('../src/actions'); assert.ok(!CATALOG.hermes);

@@ -330,7 +330,7 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
   // Models that just said "too many requests" wait a minute at the back of the line.
   const now = Date.now(), cool = m => (cooling[m] || 0) > now;
   models = [...models.filter(m => !cool(m)), ...models.filter(cool)];
-  let last;
+  let last, soon = null;   // soon: the model whose minute is over first
   for (const model of models) {
     try {
       let out;
@@ -347,12 +347,16 @@ async function askChat(which, cfg, messages, { onText, maxTokens = 800, timeoutM
     }
     catch (e) {
       last = e;
-      if (e.status === 429) cooling[model] = Date.now() + 60000;
+      if (e.status === 429) { cooling[model] = Date.now() + 60000; if (!e.perDay && e.retryMs > 0 && e.retryMs <= 25000 && (!soon || Date.now() + e.retryMs < soon.at)) soon = { model, at: Date.now() + e.retryMs }; }
       // Gone, busy or rate-limited: try the next model on the list. Anything else (bad key) stops here.
       if (![400, 404, 408, 413, 429, 500, 502, 503, 'empty'].includes(e.status) && e.name !== 'AbortError') throw e;
       if (e.status === 'empty') cooling[model] = Date.now() + 10 * 60000;
       if (e.status === 404 && lineups[which + (vision ? ':vision' : '')]) lineups[which + (vision ? ':vision' : '')].ids = lineups[which + (vision ? ':vision' : '')].ids.filter(m => m !== model);
     }
+  }
+  if (soon) {   // every model is only busy for this minute, and no other brain stands in: wait for the first one
+    await new Promise(x => setTimeout(x, Math.max(0, soon.at - Date.now()) + 300));
+    const out = await chatOnce(which, key, soon.model, messages, { onText, maxTokens, timeoutMs }); if (String(out || '').trim()) { delete cooling[soon.model]; return out; }
   }
   throw last;
 }

@@ -7,7 +7,8 @@ const stem = w => w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w;
 const toks = s => [...new Set(String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !STOP.has(w)).map(stem))];
 const ACTION = /^- ([a-z_]+) +\{/;
 function shortPrompt(full, said, { room = 15500 } = {}) {
-  const lines = String(full).split('\n'), want = toks(said);
+  const plain = String(said || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const lines = String(full).split('\n'), want = [...new Set([...toks(said), ...plain.slice(1).map((w, i) => stem(plain[i] + w))])];   // "shut down" is also "shutdown"
   const L = lines.map((t, i) => { const m = t.match(ACTION), names = m ? [m[1]] : /^- /.test(t) ? [...t.matchAll(/"([a-z]+(?:_[a-z]+)+)"/g)].map(x => x[1]) : []; return { t, i, act: m ? m[1] : '', names, w: new Set(toks(t.replace(/_/g, ' '))) }; });
   const seen = {}; L.forEach(l => l.w.forEach(w => { seen[w] = (seen[w] || 0) + 1; }));
   const score = l => want.reduce((n, w) => n + (l.w.has(w) ? 1 / Math.sqrt(seen[w]) * (l.act && toks(l.act.replace(/_/g, ' ')).includes(w) ? 2 : 1) : 0), 0);
