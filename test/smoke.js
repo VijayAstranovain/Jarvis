@@ -695,6 +695,15 @@ public class SmokeForm : Form {
       await speak('tell me something about Hampi', 0.55); ok(thought.length === 1, 'then he just talks, without the name');
       await speak('Got it, sir.', 0.04); ok(thought.length === 1, "another voice in the room is left alone");
       await speak('and tomorrow', 0.35); ok(thought.length === 2, 'and it does not end the talk: he goes on, also with a weak voice match');
+      {   // his face shows it at once: thinking before the words are worked out
+        await idle(); const wc = overlay.webContents, send0 = wc.send, real = R.speech.transcribe, faces = []; let atWords = '';
+        wc.send = function (ch, d) { if (ch === 'state') faces.push(d.state); return send0.apply(wc, arguments); };
+        ipcMain.emit('voice-now', {}); const whileTalking = faces[faces.length - 1];
+        R.speech.transcribe = async () => { await wait(400); atWords = faces[faces.length - 1]; return words; };
+        await speak('and the day after', 0.6); R.speech.transcribe = real; wc.send = send0;
+        ok(whileTalking === 'listening' && atWords === 'thinking', `his face listens while he speaks and thinks the moment he stops (${whileTalking}, ${atWords})`);
+        thought.length = 2;
+      }
       R.beside(true);
       await speak('open the second one', 0.6); ok(thought.length === 3 && /beside/.test(thought[2]), 'the talk goes on while he is also on a call with Claude, and the brain is told');
       await speak('Claude, merge it', 0.6); ok(thought.length === 3, 'words that call Claude are not for him');

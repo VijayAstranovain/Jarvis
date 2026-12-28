@@ -525,7 +525,7 @@
       peak = Math.max(peak, own);
       const loud = own > bar;
       if (loud) { voicedMs += dt; if (voicedMs > 150) spoke = true; quietSince = now; }
-      if ((spoke && now - quietSince > 1800) || (!spoke && now - start > waitFor) || now - start > (noisy ? 12000 : 30000)) { clearInterval(check); rec.stop(); }
+      if ((spoke && now - quietSince > 1200) || (!spoke && now - start > waitFor) || now - start > (noisy ? 12000 : 30000)) { clearInterval(check); rec.stop(); }
     }, 50);
     rec.onstop = async () => {
       stream.getTracks().forEach(t => t.stop()); ac.close().catch(() => {});
@@ -583,7 +583,7 @@
         return;
       }
       if (rms > b.quietBar) b.loudAt = now;
-      if (now - b.loudAt > 1500 || now - b.startedAt > 20000) {
+      if (now - b.loudAt > 1000 || now - b.startedAt > 20000) {
         clearInterval(b.timer);
         const rec = b.rec, chunks = b.chunks;
         rec.onstop = async () => {
@@ -643,7 +643,7 @@
       const now = performance.now();
       const rms = Math.sqrt(sum / buf.length);
       if (sum > 0) soundAt = now;
-      if (rms > (room ? room.frame(rms, now) : threshold)) { voiced++; quietSince = now; if (!voiceFrom || (voiced < 4 && now - voiceFrom > 1000)) voiceFrom = now; }
+      if (rms > (room ? room.frame(rms, now) : threshold)) { voiced++; quietSince = now; if (room && voiced === 5) J.send('voice-now'); if (!voiceFrom || (voiced < 4 && now - voiceFrom > 1000)) voiceFrom = now; }
       const age = now - started, pause = now - quietSince;
       const flushing = flushAt && now >= flushAt;
       // A clip that hasn't heard any speech yet just keeps waiting (and is restarted now and then, never sent).

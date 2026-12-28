@@ -164,7 +164,7 @@
           row('Keep the conversation going', 'Call him once, then just talk. He stays with you until you say bye or are quiet for three minutes.', toggle('followUp')),
           row('Interrupt him by talking', 'While he speaks, just start talking: he stops and listens. Works best with a natural voice or headphones.', toggle('interruptByVoice')),
           row('Male or female voice', 'Used by every voice below, including the free Windows voice.', `<div class="btns">${select('voiceGender', [['male', 'Male'], ['female', 'Female']])}<button data-preview>Preview</button></div>`, 'gender'),
-          row('Voice', 'Automatic: a free natural voice made on this PC. If one fails, the next takes over by itself.', select('voiceProvider', [['auto', 'Automatic (free)'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
+          row('Voice', 'Automatic is free and made on this PC. Voices that use a key speak only if you choose one here.', select('voiceProvider', [['auto', 'Automatic (free)'], ['sarvam', 'Sarvam (Indian voices)'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['windows', 'Windows voice (free)']])),
           row('Speaks in', 'Auto answers in the language you spoke.', select('voiceLanguage', [['auto', 'Auto'], ['en-IN', 'English (India)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi']]))
         ]),
         ...(c.voiceProvider === 'sarvam' ? [group('Sarvam: natural Indian English, Telugu and Hindi', [

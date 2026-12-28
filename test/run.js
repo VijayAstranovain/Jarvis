@@ -142,7 +142,7 @@ test('reads a streamed reply in parts', () => {
 });
 test('voice picks the provider you have a key for', () => {
   assert.equal(pickProvider({}), null);
-  assert.equal(pickProvider({ sarvamApiKey: 'k' }), 'sarvam');
+  assert.equal(pickProvider({ sarvamApiKey: 'k' }), null, 'a key is never spent unless he picked that voice'); assert.equal(pickProvider({ voiceProvider: 'sarvam', sarvamApiKey: 'k' }), 'sarvam');
   assert.equal(pickProvider({ voiceProvider: 'windows', sarvamApiKey: 'k' }), null);
   assert.equal(pickProvider({ voiceProvider: 'openai', openaiApiKey: 'k' }), 'openai');
   assert.equal(pickProvider({ voiceProvider: 'elevenlabs' }), null);
@@ -506,15 +506,16 @@ test('he picks a model by its name and version', () => {
   assert.equal(modelOf('chatgpt 6.3 astra', G).id, 'gpt-6.3-astra'); assert.equal(modelOf('chat gpt 6 astra', G).id, 'gpt-6-astra'); assert.equal(brainOf('opus 5.6'), 'claude-code'); assert.equal(brainOf('gpt 6 astra'), 'codex');
   const I = require('../src/intents'); assert.equal(I.match('switch your brain to claude opus 5.6').actions[0].to, 'claude opus 5.6'); assert.equal(I.match('I switch your brain to ChatGPT 6 Astra').actions[0].to, 'ChatGPT 6 Astra'); assert.equal(I.match('switch your brain to groq').actions[0].to, 'groq');
 });
-atest('voices take over from each other: the free one first, a key next, Windows last', async () => {
+atest('a voice with a key speaks only when he picked it; the free one takes over', async () => {
   const V = require('../src/voice'), real = global.fetch; let ok = true;
   V.useLocal({ can: t => /^[ -~]+$/.test(t), speak: async (t, g) => { if (!ok) throw new Error('engine'); return { bytes: Buffer.from(g), mime: 'audio/wav' }; } });
   global.fetch = async () => ({ ok: true, json: async () => ({ audios: ['AA=='] }) });
   try {
     const c = { sarvamApiKey: 'k', voiceProvider: 'auto' };
-    assert.equal((await V.synthesize('Hello', c)).provider, 'pc'); assert.equal((await V.synthesize('నమస్తే', c)).provider, 'sarvam', 'Telugu needs a voice that knows it');
+    assert.equal((await V.synthesize('Hello', c)).provider, 'pc'); assert.equal(await V.synthesize('నమస్తే', c), null, 'automatic never spends a key, not even for Telugu');
     assert.equal((await V.synthesize('Hello', { ...c, voiceProvider: 'sarvam' })).provider, 'sarvam'); assert.equal(await V.synthesize('Hello', { voiceProvider: 'windows' }), null);
-    ok = false; assert.equal((await V.synthesize('Hello', c)).provider, 'sarvam', 'the free one broke: the next one speaks'); await assert.rejects(V.synthesize('Hello', {}), /engine/);
+    ok = false; await assert.rejects(V.synthesize('Hello', c), /engine/, 'the free one broke: Windows speaks, not the key'); ok = true;
+    global.fetch = async () => ({ ok: false, status: 402, text: async () => 'no credit', json: async () => ({}) }); assert.equal((await V.synthesize('Hello', { ...c, voiceProvider: 'sarvam' })).provider, 'pc', 'his own choice failed: the free one speaks');
   } finally { global.fetch = real; V.useLocal(null); }
 });
 test('the free voice writes a proper sound file', () => {

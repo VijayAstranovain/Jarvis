@@ -1904,7 +1904,14 @@ function startWakeWord() {
 }
 let wakeIdleTimer = null;
 const YES = ['Yes, sir?', 'Yes?', 'I\'m here, sir.']; let yesN = 0;
-async function onWakeClip(s) {
+// In an open talk his face reacts at once: it listens while he speaks and thinks the moment he stops, before the words are
+// even worked out (28 Dec: "the animation is coming after"). Only the look changes; what Jarvis does is decided as before.
+let lookTimer = null;
+function look(s) { if (curState !== 'idle' || busy) return; clearTimeout(lookTimer); send('state', { state: s }); lookTimer = setTimeout(unlook, 9000); }
+function unlook() { clearTimeout(lookTimer); if (curState === 'idle' && !busy) send('state', { state: 'idle' }); }
+ipcMain.on('voice-now', () => { if (inTalk() && !meeting && !quiet()) look('listening'); });
+async function onWakeClip(s) { try { return await wakeClip(s); } finally { unlook(); } }
+async function wakeClip(s) {
   if (!smartWakeOn() || meeting) return;
   if (quiet()) { log('wake clip ignored: quiet mode is on'); return; }
   if (learner.active()) return;
@@ -1924,6 +1931,8 @@ async function onWakeClip(s) {
     else log(`wake clip skipped: hourly share of hearing for wake checks is used (${wakeBudget.usedThisHour()} this hour)`);
     return;
   }
+  const heardBy = inTalk() && !armed ? whoClip(s.pcm).catch(() => null) : null;   // whose voice, worked out at the same time as the words
+  if (heardBy) heardBy.then(w => { if (w && talkLib.settle(w, true).known) look('thinking'); });
   let text = '';
   try { text = String(await speech.transcribe(Buffer.from(s.bytes), { purpose: 'wake', pcm: s.pcm ? Float32Array.from(s.pcm) : null, ...(s.type === 'audio/wav' ? { name: 'speech.wav', type: 'audio/wav' } : {}) }) || '').trim(); wakeFallback.ok(); }
   catch (e) {
@@ -1947,7 +1956,7 @@ async function onWakeClip(s) {
   const called = long ? wakeword.calledInNoise(text, cfg.wakeName, { strict: otherAI }) : wakeword.calledIn(text, cfg.wakeName, { strict: otherAI });
   // The talk is still open: what he says next is for Jarvis, without the name. The brain still leaves out what isn't.
   if (!called && inTalk() && cfg.followUp !== false && !working && !talkLib.toOther(text)) {
-    const who = talkLib.settle(await whoClip(s.pcm), true);
+    const who = talkLib.settle((await heardBy) || await whoClip(s.pcm), true);
     if (!who.known || busy || curState !== 'idle') { if (!who.known) log(`in the talk: another voice, left alone (${who.score})`); return; }
     log(`in the talk (heard by ${speech.lastEngine()}): ` + JSON.stringify(text.slice(0, 160)));
     lag.start('talk'); lag.mark('stopped'); handle(text, { voice: true, speaker: who, unsure: true }); return;
