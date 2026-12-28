@@ -88,19 +88,27 @@ const PROVIDERS = {
   openai: { run: openai, key: 'openaiApiKey' }
 };
 
-// Which cloud voice to use, or null for the Windows voice.
-function pickProvider(cfg) {
-  const want = cfg.voiceProvider || 'auto';
-  if (want === 'windows') return null;
-  if (PROVIDERS[want]) return cfg[PROVIDERS[want].key] ? want : null;
-  for (const name of ['sarvam', 'elevenlabs']) if (cfg[PROVIDERS[name].key]) return name;   // auto: first key you've added
+// The voices to try, in order. The one he picked goes first; on Auto it is the free voice on this PC. When one fails, the
+// next takes over at once, and the Windows voice is always there at the end. He never has to choose.
+let local = null; const resting = {};
+const useLocal = v => { local = v; };
+function voicesFor(cfg, text = '') {
+  const want = cfg.voiceProvider || 'auto'; if (want === 'windows') return [];
+  const here = local && local.can(text) ? ['pc'] : [], keyed = ['sarvam', 'elevenlabs', 'openai'].filter(n => cfg[PROVIDERS[n].key] && (n !== 'openai' || want === 'openai' || here.length));
+  const all = [...here, ...keyed], list = all.includes(want) ? [want, ...all.filter(n => n !== want)] : PROVIDERS[want] && !here.length ? [] : all;
+  const t = Date.now(); return [...list.filter(n => !(resting[n] > t)), ...list.filter(n => resting[n] > t)];
+}
+const pickProvider = (cfg, text) => voicesFor(cfg, text)[0] || null;
+async function synthesize(text, cfg, { log = () => {} } = {}) {
+  let last = null;
+  for (const name of voicesFor(cfg, text)) {
+    try {
+      const out = name === 'pc' ? { ...(await local.speak(text, genderOf(cfg))), voice: 'the free voice on this PC' } : { ...(await PROVIDERS[name].run(text, cfg)), voice: voiceFor(name, cfg) };
+      delete resting[name]; return { ...out, provider: name };
+    } catch (e) { last = e; resting[name] = Date.now() + 5 * 60000; log(`voice ${name} failed: ${e.message}`); }
+  }
+  if (last) throw last;
   return null;
 }
 
-async function synthesize(text, cfg) {
-  const name = pickProvider(cfg);
-  if (!name) return null;
-  return { ...(await PROVIDERS[name].run(text, cfg)), provider: name, voice: voiceFor(name, cfg) };
-}
-
-module.exports = { synthesize, pickProvider, languageOf, voiceFor, genderOf, VOICES };
+module.exports = { synthesize, pickProvider, voicesFor, useLocal, languageOf, voiceFor, genderOf, VOICES };

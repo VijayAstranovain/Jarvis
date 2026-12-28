@@ -109,15 +109,16 @@ app.whenReady().then(async () => {
     // #6 Memory page lists the people he was introduced to (none yet on a fresh test machine).
     await js(`document.querySelector('[data-v="memory"]').click()`); await wait(500);
     ok(await js(`!!document.getElementById('people-list') && /People he knows/.test(document.querySelector('main').textContent)`), 'Memory page shows "People he knows"');
-    // One brain: the page shows only what the chosen one needs, and nothing stands by behind it.
+    // The page shows only what the chosen brain needs, with all its models.
     await js(`document.querySelector('[data-v="brain"]').click()`); await wait(500);
-    ok(await js(`(() => { const t = document.querySelector('main').textContent, k = [...document.querySelectorAll('main select[data-k="brain"] option')].map(o => o.value); return k.length === 6 && !/stands by|stands in|Hermes|backup/i.test(t) && /one brain/i.test(t); })()`), 'Brain page: one choice, no stand-ins');
+    ok(await js(`(() => { const t = document.querySelector('main').textContent, k = [...document.querySelectorAll('main select[data-k="brain"] option')].map(o => o.value); return k.length === 6 && !/Hermes/i.test(t) && /Others step in when it fails/.test(t) && document.querySelectorAll('main select[data-models="claude"] option').length > 20; })()`), 'Brain page: one choice, every Claude version listed, the others step in');
     await js(`document.querySelector('[data-v="smarthome"]').click()`); await wait(400);
     ok(await js(`/Home Assistant address/.test(document.querySelector('main').textContent)`), 'Smart home page opens');
     // Voice page: male/female choice with a Preview button; choosing Female offers only female speakers.
     await js(`document.querySelector('[data-v="voice"]').click()`); await wait(500);
     ok(await js(`!!document.querySelector('select[data-k="voiceGender"]') && !!document.querySelector('[data-preview]')`), 'Voice page has Male/Female and Preview');
     ok(await js(`!!document.querySelector('[data-k="interruptByVoice"]')`), 'Voice page has "Interrupt him by talking"');
+    await js(`(() => { const s = document.querySelector('select[data-k="voiceProvider"]'); s.value = 'sarvam'; s.dispatchEvent(new Event('change')); })()`); await wait(900);
     await js(`(() => { const s = document.querySelector('select[data-k="voiceGender"]'); s.value = 'female'; s.dispatchEvent(new Event('change')); })()`); await wait(1200);
     const sp = await js(`[...document.querySelectorAll('select[data-k="sarvamSpeaker"] option')].map(o => o.textContent).join(',')`);
     ok(/Ishita/.test(sp) && !/Shubh/.test(sp), 'Female shows female speakers (' + sp.slice(0, 60) + ')');
@@ -676,6 +677,38 @@ public class SmokeForm : Form {
       const out2 = await Promise.race([J.browseFor('order tea', site, { think: script(), approve: async () => true, signIn: async () => true }), wait(60000).then(() => 'timed out')]);
       ok(out2 === 'Ordered.' && await bjs(`document.title === 'ORDERED'`), 'browser operator presses it after his OK (' + out2 + ')');
       bw.close(); srv.close();
+    }
+    // A whole talk, as on his PC on 27 Dec: his name alone (too short to know his voice by), then one request after
+    // another without it, another voice in between, words meant for Claude, a pause, and bye.
+    {
+      const R = global.jarvisSmoke.talkRig, said = [], thought = []; let words = '', score = 0;
+      const keep = { transcribe: R.speech.transcribe, speak: R.speech.speak, hasWhisper: R.speech.hasWhisper, identify: R.voiceprints.identify, count: R.voiceprints.count, think: R.brain.think };
+      const old = R.set({ wakeWord: true, smartWake: true, groqApiKey: 'gsk_test', transcription: 'groq', localHearing: false, followUp: true, wakeName: 'Radhika', quietOnCalls: false, voiceLock: true });
+      Object.assign(R.speech, { transcribe: async () => words, speak: async t => { said.push(t); await wait(30); }, hasWhisper: () => true });
+      Object.assign(R.voiceprints, { count: () => 1, identify: async () => ({ name: 'Vijay', role: 'owner', score, known: score >= 0.45 }) });
+      R.brain.think = async (t, _c, _m, ctx) => { thought.push(t + (ctx.beside ? ' (beside)' : '')); return { say: 'Answer to ' + t, addressed: !/for the other one/.test(t), actions: [], remember: '' }; };
+      const idle = async () => { for (let i = 0; i < 60 && (R.busy() || R.state() !== 'idle'); i++) { await wait(250); if (!R.busy() && R.state() === 'listening' && i > 6) ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); } };
+      const speak = async (t, sc) => { await idle(); words = t; score = sc; await R.onWakeClip({ bytes: [1], pcm: new Float32Array(16000), voicedMs: 900 }); await idle(); };
+      R.talk.close(); await idle();
+      await speak('what time is it', 0.7); ok(thought.length === 0, 'before he is called, he leaves talk in the room alone');
+      await speak('Yavis', 0.33); ok(said.some(t => /^(Yes|I'm here)/.test(t)), 'his name alone is answered, though one word is too short to know his voice by (' + said.join('|') + ')');
+      await speak('tell me something about Hampi', 0.55); ok(thought.length === 1, 'then he just talks, without the name');
+      await speak('Got it, sir.', 0.04); ok(thought.length === 1, "another voice in the room is left alone");
+      await speak('and tomorrow', 0.35); ok(thought.length === 2, 'and it does not end the talk: he goes on, also with a weak voice match');
+      R.beside(true);
+      await speak('open the second one', 0.6); ok(thought.length === 3 && /beside/.test(thought[2]), 'the talk goes on while he is also on a call with Claude, and the brain is told');
+      await speak('Claude, merge it', 0.6); ok(thought.length === 3, 'words that call Claude are not for him');
+      const before = said.length; await speak('this is for the other one', 0.6); ok(said.length === before, 'what is not for him gets no answer');
+      R.beside(false);
+      await speak('okay bye', 0.6); ok(/Okay, sir/.test(said[said.length - 1]) && !R.talk.isOpen(), 'bye ends it');
+      const n = thought.length; await speak('what about lunch', 0.7); ok(thought.length === n, 'after bye he waits for his name again');
+      // Slow to think: a small human sound first, then the answer, both whole. And another brain standing in is said once.
+      R.brain.think = async t => { await wait(2600); return { say: 'Here it is.', addressed: true, actions: [], remember: '' }; };
+      const at0 = said.length; await R.handle('tell me something nice', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle();
+      ok(/^(Hmm|One second|Let me see|Mm)/.test(said[at0]) && said[at0 + 1] === 'Here it is.', 'while he thinks he makes a small sound, then answers (' + said.slice(at0).join(' | ') + ')');
+      R.brain.think = async () => { R.brain.backup.onStandIn('claude-code', 'codex', 'usage limit reached'); return { say: 'Sure.', addressed: true, actions: [], remember: '' }; };
+      await R.handle('and now', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle(); ok(said.includes("Claude has used up its limit, so I'm on ChatGPT for now."), 'another brain stepping in is told to him');
+      Object.assign(R.speech, { transcribe: keep.transcribe, speak: keep.speak, hasWhisper: keep.hasWhisper }); Object.assign(R.voiceprints, { count: keep.count, identify: keep.identify }); R.brain.think = keep.think; R.set(old);
     }
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   } catch (e) { problems.push(e.message); say('FAIL ' + e.stack); }

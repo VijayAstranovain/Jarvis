@@ -62,7 +62,7 @@ Rules:
 - To do something inside a website (search a site, fill a form, sign up, check an order or booking, click through pages) use "browse" with the goal. "open_url" only shows a page.
 - Use "deep_task" for real multi-step work (research, writing files, coding).
 - For mail, GitHub, Azure and hosting use the account actions (email_triage, github_overview, …). "Where is X code" is github_search; "what's new in a repo" is github_news; a code change he hands over is code_change (it runs in the background, so reply briefly); "what's the update / is it done" is job_status. Anything that takes several steps or apps (find something then reply, check a website and update a sheet, do something in WhatsApp or Instagram) is one agent_task with his full words as the goal: you work on it in the background; don't plan the steps yourself. To send or reply, write the complete message in "body"; the user approves it first. The connected accounts are listed with each message.
-- What he said on earlier days: "recall". Something at a set time or every day: "reminder" with "at" and "repeat". The TV, lights and fans: "home".
+- What he said on earlier days: "recall". Something at a set time or every day: "reminder" with "at" and "repeat". An order for later ("tomorrow at 9 send …") is "reminder" with "do": don't send it now. The TV, lights and fans: "home".
 - What you know about him, his projects and old tasks is background. He is not talking about them unless his words say so. When you can't tell what he means, ask "What should I do, sir?" and nothing more: never guess one of his projects, never offer a list of old or unfinished things, and never bring up a task he didn't just give you.
 - "remember": a short lasting fact the user just told you about themselves, otherwise "".
 - If you are unsure what they want, ask one short question in SAY and return no actions.
@@ -86,19 +86,19 @@ function parseReply(text) {
 }
 
 function createLiveBrain({ command, getConfig, log }) {
-  let proc = null, buf = '', pending = null, turns = 0, needsHistory = true, killTimer = null;
+  let proc = null, buf = '', pending = null, turns = 0, needsHistory = true, killTimer = null, lowEffort = true, errText = '';
 
   function start() {
     const cfg = getConfig();
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      '--tools', '""', '--no-session-persistence', '--model', cfg.liveModel || 'haiku'];
+      '--tools', '""', '--no-session-persistence', '--model', cfg.liveModel || 'haiku', ...(lowEffort ? ['--effort', 'low'] : [])];   // everyday talk: the default (medium) thinks for seconds before the first word
     // The instructions travel in the first message, not on the command line: on Windows the command line goes through
     // cmd.exe, which mangles long text with quotes and | characters.
     proc = spawn(command(), args, { shell: process.platform === 'win32', windowsHide: true });
     buf = ''; turns = 0; needsHistory = true;
     const me = proc;
     me.stdout.on('data', d => { if (proc === me) onData(d); });
-    me.stderr.on('data', d => log('live brain: ' + String(d).trim().slice(0, 300)));
+    me.stderr.on('data', d => { errText = (errText + d).slice(-300); if (lowEffort && /unknown option.*effort/i.test(errText)) lowEffort = false; log('live brain: ' + String(d).trim().slice(0, 300)); });
     me.on('error', e => { log('live brain failed: ' + e.message); if (proc === me) { fail(e); proc = null; } });
     me.on('close', code => { log('live brain closed ' + code); if (proc === me) { fail(new Error('the brain stopped')); proc = null; } });
     log('live brain started (' + (cfg.liveModel || 'haiku') + ')');
@@ -113,6 +113,7 @@ function createLiveBrain({ command, getConfig, log }) {
       if (!line || !pending) continue;
       let m; try { m = JSON.parse(line); } catch { continue; }
       if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta') {
+        if (!pending.text) { clearTimeout(killTimer); killTimer = setTimeout(late, 60000); }
         pending.text += m.event.delta.text;
         feedSay(pending);
       } else if (m.type === 'result') {
@@ -125,6 +126,8 @@ function createLiveBrain({ command, getConfig, log }) {
       }
     }
   }
+
+  function late() { log('live brain timed out; restarting'); const p = pending; pending = null; if (proc) { proc.kill(); proc = null; } if (p) p.reject(new Error('the fast brain did not answer')); }
 
   // TO_ME must be known first; then every finished sentence of SAY goes to onSay right away.
   function feedSay(p) {
@@ -144,8 +147,8 @@ function createLiveBrain({ command, getConfig, log }) {
       const content = intro + message;
       needsHistory = false; turns++;
       pending = { text: '', resolve, reject, onSay, stream: createSentenceStream(s => onSay && onSay(s)) };
-      // Nothing back in 25 s (first start included) means something is wrong: give up so the standard brain can answer.
-      killTimer = setTimeout(() => { log('live brain timed out; restarting'); const p = pending; pending = null; if (proc) { proc.kill(); proc = null; } if (p) p.reject(new Error('the fast brain did not answer')); }, 25000);
+      // No first word in time (longer when it has just started) means something is wrong: another brain answers instead.
+      killTimer = setTimeout(late, turns === 1 ? 25000 : 12000);
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
     });
   }

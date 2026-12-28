@@ -6,7 +6,7 @@ const RELATIONS = 'wife|husband|son|daughter|mother|mom|mum|amma|father|dad|nann
 const REL = `(?:my\\s+(?:dear\\s+|best\\s+|little\\s+|elder\\s+|younger\\s+)?(${RELATIONS})\\s*,?\\s+)`;
 // A name: one or two words, letters only, not a filler word.
 const NAME = "([\\p{L}][\\p{L}'’-]{1,20}(?:\\s+[\\p{L}][\\p{L}'’-]{1,20})?)";
-const NOT_A_NAME = /^(here|home|back|in|with|joining|coming|the|a|an|this|that|it|me|us|you|him|her|someone|somebody|everyone|nobody|my|our|your|also|now|just|too|very|so|all|not|going|done|ready|fine|ok|okay|good)$/i;
+const NOT_A_NAME = /^(for|about|because|of|to|from|by|what|why|how|when|where|here|home|back|in|with|joining|coming|the|a|an|this|that|it|me|us|you|him|her|someone|somebody|everyone|nobody|my|our|your|also|now|just|too|very|so|all|not|going|done|ready|fine|ok|okay|good)$/i;
 
 const REL_WORD = new RegExp(`^(?:${RELATIONS})$`, 'i');
 const QUESTION = /^(what|who|where|when|why|how|which|whose|everything|nothing|anything|he|she|they|i|we|plumber|delivery|courier|electrician|dinner|lunch|food|breakfast|tea|coffee|time|it'?s)$/i;

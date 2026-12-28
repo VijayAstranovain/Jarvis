@@ -157,9 +157,24 @@ function createMore(d) {
   // ---- Brain, humour, saying each step
   async function setBrain({ to = '' } = {}) {
     const b = knobs.brainOf(to), no = knobs.missing(b, cfg(), { hasClaude: () => d.has('claude'), hasCodex: () => d.has('codex'), localUp: b === 'local' ? await d.localUp() : true });
-    if (no) return no; if (cfg().brain === b) return `I'm already on ${knobs.BRAINS[b]}, sir.`;
-    saveCfg({ brain: b }, { brain: true }); log('brain by voice: ' + b);
-    return `Switched. I'm thinking with ${knobs.BRAINS[b]} now.`;
+    if (no) return no;
+    const FIELD = { 'claude-code': ['liveModel', 'claudeModel'], codex: ['codexModel'], groq: ['groqModel'], openrouter: ['openrouterModel'] }[b];
+    const m = FIELD ? knobs.modelOf(to, await d.brain.modelChoices(b === 'claude-code' ? 'claude' : b, cfg()).catch(() => [])) : '';
+    if (m === null) return `${knobs.BRAINS[b]} doesn't offer me that model, sir. I'm staying as I was.`;
+    if (cfg().brain === b && !m) return `I'm already on ${knobs.BRAINS[b]}, sir.`;
+    const patch = { brain: b }; if (m) for (const f of FIELD) patch[f] = m.id;
+    saveCfg(patch, { brain: true }); log('brain by voice: ' + b + (m ? ' ' + m.id : ''));
+    return `Switched. I'm thinking with ${m ? m.label.replace(/ \(.*| · .*/g, '') : knobs.BRAINS[b]} now.`;
+  }
+  function setVoice({ to = '' } = {}) {
+    const t = String(to).toLowerCase(), patch = {};
+    if (/\b(female|woman|girl|lady)\b/.test(t)) patch.voiceGender = 'female'; else if (/\b(male|man|boy)\b/.test(t)) patch.voiceGender = 'male';
+    const want = /sarvam|indian/.test(t) ? 'sarvam' : /eleven/.test(t) ? 'elevenlabs' : /open ?ai|chat ?gpt/.test(t) ? 'openai' : /free|auto|natural|this pc|normal|usual/.test(t) ? 'auto' : '';
+    const key = { sarvam: 'sarvamApiKey', elevenlabs: 'elevenlabsApiKey', openai: 'openaiApiKey' }[want];
+    if (key && !cfg()[key]) return 'That voice needs its own key, sir, and I don\'t have one. The free one works without.';
+    if (want) patch.voiceProvider = want; if (!Object.keys(patch).length) return 'Male or female, sir, or the free voice?';
+    if (patch.voiceGender && patch.voiceGender !== cfg().voiceGender) Object.assign(patch, { sarvamSpeaker: '', openaiVoice: '' });
+    saveCfg(patch); return 'How is this, sir?';
   }
   function setHumour({ to = '' } = {}) {
     const n = knobs.level(to, Number(cfg().humour ?? 60)); if (n === null) return `Humour is at ${cfg().humour ?? 60} percent. Give me a number, sir.`;
@@ -183,11 +198,12 @@ function createMore(d) {
       case 'live_open': return live.open(a);
       case 'recording_notes': return recordingNotes(a);
       case 'site_study': return siteStudy(a);
+      case 'set_voice': return setVoice(a);
       case 'set_brain': return setBrain(a);
       case 'set_humour': return setHumour(a);
       case 'set_narrate': return setNarrate(a);
       default: throw new Error('That is not available here.');
     } } };
 }
-const TYPES = ['watch_me', 'do_taught', 'taught_list', 'taught_forget', 'point_at', 'focus_start', 'focus_stop', 'map_show', 'live_make', 'live_change', 'live_open', 'recording_notes', 'site_study', 'set_brain', 'set_humour', 'set_narrate'];
+const TYPES = ['watch_me', 'do_taught', 'taught_list', 'taught_forget', 'point_at', 'focus_start', 'focus_stop', 'map_show', 'live_make', 'live_change', 'live_open', 'recording_notes', 'site_study', 'set_voice', 'set_brain', 'set_humour', 'set_narrate'];
 module.exports = { createMore, SCHEME, TYPES };

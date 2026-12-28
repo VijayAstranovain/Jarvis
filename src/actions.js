@@ -53,7 +53,8 @@ const CATALOG = {
   live_open:   { risky: false, fields: '{"ref": "V2, or empty for the last one"} opens a live page you made before' },
   recording_notes: { risky: false, fields: '{"file": "words from its name, D2, or empty for the newest recording", "question": "what he wants from it"} listens to a recording on his PC (sales call, meeting, voice memo, video) and tells him what matters, with notes' },
   site_study:  { risky: false, fields: '{"url": "the website", "question": ""} takes a website apart to learn from it: how it is built, its parts, colours, tools, why it works' },
-  set_brain:   { risky: false, fields: '{"to": "claude | chatgpt | groq | openrouter | local"} changes which AI you think with, when he says so' },
+  set_voice:   { risky: false, fields: '{"to": "male | female | free | sarvam | elevenlabs | openai"} changes how you sound, when he says so ("use a female voice", "use the free voice")' },
+  set_brain:   { risky: false, fields: '{"to": "claude | chatgpt | groq | openrouter | local, plus the model or version if he names one: claude opus 5.6"} changes which AI you think with, when he says so' },
   set_humour:  { risky: false, fields: '{"to": "0 to 100, or more, less, off"} how funny you are' },
   set_narrate: { risky: false, fields: '{"on": true} say each step out loud while you work on the screen, or work quietly' },
   life_story:  { risky: false, fields: '{"title": "a short title", "question": "the question he is answering, if you asked one"} keeps what he JUST told you (his exact words and voice are taken by themselves) in "My life" for his children and grandchildren: when he tells a story about his life, a belief, a lesson or a message for them, or says keep this for my family' },
@@ -130,7 +131,7 @@ const CATALOG = {
   code_discard: { risky: true,  fields: '{"ref": "W1, or the project, or that"} throws the change away (removes the copy and its branch)' },
   briefing:    { risky: false, fields: '{} his morning briefing now: today\'s calendar and reminders ("brief me", "how does my day look")' },
   home_scan:   { risky: false, fields: '{} finds every device on his home Wi-Fi (TV, fridge, AC, plugs, cameras, phones), names each one and its brand, and says how to connect it ("what devices are on my Wi-Fi", "scan my home network")' },
-  reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later. For a clock time use "at": "08:30" instead of minutes; "repeat": "daily | weekdays | weekly" for one that comes back' },
+  reminder:    { risky: false, fields: '{"minutes": 10, "text": "..."} Jarvis speaks it later. For a clock time use "at": "08:30" instead of minutes, with the date for another day: "2026-12-28 09:00"; when he wants something DONE then ("send Shiva a message tomorrow at 9 about the data"), add "do": the whole order, without the time, in his words with every detail and the finished message text, and it is really done at that time; "repeat": "daily | weekdays | weekly" for one that comes back' },
   reminder_list: { risky: false, fields: '{} the reminders still to come' },
   reminder_cancel: { risky: false, fields: '{"which": "words from it, or all"} takes a reminder off' },
   lock:        { risky: true,  fields: '{} locks the PC' },
@@ -280,7 +281,7 @@ function describe(a) {
     case 'content_plan': return `Plan a post${a.date ? ' for ' + a.date : ''}: ${String(a.idea || '').slice(0, 120)}`;
     case 'content_calendar': return 'Check your content calendar';
     case 'home_scan': return 'Find the devices on your Wi-Fi';
-    case 'reminder': return a.at ? `Remind you at ${a.at}${a.repeat ? ', ' + a.repeat : ''}` : `Remind you in ${a.minutes} min`;
+    case 'reminder': return a.do ? `Do it ${a.at ? 'at ' + a.at : `in ${a.minutes} min`}: ${String(a.text || a.do).slice(0, 80)}` : a.at ? `Remind you at ${a.at}${a.repeat ? ', ' + a.repeat : ''}` : `Remind you in ${a.minutes} min`;
     case 'reminder_list': return 'Check your reminders';
     case 'reminder_cancel': return `Take the reminder off: ${String(a.which || '').slice(0, 60)}`;
     case 'lock': return 'Lock the PC';
@@ -333,6 +334,7 @@ function describe(a) {
     case 'live_open': return 'Open the live page';
     case 'recording_notes': return `Go through ${a.file ? String(a.file).slice(0, 60) : 'the newest recording'}`;
     case 'site_study': return `Take ${String(a.url || 'the website').slice(0, 80)} apart`;
+    case 'set_voice': return `Change my voice: ${String(a.to || '').slice(0, 20)}`;
     case 'set_brain': return `Think with ${String(a.to || 'another brain').slice(0, 30)}`;
     case 'set_humour': return 'Change my humour';
     case 'set_narrate': return a.on === false || a.on === 'false' ? 'Work quietly' : 'Say each step';
@@ -413,7 +415,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
       case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
       case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
-      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'set_brain': case 'set_humour': case 'set_narrate':
+      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'set_voice': case 'set_brain': case 'set_humour': case 'set_narrate':
         if (!more) throw new Error('That is not available here.'); return more(a);
       case 'azure_access': return needHub().azureAccess(a);
       case 'azure_credits': return needHub().azureCredits(a);
@@ -563,7 +565,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
         return `Saved to ${file}`;
       }
       case 'home_scan': if (!homeScan) throw new Error('Finding home devices is not available here.'); return homeScan();
-      case 'reminder': { const said = schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder'), a); return a.at || a.repeat ? said || null : null; }
+      case 'reminder': { const said = schedule(Math.max(1, Number(a.minutes) || 1), String(a.text || 'Reminder'), a); return a.at || a.repeat || a.do ? said || null : null; }
       case 'reminder_list': return schedule.list ? schedule.list() : 'No reminders.';
       case 'reminder_cancel': return schedule.cancel ? schedule.cancel(String(a.which || '')) : 'No reminders.';
       case 'lock': await ps('rundll32.exe user32.dll,LockWorkStation'); return null;

@@ -474,22 +474,73 @@ atest('free cloud brain streams its answer and speaks before it finishes', async
   } finally { global.fetch = realFetch; }
 });
 // 27 Dec, his words: "when I select Groq, it has to go for the Groq… the rest should not be there".
-atest('one brain: the chosen one does everything, and nothing stands in when it fails', async () => {
-  const brain = require('../src/brain'), realFetch = global.fetch, env = { PATH: process.env.PATH }, keys = { groqApiKey: 'k', groqModel: 'm', openrouterApiKey: 'o', openrouterModel: 'm', anthropicApiKey: 'a', localBrain: true };
-  const mem = { facts: [], history: [] }, urls = []; global.fetch = async u => { urls.push(String(u)); return { ok: false, status: 503, text: async () => 'down', json: async () => ({}), headers: { get: () => null } }; };
-  const jpeg = Buffer.from('x'); process.env.PATH = '';
+atest('the chosen brain goes first and does everything; when it fails the others step in, in order, and he is told once', async () => {
+  const { createBackup, chain } = require('../src/backup'), keys = { groqApiKey: 'k', openrouterApiKey: 'o' };
+  assert.deepEqual(chain({ brain: 'codex', ...keys }), ['codex', 'claude-code', 'groq', 'openrouter']); assert.deepEqual(chain({ brain: 'groq', ...keys, backupBrains: false }), ['groq']);
+  assert.deepEqual(chain({ brain: 'claude-code' }), ['claude-code', 'codex'], 'no key, no brain');
+  let t = 0, dead = new Set(), tried = [], told = []; const b = createBackup({ now: () => t, onStandIn: (...a) => told.push(a) });
+  const go = (cfg = { brain: 'claude-code', ...keys }, o) => { tried = []; return b.run(cfg, async (c, which) => { tried.push(which); assert.equal(c.brain, which); if (dead.has(which)) throw new Error(which + ' usage limit reached'); return which; }, o); };
+  assert.equal(await go(), 'claude-code'); assert.deepEqual(tried, ['claude-code']);
+  dead.add('claude-code'); assert.equal(await go(), 'codex'); assert.deepEqual(told, [['claude-code', 'codex', 'claude-code usage limit reached']]);
+  assert.equal(await go(), 'codex'); assert.deepEqual(tried, ['codex'], 'the dead one is not waited for each time'); assert.equal(told.length, 1, 'told once');
+  dead.add('codex'); t += 1000; assert.equal(await go(), 'groq'); assert.equal(told.length, 2);
+  dead.clear(); t += 11 * 60000; assert.equal(await go(), 'claude-code', 'back on his own choice when it works again');
+  for (const x of ['claude-code', 'codex', 'groq', 'openrouter']) dead.add(x); await assert.rejects(go(), /claude-code usage limit/, 'all down: the reason of the one he picked');
+  dead.clear(); b.reset(); await assert.rejects(b.run({ brain: 'claude-code', ...keys }, async () => { throw new Error('cancelled'); }), /cancelled/); assert.equal(await go(undefined, { only: ['codex'] }), 'codex');
+});
+atest('in the real brain: Claude missing and Groq down, OpenRouter answers the talk, the side job and the picture', async () => {
+  const brain = require('../src/brain'), real = global.fetch, PATH = process.env.PATH, hosts = [], why = []; brain.backup.reset(); brain.backup.log = m => why.push(m);
+  global.fetch = async u => { hosts.push(new URL(String(u)).host); if (/groq/.test(u)) return { ok: false, status: 503, text: async () => 'down', headers: { get: () => null } };
+    if (/\/models/.test(u)) return { ok: true, json: async () => ({ data: [{ id: 'google/gemma-3-27b-it:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['image', 'text'] } }] }) };
+    const say = 'TO_ME: yes\nSAY: Here, sir.\nJSON: {"actions":[],"remember":""}'; return { ok: true, body: new Blob(['data: ' + JSON.stringify({ choices: [{ delta: { content: say } }] }) + '\n\ndata: [DONE]\n']).stream(), json: async () => ({ choices: [{ message: { content: say } }] }) }; };
+  const c = { name: 'sir', brain: 'claude-code', groqApiKey: 'k', groqModel: 'm', openrouterApiKey: 'o', openrouterModel: 'm' }; process.env.PATH = '';
   try {
-    // Claude chosen, not answering: no call to anyone else, for talk, side jobs and pictures.
-    for (const job of [c => brain.think('hi', c, mem, {}, {}), c => brain.complete('x', c, { timeoutMs: 8000 }), c => brain.see('what is it', jpeg, c), c => brain.summarize('mail', 'x', c)]) await assert.rejects(job({ name: 'sir', brain: 'claude-code', ...keys }));
-    assert.deepEqual(urls, []);
-    for (const [which, host] of [['groq', /api\.groq\.com/], ['openrouter', /openrouter\.ai/], ['local', /127\.0\.0\.1:11434/], ['api', /api\.anthropic\.com/]]) {
-      urls.length = 0; const c = { name: 'sir', brain: which, ...keys };
-      await assert.rejects(brain.complete('x', c, { timeoutMs: 8000 })); await assert.rejects(brain.see('q', jpeg, c)); await assert.rejects(brain.think('hi', c, mem, {}, {}));
-      assert.ok(urls.length && urls.every(u => host.test(u)), which + ' only: ' + urls.join(' '));
-      for (const job of [() => brain.codeTask('x', c, os.tmpdir()), () => brain.deepTask('x', c, os.tmpdir()), () => brain.radar({ ...c, radar: { watch: ['x'] } }, mem)]) await assert.rejects(job(), /needs Claude, and you have me on/);
-    }
-    await assert.rejects(brain.complete('x', { brain: 'groq', openrouterApiKey: 'o' }), /Add your Groq key/); await assert.rejects(brain.complete('x', { brain: 'api' }), /Add your Anthropic API key/);
-  } finally { global.fetch = realFetch; Object.assign(process.env, env); }
+    assert.equal((await brain.think('hi', c, { facts: [], history: [] }, {}, {})).say, 'Here, sir.'); assert.match(await brain.complete('x', c), /Here, sir/); assert.match(await brain.see('what', Buffer.from('x'), c), /Here, sir/);
+    assert.ok(hosts.includes('api.groq.com') && hosts.includes('openrouter.ai'));
+    brain.backup.reset(); hosts.length = 0; await assert.rejects(brain.complete('x', { ...c, brain: 'groq', backupBrains: false })); assert.ok(hosts.every(h => h === 'api.groq.com'), 'backup off: nobody else');
+  } finally { global.fetch = real; process.env.PATH = PATH; brain.backup.reset(); brain.backup.log = () => {}; }
+});
+test('he picks a model by its name and version', () => {
+  const { modelOf, brainOf } = require('../src/knobs'), C = [{ id: 'haiku', label: 'Haiku (newest)' }, { id: 'opus', label: 'Opus (newest)' }, { id: 'claude-opus-5-6', label: 'Opus 5.6' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' }], G = [{ id: '', label: 'Auto' }, { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' }, { id: 'gpt-6-astra', label: 'GPT-6-Astra' }];
+  assert.equal(modelOf('claude opus 5.6', C).id, 'claude-opus-5-6'); assert.equal(modelOf('opus 5 point 5', C).id, 'claude-opus-5-5'); assert.equal(modelOf('opus', C).id, 'opus'); assert.equal(modelOf('claude', C), ''); assert.equal(modelOf('claude opus 9', C), null);
+  assert.equal(modelOf('chatgpt 6.3 astra', G).id, 'gpt-6.3-astra'); assert.equal(modelOf('chat gpt 6 astra', G).id, 'gpt-6-astra'); assert.equal(brainOf('opus 5.6'), 'claude-code'); assert.equal(brainOf('gpt 6 astra'), 'codex');
+  const I = require('../src/intents'); assert.equal(I.match('switch your brain to claude opus 5.6').actions[0].to, 'claude opus 5.6'); assert.equal(I.match('I switch your brain to ChatGPT 6 Astra').actions[0].to, 'ChatGPT 6 Astra'); assert.equal(I.match('switch your brain to groq').actions[0].to, 'groq');
+});
+atest('voices take over from each other: the free one first, a key next, Windows last', async () => {
+  const V = require('../src/voice'), real = global.fetch; let ok = true;
+  V.useLocal({ can: t => /^[ -~]+$/.test(t), speak: async (t, g) => { if (!ok) throw new Error('engine'); return { bytes: Buffer.from(g), mime: 'audio/wav' }; } });
+  global.fetch = async () => ({ ok: true, json: async () => ({ audios: ['AA=='] }) });
+  try {
+    const c = { sarvamApiKey: 'k', voiceProvider: 'auto' };
+    assert.equal((await V.synthesize('Hello', c)).provider, 'pc'); assert.equal((await V.synthesize('నమస్తే', c)).provider, 'sarvam', 'Telugu needs a voice that knows it');
+    assert.equal((await V.synthesize('Hello', { ...c, voiceProvider: 'sarvam' })).provider, 'sarvam'); assert.equal(await V.synthesize('Hello', { voiceProvider: 'windows' }), null);
+    ok = false; assert.equal((await V.synthesize('Hello', c)).provider, 'sarvam', 'the free one broke: the next one speaks'); await assert.rejects(V.synthesize('Hello', {}), /engine/);
+  } finally { global.fetch = real; V.useLocal(null); }
+});
+test('the free voice writes a proper sound file', () => {
+  const b = require('../src/localvoice').wav(Float32Array.from([0, 1, -1]), 44100);
+  assert.equal(b.length, 50); assert.equal(b.toString('latin1', 0, 4), 'RIFF'); assert.equal(b.readUInt32LE(24), 44100); assert.equal(b.readInt16LE(46), 32767);
+});
+test('an order for later is kept with everything in it and done at that time, on the right day', () => {
+  const { createReminders, nextAt } = require('../src/reminders'), from = new Date(2026, 11, 27, 8, 0).getTime();
+  assert.equal(nextAt('2026-12-28 09:00', '', from), new Date(2026, 11, 28, 9, 0).getTime(), 'tomorrow at 9, said at 8 in the morning'); assert.equal(nextAt('09:00', '', from), new Date(2026, 11, 27, 9, 0).getTime());
+  assert.throws(() => nextAt('2026-12-26 09:00', '', from), /already passed/);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jr-')), 'r.json'); let fire = null, did = null, now = from;
+  const r = createReminders({ file, now: () => now, later: (f, ms) => { if (!fire) fire = f; }, speak: async x => { did = x; return true; } });
+  r.add(1, 'message Shiva', { at: '2026-12-28 09:00', do: 'Send Shiva Nikam on WhatsApp: the Astra Connect data is ready' }); now = new Date(2026, 11, 28, 9, 0).getTime(); fire();
+  assert.match(did.do, /Shiva Nikam on WhatsApp/); assert.match(require('../src/live').systemPrompt({ name: 'sir' }), /"reminder" with "do"/);
+});
+test('he feels it when someone is lost, carries what he owes, and speaks slower then', () => {
+  let t = Date.UTC(2026, 0, 1, 10); const m = require('../src/mood').createMood({ now: () => t, rnd: () => 0 });
+  assert.equal(m.pace(), 1); m.colour('That did not send.', { failed: 1 }); m.colour('That did not send.', { failed: 1 }); assert.match(m.line(), /let him down on this: "That did not send\."/); m.colour('Sent.', { worked: 1 }); assert.doesNotMatch(m.line(), /let him down/);
+  m.hear('we got the client!'); assert.match(m.line(), /proud|good mood/); m.hear('my uncle passed away'); assert.match(m.line(), /someone close to him has died/); assert.equal(m.pace(), 0.9);
+});
+atest('he learns the voice from clear matches only, never from a doubtful one or someone else', async () => {
+  const { createVoiceprints } = require('../src/voiceprint'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-')); let emb = [1, 0, 0];
+  fs.mkdirSync(path.join(dir, 'models')); fs.writeFileSync(path.join(dir, 'models', 'speaker-campplus-16k.onnx'), Buffer.alloc(1000001));
+  const V = createVoiceprints({ dir, sherpa: () => ({ SpeakerEmbeddingExtractor: class { createStream() { return { acceptWaveform() {}, inputFinished() {} }; } compute() { return Float32Array.from(emb); } } }) });
+  const s = new Float32Array(16000 * 4); await V.enroll('Vijay', [s, s, s], 'owner'); const n = V.list()[0].samples;
+  assert.equal(await V.learn('Vijay', s, 0.42), false); emb = [0, 1, 0]; assert.equal(await V.learn('Vijay', s, 0.7), false, 'not close to the first recordings'); emb = [0.8, 0.6, 0]; assert.equal(await V.learn('Vijay', s, 0.7), true); assert.equal(V.list()[0].samples, n + 1); assert.equal(await V.learn('Vijay', s, 0.7), false, 'not again right away');
 });
 test('Groq gets instructions that fit its free plan, with the actions his words need', () => {
   const { shortPrompt } = require('../src/shortprompt'), full = require('../src/live').systemPrompt({ name: 'sir' });
@@ -506,6 +557,29 @@ test('Groq: the instructions start the same every time, so the remembered part d
   const { shortPrompt } = require('../src/shortprompt'), full = require('../src/live').systemPrompt({ name: 'sir' });
   const [a, b] = ['find 10 dentists as leads', 'make an Instagram image for Diwali'].map(t => shortPrompt(full, t).split('\nMore for what he just said:'));
   assert.equal(a[0], b[0]); assert.ok(a[0].length > 9000); assert.notEqual(a[1], b[1]);
+});
+test('a talk stays open without his name until he says bye or is quiet, shorter while Claude is on the line', () => {
+  const T = require('../src/talk'); let t = 1000; const k = T.createTalk({ now: () => t });
+  assert.equal(k.isOpen(), false); k.touch(); t += 50000; assert.ok(k.isOpen() && k.isOpen({ beside: true })); t += 60000; assert.ok(k.isOpen()); assert.equal(k.isOpen({ beside: true }), false); t += 120000; assert.equal(k.isOpen(), false);
+  for (const b of ['Bye.', 'Okay, bye Jarvis', "That's all, thank you", 'Jarvis, stop listening', 'thanks, you can go now']) assert.ok(T.isBye(b), b);
+  for (const b of ['Send bye to Ravi', "that's it, now open Chrome", 'Thank you', 'Okay', 'you can go to the next video']) assert.equal(T.isBye(b), false, b);
+  for (const b of ['Claude, are you there', 'Hey Clawed, merge it']) assert.ok(T.toOther(b), b);
+  for (const b of ['Open ChatGPT and ask it for a caption', 'Ask Claude to plan it']) assert.equal(T.toOther(b), false, b);
+});
+test('his real voice scores from 27 Dec go on with a talk he began; other voices never do, and nobody gets in cold', () => {
+  const { settle } = require('../src/talk'), who = score => ({ known: false, role: 'owner', name: 'Vijay', score });
+  for (const s of [0.319, 0.353, 0.382, 0.42, 0.424]) { assert.ok(settle(who(s), true).known, s); assert.ok(settle(who(s), true).loose); assert.equal(settle(who(s), false).known, false); }
+  for (const s of [0.01, 0.04, 0.05, 0.271]) assert.equal(settle(who(s), true).known, false, s);
+});
+test('a short name works whether it is saved as TOM or T O M', () => {
+  const { nameHint } = require('../src/talk');
+  for (const n of ['T O M', 'TOM', 'Tom', 'T. O. M']) assert.match(nameHint(n), /"T.. ?.*with spaces/i, n);
+  assert.equal(nameHint('Rampal Rajkumar'), '');
+});
+test('the ways his PC wrote "Jarvis" on 27 Dec count as his name', () => {
+  const { calledIn } = require('../src/wakeword');
+  for (const t of ['Yavis', 'Já bis.', 'Mm. Já bis.', 'Hey Javi', 'Javish, open Chrome']) assert.ok(calledIn(t), t);
+  for (const t of ['Javi called me', 'just this one']) assert.equal(calledIn(t), null, t);
 });
 test('Hermes is gone: no file, no action, no setting, and the brain is told what does its work', () => {
   assert.ok(!fs.existsSync(path.join(__dirname, '../src/hermes.js'))); const { CATALOG } = require('../src/actions'); assert.ok(!CATALOG.hermes);
@@ -1069,7 +1143,7 @@ atest('model picker follows the brain: Codex gets -m, Groq/OpenRouter list live 
   assert.deepEqual(cx.map(m => m.id), ['', 'gpt-5.5']);
   assert.deepEqual((await B.modelChoices('codex', {}, { runImpl: async () => { throw new Error('no codex'); } })).map(m => m.id), [''], 'no Codex: just Auto');
   const panel = fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8');
-  assert.match(panel, /Codex takes about 20 seconds per answer/); assert.match(panel, /call\('brainModels'/); assert.match(panel, /\['claude-code', 'api'\]\.includes\(c\.brain\)/);
+  assert.match(panel, /He keeps it awake, so only the first answer waits/); assert.match(panel, /call\('brainModels'/); assert.match(panel, /\['claude-code', 'api'\]\.includes\(c\.brain\)/);
   const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(m, /codexModel: 'str'/); assert.match(m, /h\('brainModels'/);
 });
@@ -3534,7 +3608,7 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
       await assert.rejects(noPcm.transcribe(Buffer.from('a')), /429|resting/i);
     } finally { global.fetch = realFetch; }
     const m = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    assert.match(m, /speech\.transcribe\(Buffer\.from\(bytes\), \{ pcm: clip \}\)/); assert.match(m, /if \(!wakeFree && !wakeBudget\.take\(\)\)/);
+    assert.match(m, /speech\.transcribe\(Buffer\.from\(bytes\), \{ pcm: clip \}\)/); assert.match(m, /if \(!wakeFree && !inTalk\(\) && !wakeBudget\.take\(\)\)/);
     assert.match(fs.readFileSync(path.join(__dirname, '../renderer/settings-panel.js'), 'utf8'), /toggle\('localHearing'\)/);
     assert.equal(require('../config.example.json').localHearing, true);
   });
@@ -3649,7 +3723,7 @@ atest('video chat: the camera stays on, questions about what he sees use the cam
       assert.ok(sent.includes('739204'));
     } finally { global.fetch = real; }
     const src = fs.readFileSync(path.join(__dirname, '../src/brain.js'), 'utf8');
-    assert.match(src, /live\.ask\(hide\(cfg, liveMessage/); assert.match(src, /prompt = hide\(cfg, prompt\)/);
+    assert.match(src, /awake\.ask\(hide\(cfg, liveMessage/); assert.match(src, /prompt = hide\(cfg, prompt\)/);
   });
   atest('brain on this PC, when he chose it: short talk, no actions', async () => {
     const brain = require('../src/brain'); const real = global.fetch; const urls = [];

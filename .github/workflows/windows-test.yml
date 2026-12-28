@@ -99,6 +99,16 @@ jobs:
       - name: Hears on this PC (real Parakeet model, two Windows voices, no online service)
         if: always()
         run: node test/localhear-live.js
+      - name: The free voice on this PC (real model, checked by his own ears)
+        if: always()
+        shell: pwsh
+        run: node test/localvoice-live.js; exit $LASTEXITCODE
+      - name: ChatGPT stays awake (the real Codex program, a pretend service)
+        if: always()
+        shell: pwsh
+        run: |
+          npm install -g @openai/codex --no-fund --no-audit
+          node test/codex-live.js; exit $LASTEXITCODE
       - name: Knows who is at the PC (real face models, a real photo)
         if: always()
         run: node test/faces-live.js

@@ -69,7 +69,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     const begin = () => { if (!started) { started = true; onStart && onStart(used); } };
     if (player) {
       const parts = splitSentences(text);
-      const make = s => synthesize(s, cfg).catch(e => e);
+      const make = s => synthesize(s, cfg, { log }).catch(e => e);
       let next = make(parts[0]), i = 0;
       for (; i < parts.length; i++) {
         saying = { id, parts, i };
