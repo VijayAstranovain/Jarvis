@@ -41,6 +41,9 @@ function createReminders({ file, show = () => {}, speak = async () => true, log 
     },
     // After a restart: the ones still to come are set again; ones that came due meanwhile are told now, as late.
     restore() { const l = load(); for (const r of l) arm(r.at < now() - 60000 ? Object.assign(r, { late: true }) : r); return l.length; },
+    // The same order said again with a correction ("no, Nikams with a K") takes the place of the first one.
+    same(todo, at) { const w = s => new Set(String(s || '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []), n = w(todo); return load().filter(r => r.do && Math.abs(r.at - at) < 10 * 60000 && [...w(r.do)].filter(x => n.has(x)).length / Math.max(1, Math.min(n.size, w(r.do).size)) >= 0.6); },
+    remove(id) { save(load().filter(r => r.id !== id)); },
     cancel(which) { const l = load(), w = String(which || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(x => x.length > 2 && !/^(the|reminder|about|for)$/.test(x)), out = /^\s*(all|every ?thing|all of them)\s*$/i.test(which) ? l : w.length ? l.filter(r => w.every(x => r.text.toLowerCase().includes(x))) : []; save(l.filter(r => !out.includes(r))); return out; },
     list: () => load().sort((a, b) => a.at - b.at)
   };

@@ -18,6 +18,7 @@ const { parseYesNo } = require('./src/approval');
 const { createLagTimer } = require('./src/lag');
 const reply = require('./src/reply');
 const people = require('./src/people');
+const whatsappLib = require('./src/whatsapp');
 const { isEcho } = require('./renderer/bargein');
 const turns = require('./src/turns');
 const turnGate = turns.createTurnGate();
@@ -175,10 +176,23 @@ const homeSvc = require('./src/services/home');
 const intents = require('./src/intents');
 // A message he told Jarvis to send goes out in the app itself, to the last click: nothing is left for him to press.
 async function sendInApp(app, who, text, phone = '') {
+  if (!/whatsapp/i.test(app)) return operateScreen(`Open the chat with ${who}, type exactly "${text}" and send it. Read the name at the top of the chat first: if it isn't ${who}, stop and say so.${talkLib.nameHint(who)}`, app);
   const num = String(phone || (/^\+?[\d\s-]{8,}$/.test(String(who)) ? who : '')).replace(/\D/g, '');
-  if (num && /whatsapp/i.test(app)) { await shell.openExternal(`whatsapp://send?phone=${num}&text=${encodeURIComponent(text)}`); await wait(3500); return operateScreen(`WhatsApp is open on the chat with +${num} and the message is already typed. Press send. If the chat did not open or the box is empty, stop and say so.`, 'whatsapp'); }
-  return operateScreen(`Open the chat with ${who}, type exactly "${text}" and send it. Stop if you can't find that chat.${talkLib.nameHint(who)}`, app);
+  if (operating) throw new Error("I'm already working in an app.");
+  operating = true; handOver = false; doing = `sending your message to ${who}`; const stopWas = stopList;
+  // His own face and captions are kept out of what he reads off the screen, and what he had copied is put back after.
+  const had = clipboard.readText(); try { if (win) win.setContentProtection(true); } catch {}
+  try {
+    const wa = whatsappLib.createWhatsApp({
+      io: whatsappIo(() => handOver || (stopList && !stopWas)), log, names: memory.chatNames || (memory.chatNames = {}), saveName: () => store.saveMemory(memory),
+      ask: q => ask({ title: 'WHATSAPP', text: q, yes: 'Yes', no: 'No', ttl: 60000, voice: q })
+    });
+    const out = num ? await wa.sendTo(num, text) : await wa.send(who, text);
+    send('working', out); return out;
+  } finally { operating = false; doing = ''; try { if (win) win.setContentProtection(false); } catch {} if (had) clipboard.writeText(had); }
 }
+let whatsappIo = stopped => { if (process.platform !== 'win32') throw new Error('Sending on WhatsApp works on Windows.'); return whatsappLib.windowsIo({ ps: actions.ps, S: screenOp.SCREEN_PS, combo: actions.comboToSendKeys, copy: t => clipboard.writeText(t), open: u => shell.openExternal(u), stopped }); };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), setWhatsappIo: f => { whatsappIo = f; } };
 // Notifications and messages (#59): what came in, and replies that only go after your OK.
 const inbox = notify.createInbox();
 const notifications = notify.createNotifications({
@@ -805,7 +819,7 @@ async function offerFace() {
 }
 // One reminder, one that comes back every day, which are set, and taking one off.
 const whenSaid = r => { const d = new Date(r.at), t = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); return r.repeat === 'daily' ? `every day at ${t}` : r.repeat === 'weekdays' ? `every weekday at ${t}` : r.repeat === 'weekly' ? `every ${d.toLocaleDateString('en-IN', { weekday: 'long' })} at ${t}` : `${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString('en-IN', { weekday: 'long' })} at ${t}`; };
-const remindMe = Object.assign((minutes, text, a = {}) => a.do ? `I'll do that ${whenSaid(reminders.add(minutes, text, a))}, sir.` : `I'll remind you ${whenSaid(reminders.add(minutes, text, a))}.`, {
+const remindMe = Object.assign((minutes, text, a = {}) => a.do ? (() => { const r = reminders.add(minutes, text, a), old = reminders.same(a.do, r.at).filter(x => x.id !== r.id); old.forEach(x => reminders.remove(x.id)); return `I'll do that ${whenSaid(r)}, sir.`; })() : `I'll remind you ${whenSaid(reminders.add(minutes, text, a))}.`, {
   list: () => { const l = reminders.list().slice(0, 6); return l.length ? `${l.length === 1 ? 'One reminder' : l.length + ' reminders'}: ${l.map(r => `${r.text}, ${whenSaid(r)}`).join('; ')}.` : 'No reminders are set, sir.'; },
   cancel: which => { const out = reminders.cancel(which); return out.length ? `${out.length === 1 ? `"${out[0].text}" is off.` : `${out.length} reminders are off.`}` : 'I have no reminder like that, sir.'; }
 });
@@ -1249,7 +1263,9 @@ function mouseGuard() {
 }
 let operating = false;
 // He takes the mouse back by voice, and hands it over again (26 Dec): what was left is remembered for half an hour.
-let handOver = false, leftOff = null, told = { at: 0, text: '', saying: false };
+const ASKS = /^(?:jarvis[, ]+)?(?:what(?:'s| is| are)? (?:you |happen|going on|taking)|what you|why (?:are you|you are|is it) (?:struggl|taking|so)|are you (?:there|doing)|is it (?:done|sent)|did you send)/i;
+const CHANGE = /^(?:jarvis[, ]+)?(?:no\b(?! worries| problem)|not (?:that|him|her|this)|wrong|leave (?:it|that)|stop\b|don'?t\b|i (?:have |already |just )*deleted|you(?:'re| are)? (?:sen[dt]|sending) (?:it )?to (?:the )?(?:wrong|different))/i;
+let doing = '', handOver = false, leftOff = null, told = { at: 0, text: '', saying: false };
 const TAKE = /^(?:(?:hey |ok(?:ay)? )?jarvis[,.!]? *)?(?:i(?:'ll| will) (?:take (?:it|over)(?: from here)?|do (?:it|this|the rest)(?: myself)?|handle (?:it|this)(?: from here)?)|let me (?:take over|do (?:it|this|the rest)(?: myself)?)|(?:give me|hands off) (?:the )?mouse|my turn)[.!]*$/i;
 const BACK_ON = /^(?:(?:hey |ok(?:ay)? )?jarvis[,.!]? *)?(?:carry on|continue|go on|you (?:can )?(?:take|do) (?:it|over|the rest)(?: (?:now|from here))?|take (?:it|over) (?:from here|again)|(?:it'?s )?your turn(?: now| again)?|finish (?:it|that|the rest))[.!]*$/i;
 // Says what he is doing while his hands are busy: short, never on top of himself, never in a background job.
@@ -1261,13 +1277,13 @@ function tellStep(text) {
 }
 async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn, askEach, how = '', before = [], maxSteps = 25 } = {}) {
   if (operating) throw new Error("I'm already working in an app.");
-  operating = true; handOver = false; const stopWas = stopList;
+  operating = true; handOver = false; doing = String(goal).slice(0, 120); const stopWas = stopList;
   if (!how && more) how = handsLib.hint(more.hands.find(goal, app));   // he did this before, or was shown it
   const guard = scr || process.platform !== 'win32' ? null : mouseGuard();
   try {
     if (guard) guard.start();
     return await screenOp.operate({ goal, app }, {
-      how, before, maxSteps, tell: tellStep, pause: () => hold.wait(), taken: () => handOver || (stopList && !stopWas && !(orders.getStore() || {}).job),
+      how, before, maxSteps, noSend: /whatsapp/i.test(app), tell: tellStep, pause: () => hold.wait(), taken: () => handOver || (stopList && !stopWas && !(orders.getStore() || {}).job),
       onEnd: ({ done, history }) => { if (done) { leftOff = null; if (!how && !before.length && more) more.hands.learn(goal, app, history); } else leftOff = { said: (orders.getStore() || {}).said || '', goal, app, how, history, maxSteps, at: Date.now() }; },
       screen: scr || realScreen(), guard, log, name: cfg.name, askEach: askEach ?? cfg.screenAskEach === true,   // one task, finished: only risky steps ask (he asked for this, Dec 24)
       logins: accounts.list('login').map(a => ({ label: a.label, user: (a.meta || {}).username || '', site: (a.meta || {}).site || '' })),
@@ -1276,7 +1292,7 @@ async function operateScreen(goal, app, { screen: scr, think, approve, yourTurn,
       approve: approve || ((text, short) => orderSays({ type: 'screen_step' }, short) ? true : ask({ title: 'NEEDS YOUR OK', text, yes: 'Allow', no: 'Stop', ttl: 180000, voice: `Shall I ${short}? Yes or no.` })),
       yourTurn: yourTurn || (text => ask({ title: 'YOUR TURN', text, yes: 'Done', no: 'Stop', ttl: 300000 }))
     });
-  } finally { operating = false; if (guard) guard.end(); }
+  } finally { operating = false; doing = ''; if (guard) guard.end(); }
 }
 if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), hiring, setHireThink: f => { hireThink = f; }, setHireBook: f => { hireBook = f; }, analyst, setDataThink: f => { dataThink = f; }, designStore, designer, setDesignThink: f => { designThink = f; }, copyStore, copywriter, setCopyThink: f => { copyThink = f; }, supportStore, support, inbox, setSupportThink: f => { supportThink = f; }, setSupportSend: f => { supportSend = f; }, taskStore, tasks, coder, leadStore, ledger, accountant, operateScreen, realScreen, siteAudit, twin, browseFor, files: fileClerk, execute: a => execute(a), browserWindow: () => browserWin };
 
@@ -1408,6 +1424,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (busy) {
     if (phase === 'thinking') { gen++; brains.cancel(); speech.stopSpeaking(); log('replaced by a newer request'); if (thinkingOn && !image) earlier = { text: thinkingOn.text, age: Date.now() - thinkingOn.at }; }
     else if (phase === 'telling') { gen++; speech.stopSpeaking(); log('he was only telling how it went: the new request goes first'); }
+    else if (voice && !guest && ASKS.test(text)) { send('heard', text); log('asked what he is doing'); await speech.speak(doing ? `I'm ${/^sending/.test(doing) ? doing : 'still on it: ' + doing}.` : "I'm still on it, sir."); return; }
+    else if (operating && !guest && !unsure && CHANGE.test(text)) {   // "I deleted it, send it to Sindhu": he drops what he was at and does this
+      stopList = true; speech.stopSpeaking(); queued = [{ text, force, image, voice, speaker, unsure }]; send('heard', text); send('working', 'Okay, changing that.'); log('dropped what he was doing for: ' + JSON.stringify(text.slice(0, 120))); return; }
     else { if (queued.length < 10) queued.push({ text, force, image, voice, speaker, unsure });   // every order, in turn, with who said it
       send('heard', text); send('working', 'Got it. Right after this.'); log('queued until the current task is done: ' + JSON.stringify(text.slice(0, 120))); return; }
   }

@@ -24,7 +24,7 @@ const TURNS = [
   ['Note this down: Astraconnect demo on Friday', ['note'], 'notes'],
   ['Check my email and tell me what is important', ['email_triage', 'email_search'], 'read email'],
   ['Reply to the latest mail from Ravi saying I will call him tomorrow', ['email_reply', 'email_send', 'email_draft'], 'reply to email (asks first)'],
-  ['Send a WhatsApp to Janu saying I am on my way', ['whatsapp_draft'], 'WhatsApp'],
+  ['Send a WhatsApp to Janu saying I am on my way', ['whatsapp_send', 'whatsapp_draft'], 'WhatsApp'],
   ['Any new notifications or messages on my phone?', ['notify_check'], 'notifications'],
   ['How are my GitHub repos doing?', ['github_overview'], 'GitHub'],
   ['Is my Azure website up?', ['azure_overview'], 'Azure'],

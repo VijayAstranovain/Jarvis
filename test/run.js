@@ -1293,6 +1293,46 @@ test('the brain sees what came in and how to reply', () => {
   const p = buildPrompt('reply to that saying on my way', { name: 'sir' }, { facts: [], history: [] }, { messages: 'N1 · WhatsApp · Janu: Coming?' });
   assert.ok(p.includes('N1 · WhatsApp · Janu') && p.includes('notify_reply'));
 });
+// 28 Dec: a message for his wife went to DKMS Foundation. A pretend WhatsApp that behaves like the real one.
+const WA = require('../src/whatsapp');
+const { fakeWhatsApp } = require('./fakewa');
+const HI = "Hi Sindhu madam, I'm Jarvis, Vijay sir's assistant on his PC. Nice to meet you!";
+atest('WhatsApp: the old search is cleared and the message reaches T O M, never the chat that was open', async () => {
+  const { w, io } = fakeWhatsApp({ chats: ['DKMS Foundation', 'T O M', 'T O M Office'], search: 'DKMS Foundation', open: 'DKMS Foundation' });
+  assert.equal(await WA.createWhatsApp({ io }).send('T O M', HI), 'Sent to T O M on WhatsApp.');
+  assert.deepEqual(w.sent, [['T O M', HI]]); assert.equal(w.search, 'T O M');
+  const b = fakeWhatsApp({ chats: ['DKMS Foundation', 'T O M'], open: 'DKMS Foundation' }); await WA.createWhatsApp({ io: b.io }).send('Tom', HI); assert.deepEqual(b.w.sent, [['T O M', HI]]);
+});
+atest('WhatsApp: anything unclear sends nothing at all', async () => {
+  const no = async (o, who, why, extra = {}) => { const f = fakeWhatsApp({ open: 'DKMS Foundation', chats: ['DKMS Foundation', 'T O M'], ...o }); await assert.rejects(WA.createWhatsApp({ io: f.io, ...extra }).send(who, HI), e => why.test(e.message) && /Nothing was sent/.test(e.message)); assert.deepEqual(f.w.sent, [], who); };
+  await no({ quirks: { blind: true } }, 'T O M', /can't read/);
+  await no({ quirks: { noFind: true, lost: true } }, 'Nobody Here', /no chat called/);
+  await no({ quirks: { dead: true } }, 'T O M', /isn't T O M/);
+  await no({ quirks: { header: 'DKMS Foundation' } }, 'T O M', /isn't T O M/);
+  await no({ quirks: { lost: true } }, 'T O M', /couldn't read my message/);
+  await no({ chats: ['Ravi', 'Ravi'] }, 'Ravi', /2 chats/);
+  await no({ quirks: { draft: 'half a note' } }, 'T O M', /Okay/);
+  const f = fakeWhatsApp({ open: 'DKMS Foundation', chats: ['T O M'] }); const go = WA.createWhatsApp({ io: f.io }).send('T O M', HI); f.w.stop = true; await assert.rejects(go, /stopped/); assert.deepEqual(f.w.sent, []);
+});
+atest('WhatsApp: a name heard a little wrong is asked about once, then known', async () => {
+  const names = {}, asked = [], f = fakeWhatsApp({ chats: ['DKMS Foundation', 'Siva Nikams'], open: 'DKMS Foundation' });
+  const wa = WA.createWhatsApp({ io: f.io, names, ask: async q => { asked.push(q); return true; } });
+  await wa.send('Siva Nicams', 'Please send the remaining data today'); assert.match(asked[0], /Siva Nikams. Is that the one/); await wa.send('Siva Nicams', 'Thank you'); assert.equal(asked.length, 1);
+  assert.deepEqual(f.w.sent.map(x => x[0]), ['Siva Nikams', 'Siva Nikams']);
+  const g = fakeWhatsApp({ chats: [] }); assert.match(await WA.createWhatsApp({ io: g.io }).sendTo('919848012345', 'Hello there'), /^Sent to 919848012345/);
+});
+atest('screen: only a window frame is not "seeing", and WhatsApp messages never leave through blind steps', async () => {
+  const did = [], steps = ['{"do":"keys","combo":"enter"}', '{"do":"text","text":"' + 'x'.repeat(60) + '"}', '{"do":"click","ref":1}']; let read = 0;
+  const scr = { focus: async () => {}, snapshot: async () => ({ title: 'WhatsApp', app: 'WhatsApp', items: [{ ref: 1, kind: 'menuitem', label: 'System' }] }), read: async () => { read++; return [{ text: 'Send', x: 1, y: 1 }]; }, keys: async k => did.push(k), text: async t => did.push(t), clickPx: async () => did.push('click'), settle: async () => {}, show: () => {} };
+  await require('../src/screen').operate({ goal: 'send hi', app: 'whatsapp' }, { screen: scr, think: async () => steps.shift(), approve: async () => true, noSend: true, askEach: false });
+  assert.deepEqual(did, []); assert.ok(read >= 1);
+});
+test('a corrected order for the same time takes the place of the first one', () => {
+  const R = require('../src/reminders').createReminders({ file: path.join(os.tmpdir(), 'rem' + Date.now() + '.json'), later: () => {} });
+  const say = n => R.add(60, 'Reminder', { do: `Send a WhatsApp message to Siva ${n} saying: Hi Siva, please send the remaining data today` }), a = say('Nicams'), b = say('Nikams');
+  assert.deepEqual(R.same(b.do, b.at).filter(x => x.id !== b.id).map(x => x.id), [a.id]); R.remove(a.id); assert.equal(R.list().length, 1);
+  assert.equal(R.same('Turn off the lights in the hall', b.at).length, 0);
+});
 atest('a WhatsApp reply is sent in the app itself; other apps via the clipboard', async () => {
   const box = N.createInbox(); box.add({ app: 'WhatsApp', title: 'Janu', body: 'Coming?' }); box.add({ app: 'Slack', title: 'Asha', body: 'Ping' });
   const did = [], n = N.createNotifications({ inbox: box, sendInApp: async (a, w, t) => { did.push(`${a} ${w} ${t}`); return 'Sent.'; }, openExternal: async u => did.push('open ' + u), copy: t => did.push('copy ' + t), openApp: async x => did.push('app ' + x) });

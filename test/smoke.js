@@ -717,6 +717,20 @@ public class SmokeForm : Form {
       ok(/^(Hmm|One second|Let me see|Mm)/.test(said[at0]) && said[at0 + 1] === 'Here it is.', 'while he thinks he makes a small sound, then answers (' + said.slice(at0).join(' | ') + ')');
       R.brain.think = async () => { R.brain.backup.onStandIn('claude-code', 'codex', 'usage limit reached'); return { say: 'Sure.', addressed: true, actions: [], remember: '' }; };
       await R.handle('and now', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle(); ok(said.includes("Claude has used up its limit, so I'm on ChatGPT for now."), 'another brain stepping in is told to him');
+      {   // 28 Dec: his wife's message went to the chat that was open. The whole way, from his words to the window, with a pretend WhatsApp.
+        const { fakeWhatsApp } = require('./fakewa'), me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } };
+        const order = { say: 'Sending it now.', addressed: true, actions: [{ type: 'whatsapp_send', to: 'T O M', text: 'Hi Sindhu madam, I am Jarvis' }], remember: '' };
+        const one = fakeWhatsApp({ chats: ['DKMS Foundation', 'T O M'], search: 'DKMS Foundation', open: 'DKMS Foundation' }); global.jarvisSmoke.setWhatsappIo(() => one.io);
+        R.brain.think = async () => order; await R.handle('send a WhatsApp to my wife and introduce yourself', me); await idle();
+        ok(JSON.stringify(one.w.sent) === JSON.stringify([['T O M', 'Hi Sindhu madam, I am Jarvis']]), 'WhatsApp: the message reached T O M and nobody else (' + JSON.stringify(one.w.sent) + ')');
+        // In the middle of it: "what are you doing?" is answered at once; "I deleted it" stops it.
+        const two = fakeWhatsApp({ chats: ['DKMS Foundation', 'T O M'], open: 'DKMS Foundation' }); two.io.wait = () => wait(500);
+        global.jarvisSmoke.setWhatsappIo(stopped => ({ ...two.io, stopped })); const from = said.length;
+        const run = R.handle('send a WhatsApp to my wife again please', me); await wait(900);
+        await R.handle('What you are doing?', me); ok(said.slice(from).some(x => /sending your message to T O M/.test(x)), 'asked what he is doing while he works, he says it at once (' + said.slice(from).join(' | ') + ')');
+        R.brain.think = async () => ({ say: 'Okay.', addressed: true, actions: [], remember: '' });
+        await R.handle('No, leave it', me); await run; await idle(); ok(two.w.sent.length === 0, 'told to leave it, nothing goes out');
+      }
       Object.assign(R.speech, { transcribe: keep.transcribe, speak: keep.speak, hasWhisper: keep.hasWhisper }); Object.assign(R.voiceprints, { count: keep.count, identify: keep.identify }); R.brain.think = keep.think; R.set(old);
     }
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
