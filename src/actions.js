@@ -23,7 +23,7 @@ const CATALOG = {
   watch_video: { risky: false, fields: '{"url": "a YouTube link, or last for the video he just shared or opened", "question": "what he wants to know, if anything"} watches (reads) a YouTube video and tells him what it is about' },
   youtube:     { risky: false, fields: '{"query": "..."} opens YouTube results' },
   email_draft: { risky: false, fields: '{"to": "", "subject": "", "body": ""} opens a Gmail draft; the user presses send' },
-  whatsapp_send: { risky: false, fields: '{"to": "the name exactly as saved in his WhatsApp, or phone like 91XXXXXXXXXX", "text": "the finished message"} sends a WhatsApp message: he finds the chat, checks the name and sends it. Use this for every WhatsApp message, never operate_screen' },
+  whatsapp_send: { risky: true, fields: '{"to": "the name exactly as saved in his WhatsApp, or phone like 91XXXXXXXXXX", "text": "the finished message"} sends a WhatsApp message: he finds the chat, checks the name and sends it. Use this for every WhatsApp message, never operate_screen' },
   whatsapp_draft: { risky: false, fields: '{"to": "name, or phone like 91XXXXXXXXXX", "text": ""} only when he says "draft": opens a WhatsApp draft and he presses send' },
   type_text:   { risky: false, fields: '{"text": "..."} types into the focused window' },
   keys:        { risky: false, fields: '{"combo": "ctrl+s | alt+tab | win+d | enter"}' },
@@ -532,7 +532,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
       case 'whatsapp_draft': {
         // "Send Raj good morning" is sent, not left for him to press Send (27 Dec). Only the word "draft" leaves it open.
         const said = orderSaid();
-        if (sendInApp && a.to && String(a.text || '').trim() && said && !/\bdraft\b/i.test(said)) return sendInApp('whatsapp', a.to, String(a.text));
+        if (sendInApp && a.to && String(a.text || '').trim() && !/\bdraft\b/i.test(said) && require('./ordered').allows(said, { type: 'whatsapp_send', to: a.to })) return sendInApp('whatsapp', a.to, String(a.text));
         const phone = String(a.phone || (/^\+?[\d\s-]{8,}$/.test(String(a.to || '')) ? a.to : '')).replace(/\D/g, '');
         if (phone) { await openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(a.text || '')}`); return null; }
         await openExternal(`whatsapp://send?text=${encodeURIComponent(a.text || '')}`);

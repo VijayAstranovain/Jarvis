@@ -1327,6 +1327,12 @@ atest('screen: only a window frame is not "seeing", and WhatsApp messages never 
   await require('../src/screen').operate({ goal: 'send hi', app: 'whatsapp' }, { screen: scr, think: async () => steps.shift(), approve: async () => true, noSend: true, askEach: false });
   assert.deepEqual(did, []); assert.ok(read >= 1);
 });
+test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
+  const O = require('../src/ordered'), a = { type: 'whatsapp_send', to: 'T O M', text: 'Hi, I will pay you tomorrow' };
+  assert.equal(require('../src/actions').normalize([a])[0].risky, true);
+  for (const t of ['Can you send a text message to Tom saying hi. Introduce yourself.', 'WhatsApp my wife good night', 'You just send a message to Sindhu madam', 'I deleted it. No worries. Go ahead and send them.', 'Send a WhatsApp message to Siva Nikams saying: Hi Siva, data reminder', 'introduce yourself to my wife on WhatsApp']) assert.equal(O.allows(t, a), true, t);
+  for (const t of ['What is the latest message I got?', 'read my messages', 'should I send it?', "don't send it", '']) assert.equal(O.allows(t, a), false, t);
+});
 test('a corrected order for the same time takes the place of the first one', () => {
   const R = require('../src/reminders').createReminders({ file: path.join(os.tmpdir(), 'rem' + Date.now() + '.json'), later: () => {} });
   const say = n => R.add(60, 'Reminder', { do: `Send a WhatsApp message to Siva ${n} saying: Hi Siva, please send the remaining data today` }), a = say('Nicams'), b = say('Nikams');
