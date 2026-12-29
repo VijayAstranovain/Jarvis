@@ -17,6 +17,16 @@ function splitSentences(text, minLen = 12) {
   return out;
 }
 
+// The first piece he says is short, so his voice for it is ready in about half the time: a long sentence is cut at a
+// comma. Measured on two cores: "Your meeting with Ravi is at four," 0.6 s, the whole sentence 1.0 to 1.5 s.
+function speakParts(text) {
+  return splitSentences(text).flatMap((p, n) => {
+    const out = []; let rest = p;
+    while (rest.length > (n || out.length ? 110 : 45)) { const m = rest.slice(0, n || out.length ? 100 : 70).match(n || out.length ? /^.{40,}[,;:](?=\s)/ : /^.{12,}?[,;:](?=\s)/); if (!m || rest.length - m[0].length < 12) break; out.push(m[0]); rest = rest.slice(m[0].length).trim(); }
+    return out.concat(rest);
+  });
+}
+
 // The SAY line as far as it has been written (it may not have its newline yet).
 function partialSay(text) {
   const m = String(text || '').match(/SAY:[ \t]*([^\n]*)(\n?)/i);
@@ -71,4 +81,4 @@ function createLagTimer(log = () => {}, now = () => Date.now()) {
   };
 }
 
-module.exports = { splitSentences, partialSay, createSentenceStream, createLagTimer };
+module.exports = { speakParts, splitSentences, partialSay, createSentenceStream, createLagTimer };

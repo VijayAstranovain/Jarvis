@@ -508,7 +508,7 @@
     const ac = new AudioContext(), analyser = ac.createAnalyser(); analyser.fftSize = 512;
     ac.createMediaStreamSource(stream).connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
-    let own = 0, floor = null, peak = 0, voicedMs = 0;
+    let own = 0, floor = null, peak = 0, voicedMs = 0, soonSent = 0;
     const room = window.JarvisRoom.createRoom({ minBar: 0.004, ratio: 2.2 });
     const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
@@ -524,7 +524,9 @@
       const bar = Math.max(0.004, Math.min(0.018, (floor || 0.002) * 3), room.frame(rms, now));
       peak = Math.max(peak, own);
       const loud = own > bar;
-      if (loud) { voicedMs += dt; if (voicedMs > 150) spoke = true; quietSince = now; }
+      if (loud) { voicedMs += dt; if (voicedMs > 150) spoke = true; quietSince = now; if (soonSent === 1) { soonSent = 2; J.send('audio-more'); } }
+      // Probably finished: his words go to be worked out now; once per request, so the free hearing limit lasts.
+      if (spoke && !soonSent && now - quietSince > 550 && voicedMs > 400) { soonSent = 1; const at = quietSince; new Blob(chunks, { type: 'audio/webm' }).arrayBuffer().then(b => { if (soonSent === 1 && quietSince === at) J.send('audio-soon', new Uint8Array(b)); }).catch(() => {}); }
       if ((spoke && now - quietSince > 1200) || (!spoke && now - start > waitFor) || now - start > (noisy ? 12000 : 30000)) { clearInterval(check); rec.stop(); }
     }, 50);
     rec.onstop = async () => {

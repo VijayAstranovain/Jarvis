@@ -2,7 +2,7 @@
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const { synthesize, genderOf } = require('./voice');
-const { splitSentences } = require('./lag');
+const { splitSentences, speakParts } = require('./lag');
 const lang = require('./lang');
 const { order: hearingOrder } = require('./localhear');
 
@@ -55,6 +55,17 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     });
   }
 
+  // Voices made ahead: the small things he says all the time are kept, and an answer's first words are made while
+  // the "Hmm" before them still plays.
+  const kept = new Map(), ahead = new Map(), keyOf = (s, cfg) => `${cfg.voiceProvider || 'auto'}|${genderOf(cfg)}|${s}`;
+  const make = (s, cfg) => {
+    const k = keyOf(s, cfg); if (kept.has(k)) return Promise.resolve(kept.get(k));
+    const a = ahead.get(k); if (a) { ahead.delete(k); return a; } return synthesize(s, cfg, { log }).catch(e => e);
+  };
+  function prepare(text) { const cfg = getConfig(), s = player && cfg.speakReplies && !isQuiet() && speakParts(text)[0]; if (!s) return; const k = keyOf(s, cfg); if (kept.has(k) || ahead.has(k)) return; if (ahead.size > 6) ahead.clear(); ahead.set(k, synthesize(s, cfg, { log }).catch(e => e)); }
+  async function keep(list) { for (const s of list) { const cfg = getConfig(), k = keyOf(s, cfg); if (!player || kept.has(k) || cfg.voiceProvider && !/^(auto|pc)$/.test(cfg.voiceProvider)) continue; const a = await synthesize(s, cfg, { log }).catch(() => null); if (a && a.bytes) { if (kept.size > 60) kept.clear(); kept.set(k, a); } } }   // free voice only: nothing paid is made ahead
+  const isKept = s => kept.has(keyOf(s, getConfig()));
+
   // Natural voice when one is set up (played in the overlay, which moves the mouth to it); Windows voice otherwise.
   // One sentence at a time: the next sentence's voice is made while this one plays, so the first word comes sooner.
   // Returns what was used: { provider, voice, fallback } (fallback: why the natural voice wasn't used).
@@ -68,16 +79,15 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     let started = false;
     const begin = () => { if (!started) { started = true; onStart && onStart(used); } };
     if (player) {
-      const parts = splitSentences(text);
-      const make = s => synthesize(s, cfg, { log }).catch(e => e);
-      let next = make(parts[0]), i = 0;
+      const parts = speakParts(text);
+      let next = make(parts[0], cfg), i = 0;
       for (; i < parts.length; i++) {
         saying = { id, parts, i };
         const audio = await next;
         if (id !== speakId) return used;                  // something newer started meanwhile
         if (!audio || audio instanceof Error) { if (audio) { used.fallback = audio.message; log('natural voice failed, using the Windows voice: ' + audio.message); } break; }
         if (i === 0) { used.provider = audio.provider; used.voice = audio.voice; }
-        next = i + 1 < parts.length ? make(parts[i + 1]) : null;
+        next = i + 1 < parts.length ? make(parts[i + 1], cfg) : null;
         begin();
         talking('natural');
         await player.play(audio);
@@ -262,7 +272,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     });
   }
 
-  return { speak, stopSpeaking, epoch: () => epoch, lastUnsaid: () => unsaid, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers, assistantOnMic: () => assistant };
+  return { prepare, keep, isKept, speak, stopSpeaking, epoch: () => epoch, lastUnsaid: () => unsaid, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers, assistantOnMic: () => assistant };
 }
 
 // The online hearing engines for this config, best first. purpose 'wake' never uses OpenAI (paid).

@@ -41,7 +41,7 @@ function createLocalVoice({ dir, log = () => {}, minBytes = 100e6, fetchImpl = (
     if (tts) return tts;
     if (!loading) {
       const s = sherpa(), m = {}; for (const [k, f] of Object.entries(FILES)) m[k] = path.join(home, f);
-      const config = { model: { supertonic: m, numThreads: 2, provider: 'cpu', debug: false }, maxNumSentences: 1 };
+      const config = { model: { supertonic: m, numThreads: Math.max(2, Math.min(4, Math.floor(require('os').cpus().length / 2))), provider: 'cpu', debug: false }, maxNumSentences: 1 };
       loading = (s.OfflineTts.createAsync ? s.OfflineTts.createAsync(config) : Promise.resolve(new s.OfflineTts(config))).then(t => (tts = t), e => { loading = null; throw e; });
     }
     return loading;
