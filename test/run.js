@@ -1492,7 +1492,7 @@ atest('YouTube without any key: the channel by its name, its videos with views, 
 test('a promise to someone is not an order to Jarvis', () => {
   const O = require('../src/ordered'), w = { type: 'whatsapp_send', to: 'Ravi', text: 'x' }, m = { type: 'email_send', to: 'r@x.in' };
   for (const s of ['haan Ravi, I will send you the file after lunch, bye', "yeah mom I'll send it tomorrow", 'I am sending it now, Ravi', 'I have already sent the message', "we'll mail Ravi later", 'she will message Sindhu']) { assert.equal(O.allows(s, w), false, s); assert.equal(O.allows(s, m), false, s); }
-  for (const s of ['Tell Ravi I will send the file after lunch', 'send Ravi a message that I will send it tomorrow', 'I want you to send a WhatsApp to Ravi', 'can you send Ravi the file', 'message Ravi saying I am coming', 'you just send a message to Sindhu madam']) assert.equal(O.allows(s, w), true, s);
+  for (const s of ['Tell Ravi I will send the file after lunch', 'send Ravi a message that I will send it tomorrow', 'I want you to send a WhatsApp to Ravi', 'can you send Ravi the file', 'message Ravi saying I am coming', 'you just send a message to Sindhu madam', 'I will send the file and you message Ravi', "I'll send it later, tell Ravi that", 'I am telling you send a message to Ravi', 'you can send it to Ravi now']) assert.equal(O.allows(s, w), true, s);
   assert.equal(O.allows("I'll delete it later", { type: 'file_delete', ref: 'D1' }), false); assert.equal(O.allows('delete that file', { type: 'file_delete', ref: 'D1' }), true);
 });
 test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
