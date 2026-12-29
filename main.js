@@ -394,7 +394,7 @@ let supportSend = async (t, text) => {
 };
 const support = supportLib.createSupportActions({
   store: supportStore, think: p => supportThink(p), sendReply: (t, text) => supportSend(t, text),
-  messages: async () => supportLib.gather({ inbox: inbox.list(), mail: await hub.unreadMail({ hours: 48 }).catch(e => { log('support mail: ' + e.message); return hub.lastMail; }) }),
+  messages: async () => supportLib.gather({ inbox: inbox.list(), mail: (await hub.unreadMail({ hours: 48 }).catch(e => { log('support mail: ' + e.message); return hub.lastMail; })).filter(m => !nightMail.has(m.messageId)) }),
   twin: () => twin.context(cfg.name), name: () => cfg.name || 'sir', company: () => cfg.reportCompany || '', handoff: () => cfg.supportHandoff || ''
 });
 async function learnMe(text = '') {
@@ -762,6 +762,53 @@ const initiative = require('./src/initiative').createInitiative({
 events.on(e => initiative.message(e));
 if (!process.env.JARVIS_SMOKE) setInterval(() => initiative.tick().catch(e => log('initiative: ' + e.message)), 3 * 60000);
 if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), initiative, events };
+// The night's mail, read and answered in drafts, ready at six (src/nightmail.js).
+const nightMail = require('./src/nightmail').createNightMail({
+  file: path.join(store.dir, 'nightmail.json'), log, cfg: () => cfg, setCfg: p => { cfg = { ...cfg, ...p }; store.save(cfg); },
+  has: () => accounts.list('email').length > 0, boxes: () => accounts.list('email').length, // A client mail that already has an answer drafted or sent from his support notes (S1, S2 …) is left to those: one mail, one answer.
+  mails: async ({ since }) => { const r = await hub.mailSince(since), taken = new Set(supportStore.list().filter(x => /^(draft|sent)$/.test(x.status) && x.route).map(x => x.route.messageId).filter(Boolean)); return { ...r, list: r.list.filter(m => !taken.has(m.messageId)) }; },
+  think: p => brain.complete(p, cfg, { maxTokens: 4000, timeoutMs: 240000 }),
+  context: () => ({ about: twin.context(cfg.name), facts: supportStore.notes() }),
+  saveDraft: (m, t) => hub.draftReply(m, t), draftThere: (m, x) => hub.draftThere(m, x), dropDraft: (m, x) => hub.dropDraft(m, x), reply: (m, t) => hub.replyTo(m, t),
+  ask: o => ask({ ...o, yes: 'Send', no: 'Keep it', ttl: 5 * 60000, onTimeout: null }),
+  free: async () => {   // six is his own time for it, so the night rule doesn't hold it back; he has to be at the PC or reachable on his phone
+    if (busy || voiceAsk || sleeping || operating || hold.active() || quiet() || briefingNow || curState !== 'idle') return false;
+    if (awayNow()) return true; if (process.env.JARVIS_SMOKE) return true;
+    if (powerMonitor.getSystemIdleTime() > 600 && !(watching() && lastSeen.present)) return false;   // nobody there: kept till he sits down
+    await whoIsHere(); return mayTalk({ urgent: true, private: true }).speak;
+  },
+  tell: async t => { memory.history.push({ role: 'jarvis', text: t }); if (awayNow()) telegram.reply(t); send('alert', { title: 'Your mail this morning', detail: t, level: 'green' }); await say(t); }
+});
+if (!process.env.JARVIS_SMOKE) setInterval(() => nightMail.tick().catch(e => log('night mail: ' + e.message)), 60000);
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), nightMail };
+// He sets himself up: connects things, changes his own settings, finds what he can alone (src/selfsetup.js).
+const selfsetupLib = require('./src/selfsetup');
+let applySettings = () => { throw new Error('I am still starting'); };   // set by the settings window's own handler below: one way to change a setting
+const cap = s => s && s[0].toUpperCase() + s.slice(1);
+const setupFile = () => path.join(store.dir, 'selfsetup.json');
+const pageText = async u => { const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', 'accept-language': 'en' }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(`YouTube answered ${r.status}`); return r.text(); };
+const selfSetup = selfsetupLib.createSelfSetup({
+  cfg: () => cfg, log, apply: p => { const mine = {}, rest = {}; for (const [k, v] of Object.entries(p)) (k in SETTING_TYPES || SECRET_KEYS.includes(k) || k === 'startWithWindows' ? mine : rest)[k] = v; if (Object.keys(rest).length) { cfg = { ...cfg, ...rest }; store.save(cfg); } if (Object.keys(mine).length) applySettings(mine); },
+  open: u => shell.openExternal(u), clip: { read: () => clipboard.readText(), clear: t => { if (clipboard.readText() === t) clipboard.clear(); } },
+  hasAccount: t => accounts.list(t).length > 0,
+  addMail: async (email, secret) => { const p = accountsLib.MAIL_PRESETS.gmail, a = accounts.add({ type: 'email', label: email.split('@')[0], meta: { email, provider: 'gmail', imap: p.imap, smtp: p.smtp }, secret }), r = await testAccount(a); if (!r || !r.status || !r.status.ok) { accounts.remove(a.id); throw new Error((r && r.status && r.status.text) || 'the mailbox did not open'); } return `Done. ${email} is connected. I'll have its mail ready every morning.`; },
+  addAccount: async (kind, secret) => { const r = await services[kind].test(secret), first = kind === 'github' && !accounts.list('github').length; const a = accounts.add({ type: kind, label: kind === 'github' ? r.login : 'Hostinger', ...(kind === 'github' ? { meta: { login: r.login } } : {}), secret }); accounts.update(a.id, { status: { ok: true, text: 'Connected', at: Date.now() }, ...(first && !cfg.updateToken ? { forUpdates: true } : {}) }); return kind === 'github' ? `Done. GitHub is connected as ${r.login}.` : `Done. Hostinger is connected, with ${r.domains} domains.`; },
+  checkKey: async kind => {
+    if (kind === 'calendar') { const r = await calendar.check('today', cfg.name || 'sir'); return `Done. Your calendar is connected. ${r.text}`; }
+    if (kind === 'telegram') { await telegram.check(); return ''; }
+    const r = await fetch(kind === 'groq' ? 'https://api.groq.com/openai/v1/models' : 'https://openrouter.ai/api/v1/key', { headers: { authorization: `Bearer ${cfg[kind + 'ApiKey']}` }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('the key was refused'); return '';
+  },
+  pairLink: async () => { const me = await telegram.check(); return cfg.telegramPairCode ? `https://t.me/${me.username}?start=${cfg.telegramPairCode}` : ''; },
+  channel: n => socialLib.findChannel(n, { getText: pageText }), watchSite: v => initiative.set({ do: 'watch', what: v }),
+  sites: async () => { const out = []; for (const a of accounts.list('hostinger')) { try { const o = await services.hostinger.overview(accounts.secret(a.id)); if (Array.isArray(o.domains)) out.push(...o.domains.map(x => String(x.domain || '').toLowerCase()).filter(x => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(x))); } catch (e) { log('self setup: ' + e.message); } } return [...new Set(out)]; },
+  reach: async h => { const r = await fetch(`https://${h}/`, { redirect: 'follow', signal: AbortSignal.timeout(15000) }); return r.status < 400; },
+  ask: q => ask({ title: 'ARE YOU SURE?', text: q, yes: 'Yes', no: 'No', ttl: 60000, voice: q }),
+  free: async () => { if (busy || voiceAsk || sleeping || operating || hold.active() || quiet() || briefingNow || curState !== 'idle' || Date.now() - lastTalkAt < 20000) return false; await whoIsHere(); return mayTalk({ private: true }).speak && powerMonitor.getSystemIdleTime() < 300; },
+  tell: async t => { memory.history.push({ role: 'jarvis', text: t }); send('alert', { title: 'Jarvis', detail: t, level: 'green' }); await say(t); },
+  load: () => { try { return JSON.parse(fs.readFileSync(setupFile(), 'utf8')); } catch { return {}; } }, save: o => { try { fs.writeFileSync(setupFile(), JSON.stringify(o)); } catch (e) { log('self setup: ' + e.message); } }
+});
+if (!process.env.JARVIS_SMOKE) setTimeout(() => selfSetup.byHimself().catch(e => log('self setup: ' + e.message)), 90000);
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), selfSetup };
 // Reminders survive a restart and are said when he is free to talk (src/reminders.js).
 const reminders = require('./src/reminders').createReminders({
   file: path.join(store.dir, 'reminders.json'), log,
@@ -789,7 +836,7 @@ function faceFrames(n) {
 const ownerName = () => (faces.list().find(p => p.role === 'owner') || {}).name || voiceprints.owner() || '';
 const face = {
   async learn(name) {
-    if (cfg.camera === false) return 'The camera is off in Settings, so I can\'t see you.';
+    if (cfg.camera === false) return 'My camera is off, so I can\'t see you. Say turn on the camera.';
     const had = faces.list().find(p => p.role === 'owner');
     const who = String(name || ownerName() || 'Vijay').trim();
     // Someone else must not become "him" just by asking: when his face is known, it has to be his face again.
@@ -800,7 +847,7 @@ const face = {
     return `Got it. I know your face now, ${cfg.name}. ${cfg.presence ? "I'll know it's you when you sit down." : 'Turn on Watch for me and I\'ll know when you sit down.'}`;
   },
   async who() {
-    if (cfg.camera === false) return 'The camera is off in Settings, so I can\'t see you.';
+    if (cfg.camera === false) return 'My camera is off, so I can\'t see you. Say turn on the camera.';
     const frames = await faceFrames(2);
     let best = { faces: [] };
     for (const f of frames) { const r = await faces.whoIsThere(f.rgba, f.w, f.h); if (r.faces.filter(x => x.known).length > best.faces.filter(x => x.known).length || !best.faces.length) best = r; }
@@ -819,7 +866,7 @@ const face = {
 const voice = {
   learn() {
     const me = voiceprints.owner();
-    if (me) return `I already know your voice, ${cfg.name}. It's saved as ${me}. To record it again, open Settings, Who can talk.`;
+    if (me) return `I already know your voice, ${cfg.name}. It's saved as ${me}. Say learn my voice again to record it once more.`;
     openAccounts('voices');
     return "I've opened Who can talk. Press Record and read the three sentences, and I'll know your voice.";
   },
@@ -890,7 +937,9 @@ const execute = actions.createExecutor({
   askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.by === 'usual' ? '' : `(from ${r.by}) `}${r.out}`; },
   inJob: () => Boolean((orders.getStore() || {}).job),
   background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
-  more: a => { if (a.type === 'initiative') { if ((orders.getStore() || {}).guest) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return initiative.set(a); } if ((orders.getStore() || {}).guest && !/^(point_at|live_make|live_change|live_open)$/.test(a.type)) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return more.run(a); },
+  more: a => {
+    if (/^(connect|whats_missing|set_self)$/.test(a.type)) { if ((orders.getStore() || {}).guest) throw new Error(`Only ${cfg.name || 'he'} can change that`); if (remoteTurn && a.type === 'connect' && !/you ?tube|channel|web|site/i.test(a.what || '')) throw new Error('That one needs you at the PC'); return a.type === 'connect' ? selfSetup.connect(a) : a.type === 'set_self' ? selfSetup.set(a) : selfSetup.missing(); }
+    if (/^morning_mail/.test(a.type)) { if ((orders.getStore() || {}).guest) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return a.type === 'morning_mail' ? nightMail.act(a) : nightMail.send(a); } if (a.type === 'initiative') { if ((orders.getStore() || {}).guest) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return initiative.set(a); } if ((orders.getStore() || {}).guest && !/^(point_at|live_make|live_change|live_open)$/.test(a.type)) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return more.run(a); },
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
@@ -1488,6 +1537,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
     };
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image || (unsure && otherAI) ? null : intents.match(text, cfg.wakeName);
+    // "Send the replies": the ones from the morning mail, when those are what he just heard about or the only ones there are.
+    if (quick && quick.actions.length === 1 && quick.actions[0].type === 'support_send' && quick.actions[0].ref === 'all' && nightMail.waiting().some(i => i.reply) && (Date.now() - nightMail.saidAt() < 30 * 60000 || !supportStore.open().some(x => x.status === 'draft'))) quick.actions = actions.normalize([{ type: 'morning_mail_send', who: 'all' }]);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
     const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, { self: aboutSelf(guest, speaker), past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', beside: otherAI, meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: [mood.line(), require('./src/knobs').humourLine(cfg.humour)].filter(Boolean).join(' ') },
       { live, log, onSay });
@@ -1524,12 +1575,16 @@ async function handle(text, { force = false, image = null, voice = false, speake
       send('step', { label: actions.describe(a), status: 'running' });
       try {
         const out = await orders.run(order, () => execute(a));
+        if (a.type === 'calendar_check' && out === calendarLib.NOT_CONNECTED) throw new Error(out);   // then he connects it, below
         send('step', { label: actions.describe(a), status: 'done', detail: a.type === 'look' ? '' : (out || '') });
         outcomes.push({ a, status: 'done', out });
       } catch (e) {
         send('step', { label: actions.describe(a), status: 'failed', detail: e.message });
         log(`action ${a.type} failed: ${e.message}`);
-        outcomes.push({ a, status: 'failed', error: e });
+        // Something isn't connected: he starts connecting it, instead of sending him to a settings page.
+        const need = guest || remoteTurn || later ? '' : selfsetupLib.needFor(e);
+        const fix = need && !outcomes.some(o => o.fixing) ? await selfSetup.connect({ what: need }).catch(x => { log('connect: ' + x.message); return ''; }) : '';
+        outcomes.push(fix ? { a, status: 'done', fixing: true, out: `${cap(selfsetupLib.THINGS[need].name)} isn't connected yet, so let's do it now. ${fix}` } : { a, status: 'failed', error: e });
       }
     }
     await speaking;
@@ -2028,7 +2083,7 @@ async function wakeClip(s) {
     setState('listening'); send('record', { followUp: true });
   }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), talkRig: { onWakeClip, talk, speech, voiceprints, wakeArm, brain, handle, state: () => curState, busy: () => busy, set: p => { const old = {}; for (const k of Object.keys(p)) old[k] = cfg[k]; cfg = { ...cfg, ...p }; return old; }, beside: v => { otherAI = v; } } };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), talkRig: { onWakeClip, talk, speech, voiceprints, wakeArm, brain, hub, accounts, handle, state: () => curState, busy: () => busy, set: p => { const old = {}; for (const k of Object.keys(p)) old[k] = cfg[k]; cfg = { ...cfg, ...p }; return old; }, beside: v => { otherAI = v; } } };
 // Whose voice a wake clip is (#5): only approved voices can call him.
 async function whoClip(pcm) {
   if (!voiceprints.count() || cfg.voiceLock === false) return { known: true, open: true };
@@ -2356,7 +2411,7 @@ function setupAccountsIpc() {
       home: { ...homeDevices(), ha: Boolean(cfg.homeAssistantUrl) },
       people: (memory.people || []).map(p => ({ name: p.name, relation: p.relation || '', voice: voiceprints.list().some(v => v.name.toLowerCase() === p.name.toLowerCase()) })) };
   });
-  h('saveConfig', patch => {
+  h('saveConfig', applySettings = patch => {
     const next = { ...cfg };
     for (const [k, v] of Object.entries(patch)) {
       if (k === 'startWithWindows') { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(v) }); continue; }

@@ -54,6 +54,11 @@ const CATALOG = {
   live_open:   { risky: false, fields: '{"ref": "V2, or empty for the last one"} opens a live page you made before' },
   recording_notes: { risky: false, fields: '{"file": "words from its name, D2, or empty for the newest recording", "question": "what he wants from it"} listens to a recording on his PC (sales call, meeting, voice memo, video) and tells him what matters, with notes' },
   site_study:  { risky: false, fields: '{"url": "the website", "question": ""} takes a website apart to learn from it: how it is built, its parts, colours, tools, why it works' },
+  connect:     { risky: false, fields: '{"what": "calendar | email | phone | youtube | github | hostinger | groq | openrouter | website", "value": "the mail address, channel name or website, if he said it"} connects something for him: you open the exact page and take the key yourself. Never send him to Settings. Also his answer when you asked which address or channel' },
+  whats_missing: { risky: false, fields: '{} what is not connected yet ("what do you still need?", "set yourself up")' },
+  set_self:    { risky: false, fields: '{"setting": "name | wakeName | voiceGender | language | humour | speakReplies | showCards | interruptByVoice | clap | camera | presence | greetOnReturn | sceneTalk | notifications | speakNotifications | notifyApps | quietOnCalls | offerNotesOnCalls | morningBriefing | briefingTime | meetingWarnMinutes | meetingPrepMinutes | narrateSteps | initiative | waitingHours | nightMail | nightMailTime | backupBrains | followUp | startWithWindows | voiceLock | voiceApprove | askBeforeRisky | redactSecrets", "to": "on | off | a number | 06:30 | text"} changes any of your own settings when he says so (wakeName = the name he calls you, presence = watch for me)' },
+  morning_mail: { risky: false, fields: '{"do": "report | now | read | on | off | time", "who": "whose reply, for read", "at": "06:30"} the mail that came in overnight and the replies you already wrote for him ("what came in overnight?", "read me the reply to Ravi", "have my mail ready at six thirty")' },
+  morning_mail_send: { risky: true, fields: '{"who": "whose, or all"} sends the replies you wrote overnight; one he has not heard is read to him first' },
   initiative:  { risky: false, fields: '{"do": "list | mute | unmute | off | on | watch | unwatch", "what": "a person, or websites | messages | leads | follow-ups | videos, or a website address"} what you notice and bring to him by yourself: list = "what needs me?", "who is waiting for me?"; mute = "stop telling me about Ravi"; watch = "keep an eye on astranovain.com"' },
   set_voice:   { risky: false, fields: '{"to": "male | female | free | sarvam | elevenlabs | openai"} changes how you sound, when he says so ("use a female voice", "use the free voice")' },
   set_brain:   { risky: false, fields: '{"to": "claude | chatgpt | groq | openrouter | local, plus the model or version if he names one: claude opus 5.6"} changes which AI you think with, when he says so' },
@@ -337,6 +342,11 @@ function describe(a) {
     case 'live_open': return 'Open the live page';
     case 'recording_notes': return `Go through ${a.file ? String(a.file).slice(0, 60) : 'the newest recording'}`;
     case 'site_study': return `Take ${String(a.url || 'the website').slice(0, 80)} apart`;
+    case 'connect': return `Connect ${a.what || 'it'}`;
+    case 'whats_missing': return 'See what is still missing';
+    case 'set_self': return `Change ${a.setting || 'a setting'}${a.to ? ' to ' + String(a.to).slice(0, 40) : ''}`;
+    case 'morning_mail': return `Your night mail: ${String(a.do || 'report')}`;
+    case 'morning_mail_send': return `Send the reply you wrote to ${a.who || 'everyone'}`;
     case 'initiative': return `Keep an eye on things: ${String(a.do || 'list')}${a.what ? ' ' + String(a.what).slice(0, 40) : ''}`;
     case 'set_voice': return `Change my voice: ${String(a.to || '').slice(0, 20)}`;
     case 'set_brain': return `Think with ${String(a.to || 'another brain').slice(0, 30)}`;
@@ -419,7 +429,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
       case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
       case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
-      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'initiative': case 'set_voice': case 'set_brain': case 'set_humour': case 'set_narrate':
+      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'connect': case 'whats_missing': case 'set_self': case 'morning_mail': case 'morning_mail_send': case 'initiative': case 'set_voice': case 'set_brain': case 'set_humour': case 'set_narrate':
         if (!more) throw new Error('That is not available here.'); return more(a);
       case 'azure_access': return needHub().azureAccess(a);
       case 'azure_credits': return needHub().azureCredits(a);

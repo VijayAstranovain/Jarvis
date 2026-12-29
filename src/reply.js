@@ -80,12 +80,13 @@ const PLAIN = [
   [/ENOENT|not recognized as|cannot find|command not found|is not installed/i, "it isn't installed or I couldn't find it"],
   [/ETIMEDOUT|timed? ?out|took too long|AbortError|aborted/i, 'it took too long'],
   [/ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|fetch failed|network|offline/i, "I couldn't reach the internet or the service"],
-  [/\b(401|403)\b|unauthori[sz]ed|forbidden|invalid (api )?key|bad credentials/i, 'the sign-in or key was refused; check it in Settings'],
+  [/\b(401|403)\b|unauthori[sz]ed|forbidden|invalid (api )?key|bad credentials/i, 'the sign-in or key was refused; say connect and its name, and I will renew it'],
   [/\b429\b|rate.?limit|too many requests|quota/i, 'the service is busy; try again in a minute'],
   [/EACCES|EPERM|access is denied|permission/i, 'Windows refused permission']
 ];
 function reason(e) {
-  const full = String((e && e.message) || e || '');
+  // He is never sent to a settings page: what he can say instead is in src/selfsetup.js.
+  const full = String((e && e.message) || e || '').replace(/[^.!?]*\bSettings\b(?:\s*›\s*[\w &]+(?:\s*›\s*[\w &]+)*|,\s*[\w &]+)?[^.!?]*[.!?]?/g, ' Just tell me it and I will set it.').trim();
   for (const [re, plain] of PLAIN) if (re.test(full)) return plain;
   const m = full.replace(/^(?:\w*Error:\s*)+/, '').split(/\n|(?<=\.)\s/)[0].trim();
   return m.length > 110 ? m.slice(0, 107).replace(/\s+\S*$/, '') + '…' : m;

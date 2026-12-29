@@ -93,7 +93,7 @@ function createVoiceLearner({ enroll, isOwner = () => false, log = () => {}, now
         return { say: `Got it, ${name}. I'll know your voice from now on.`, listen: false, learned: name };
       } catch (e) {
         log(`people: could not learn ${name}'s voice: ${e.message}`);
-        return { say: `I couldn't learn your voice this time, ${name}. It can be added in Settings, Who can talk.`, listen: false };
+        return { say: `I couldn't learn your voice this time, ${name}. Say learn my voice and we'll try again.`, listen: false };
       }
     },
     // Nothing was heard after a question.

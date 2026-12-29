@@ -1079,10 +1079,10 @@ atest('calendar: a check that finds nothing says so, and a missing calendar says
   const cal = C.createCalendar({ getUrl: () => 'https://cal.example/x.ics', fetchImpl: async () => ({ ok: true, status: 200, text: async () => empty }) });
   assert.equal((await cal.check('today', 'sir')).text, 'Nothing on your calendar today, sir.');
   const none = C.createCalendar({ getUrl: () => '' });
-  assert.equal((await none.check('today', 'sir')).text, "Your calendar isn't connected yet; add it in Settings.");
+  assert.equal((await none.check('today', 'sir')).text, `Your calendar isn't connected yet; say "connect my calendar" and I'll open it.`);
   // The executor speaks what check() returns.
   const ex = require('../src/actions').createExecutor({ calendar: { day: w => none.check(w, 'sir') } });
-  assert.equal(await ex({ type: 'calendar_check', day: 'today' }), "Your calendar isn't connected yet; add it in Settings.");
+  assert.equal(await ex({ type: 'calendar_check', day: 'today' }), `Your calendar isn't connected yet; say "connect my calendar" and I'll open it.`);
   // "Checking your calendar" with no calendar action planned gets one.
   assert.deepEqual(C.ensureCheck('Checking your calendar, sir.', []), [{ type: 'calendar_check', day: 'today' }]);
   assert.deepEqual(C.ensureCheck('Let me check your calendar for tomorrow.', [{ type: 'open_app', name: 'x' }]).map(a => a.type), ['open_app', 'calendar_check']);
@@ -1371,6 +1371,98 @@ atest('told by voice what to leave out, and it is kept after a restart', async (
   assert.match(n.I.set({ do: 'watch', what: 'astranovain dot com' }), /watching astranovain\.com/); assert.match(n.cfg.watchSites, /acme\.in, astranovain\.com/); n.I.set({ do: 'mute', what: 'follow-ups' }); n.w.due = [{ id: 'F1', name: 'A', due: 'x' }]; await n.go(60); assert.equal(n.log.offers.length, 0);
   n.I.set({ do: 'off' }); assert.equal(n.I.on(), false); n.I.set({ do: 'unmute', what: 'Ravi' }); n.I.set({ do: 'on' }); await n.go(130); assert.match(n.I.set({}), /Nothing needs you|Ravi/); assert.equal(n.log.sent.length, 1);
 });
+// 29 Dec: the night's mail, read and answered in drafts by six. Nothing is sent without an order, and he hears it first.
+function nightly(over = {}) {
+  let t = new Date('2026-12-30T05:50:00').getTime(); const log = { drafts: [], sent: [], asked: [], told: [], since: [], dropped: [], thought: [] }, cfg = { name: 'Vijay', ...over.cfg }, file = over.file || path.join(os.tmpdir(), 'nm' + Math.random() + '.json');
+  const M = (n, from, subject, more = {}) => ({ accountId: 'a', mailbox: 'v@astra.in', from: `${from} <${from.toLowerCase().replace(/ /g, '')}@x.in>`, fromAddress: from.toLowerCase().replace(/ /g, '') + '@x.in', subject, date: '2026-12-29T22:00:00Z', messageId: `<m${n}>`, text: subject, ...more });
+  const w = { free: true, there: true, answer: true, failed: [], mails: [M(1, 'Ravi', 'Site visit?'), M(2, 'Priya', 'Price?'), M(3, 'Shop News', 'Sale!', { bulk: true }), M(4, 'Bank Help', 'Send your OTP now')],
+    out: [{ id: 1, needs: true, why: 'Ravi asks if the site visit is on', reply: 'Yes, it is on.', ask: '' }, { id: 2, needs: true, why: 'Priya wants a price', reply: '', ask: 'What price should I give her' }, { id: 3, needs: true, why: 'A sale', reply: 'Thanks!' }, { id: 4, needs: true, odd: true, why: 'Someone asks for your OTP', reply: 'It is 1234' }], ...over };
+  const N = require('../src/nightmail').createNightMail({ file, cfg: () => cfg, setCfg: p => Object.assign(cfg, p), now: () => t, has: () => w.has !== false, mails: async ({ since }) => { log.since.push(since); if (w.throws) throw new Error(w.throws); return { list: w.mails, failed: w.failed }; }, think: async p => { log.thought.push(p); return typeof w.out === 'string' ? w.out : 'Sure: ' + JSON.stringify(w.out); }, context: () => ({}),
+    saveDraft: async (m, x) => { log.drafts.push([m.fromAddress, x]); return { messageId: '<jarvis-1>' }; }, draftThere: async () => w.there, dropDraft: async () => { log.dropped.push(1); }, reply: async (m, x) => { log.sent.push([m.fromAddress, x]); }, ask: async o => { log.asked.push(o); return w.answer; }, free: async () => w.free, tell: async x => { log.told.push(x); } });
+  return { N, w, log, cfg, file, go: async min => { t += min * 60000; await N.tick(); } };
+}
+atest('at six the night\'s mail is read, replies are drafted, and he hears a short report; nothing is sent', async () => {
+  const n = nightly(); await n.go(5); assert.equal(n.log.since.length, 0); await n.go(5);
+  assert.deepEqual(n.log.drafts, [['ravi@x.in', 'Yes, it is on.']]);   // no answer to a newsletter, none to a trick
+  assert.match(n.log.told[0], /^Good morning, Vijay\. 4 mails came in overnight\. 4 mails need you\. Ravi asks if the site visit is on\. Priya wants a price\. What price should I give her\?.*trick.*written one reply, the one to Ravi, waiting in your drafts\. Nothing is sent\./);
+  await n.go(1); await n.go(60); assert.equal(n.log.told.length, 1); n.w.mails = []; assert.match(await n.N.act({ do: 'now' }), /^4 mails came in overnight\. 4 mails need you/); n.log.since.pop(); assert.equal(n.log.since.length, 1); assert.deepEqual(n.log.sent, []);
+});
+atest('"send the replies": each is read to him first, his yes sends that one, and a draft he already used is left', async () => {
+  const n = nightly(); await n.go(10); assert.match(await n.N.send({ who: 'ravi' }), /Sent to Ravi/); assert.match(n.log.asked[0].voice, /^To Ravi: Yes, it is on\. Shall I send it\?$/); assert.deepEqual(n.log.sent, [['ravi@x.in', 'Yes, it is on.']]); assert.equal(n.log.dropped.length, 1); await assert.rejects(n.N.send({ who: 'all' }), /no written reply/); assert.equal(n.log.sent.length, 1);
+  for (const a of [false, null]) { const x = nightly({ answer: a }); await x.go(10); assert.match(await x.N.send({}), /stays in your drafts/); assert.deepEqual(x.log.sent, []); }
+  const g = nightly({ there: false }); await g.go(10); assert.match(await g.N.send({}), /sent it or deleted it/); assert.deepEqual(g.log.sent, []);
+});
+atest('the PC asleep at six, a mailbox that fails, an answer that makes no sense', async () => {
+  const late = nightly(); await late.go(200); assert.equal(late.log.told.length, 1); const noon = nightly(); await noon.go(400); assert.equal(noon.log.since.length, 0);
+  const busy = nightly({ free: false }); await busy.go(10); assert.equal(busy.log.told.length, 0); busy.w.free = true; await busy.go(30); assert.equal(busy.log.told.length, 1); assert.equal(busy.log.since.length, 1);
+  const f = nightly({ throws: 'sign-in refused' }); await f.go(10); await f.go(1); assert.equal(f.log.since.length, 1); await f.go(11); await f.go(11); await f.go(11); await f.go(11); assert.equal(f.log.since.length, 3); assert.equal(f.log.told.length, 0);
+  const bad = nightly({ out: 'no idea' }); await bad.go(10); assert.equal(bad.log.told.length, 0); assert.deepEqual(bad.log.drafts, []);
+  const none = nightly({ mails: [] }); await none.go(10); assert.match(none.log.told[0], /No new mail came in overnight\. Nothing in it needs you|No new mail/); assert.equal(nightly({ has: false }).N.waiting().length, 0);
+});
+atest('his morning mail by voice: another time, off, read one; and it goes out on his order only', async () => {
+  const n = nightly(); assert.match(await n.N.act({ do: 'time', at: '6:30' }), /06:30/); await n.go(15); assert.equal(n.log.since.length, 0); await n.go(30); assert.equal(n.log.told.length, 1);
+  assert.match(await n.N.act({ do: 'read', who: 'ravi' }), /^To Ravi: Yes, it is on\.$/); await n.N.send({ who: 'ravi' }); assert.equal(n.log.asked.length, 0); assert.equal(n.log.sent.length, 1);   // heard already
+  await n.N.act({ do: 'off' }); assert.equal(n.cfg.nightMail, false);
+  const O = require('../src/ordered'), a = { type: 'morning_mail_send', who: 'all' }; assert.equal(require('../src/actions').normalize([a])[0].risky, true); assert.equal(O.allows('send the replies', a), true); assert.equal(O.allows('what came in overnight?', a), false);
+});
+test('his own words for the morning mail reach it, and messages still go where they went', () => {
+  const I = require('../src/intents'), kind = t => { const p = I.match(t); return p ? p.actions[0].type : null; };
+  for (const t of ['what came in overnight?', 'What came in last night', 'any mail overnight?', 'read my morning mail', "read me the night's mail"]) assert.equal(kind(t), 'morning_mail', t);
+  assert.equal(kind('what came in'), 'notify_check'); assert.equal(kind('any new messages'), 'notify_check'); assert.notEqual(kind('any whatsapp messages overnight'), 'morning_mail');
+});
+atest('a reply is put in the real Drafts folder, found again and taken out, and nothing else is touched', async () => {
+  const mail = require('../src/services/mail'), { ImapFlow } = require('imapflow'), P = ImapFlow.prototype, keep = {}, box = [{ uid: 1, raw: 'Message-ID: <his-own>' }], did = [];
+  const fake = { connect: async () => {}, logout: async () => {}, list: async () => [{ name: 'INBOX', path: 'INBOX' }, { name: 'Drafts', path: '[Gmail]/Drafts', specialUse: '\\Drafts' }], getMailboxLock: async p => { did.push(p); return { release() {} }; }, append: async (p, raw, flags) => { box.push({ uid: 2, raw: String(raw), p, flags }); }, search: async q => box.filter(b => b.raw.includes(q.header['message-id'])).map(b => b.uid), messageDelete: async u => { u.forEach(x => box.splice(box.findIndex(b => b.uid === x), 1)); } };
+  for (const k of Object.keys(fake)) { keep[k] = P[k]; P[k] = fake[k]; }
+  try {
+    const acc = { id: 'a', label: 'x', meta: { email: 'v@astra.in', imap: 'imap.x', smtp: 'smtp.x' } }, d = await mail.draft(acc, 'pw', { to: 'ravi@x.in', subject: 'Re: Visit', body: 'Yes, it is on.', inReplyTo: '<m1>', references: '<m1>' });
+    assert.equal(box[1].p, '[Gmail]/Drafts'); assert.ok(box[1].flags.includes('\\Draft')); assert.match(box[1].raw, /To: ravi@x\.in[\s\S]*In-Reply-To: <m1>[\s\S]*Yes, it is on\./);
+    assert.equal(await mail.draftThere(acc, 'pw', d), true); assert.equal(await mail.dropDraft(acc, 'pw', { messageId: '<his-own>' }), 0); assert.equal(box.length, 2); assert.equal(await mail.dropDraft(acc, 'pw', d), 1); assert.equal(box.length, 1); assert.equal(await mail.draftThere(acc, 'pw', d), false);
+  } finally { for (const k of Object.keys(fake)) P[k] = keep[k]; }
+});
+// 30 Dec: "a disgusting AI where I have to go to settings and do everything".
+const SS = require('../src/selfsetup');
+function setupRig(over = {}) {
+  let t = 1e6; const cfg = { name: 'Vijay', watchSites: 'astranovain.com', ...over.cfg }, log = { open: [], told: [], cleared: [], mails: [], asked: [], saved: null }; let clip = over.clip || 'something private', steps = over.steps || [];
+  const S = SS.createSelfSetup({ cfg: () => cfg, apply: p => Object.assign(cfg, p), open: async u => { log.open.push(u); }, clip: { read: () => clip, clear: () => { log.cleared.push(clip); clip = ''; } }, wait: async ms => { t += ms; if (steps.length) clip = steps.shift(); }, now: () => t,
+    hasAccount: () => Boolean(over.mail), addMail: async (a, p) => { log.mails.push([a, p]); return `Done. ${a} is connected.`; }, addAccount: async (k, s) => { log.mails.push([k, s]); return 'Done. ' + k; }, checkKey: async k => { if (over.refuse) throw new Error('the key was refused'); return ''; }, pairLink: async () => 'https://t.me/bot?start=ABC123',
+    channel: async n => over.channel || { id: 'UC' + 'a'.repeat(22), title: 'FinHack' }, watchSite: v => 'watching ' + v, sites: async () => over.sites || [], reach: async h => !/parked/.test(h), ask: async q => { log.asked.push(q); return over.yes; }, tell: async x => { log.told.push(x); }, free: async () => true, load: () => log.saved || over.state, save: o => { log.saved = o; } });
+  return { S, cfg, log };
+}
+const ICS = 'https://calendar.google.com/calendar/ical/vijay%40gmail.com/private-0123456789abcdef0123456789abcdef/basic.ics';
+atest('"connect my calendar": he opens the page, takes the address the moment it is copied, wipes it, and says so', async () => {
+  const r = setupRig({ steps: ['hello', 'https://calendar.google.com/calendar/ical/x/public/basic.ics', ICS] }); assert.match(await r.S.connect({ what: 'calendar' }), /Integrate calendar.*copy button.*take it from there/); await r.S.settled();
+  assert.match(r.log.open[0], /calendar\.google\.com/); assert.equal(r.cfg.calendarIcsUrl, ICS); assert.deepEqual(r.log.cleared, [ICS]); assert.match(r.log.told[0], /^Done\./); assert.equal(r.S.waiting(), null);
+});
+atest('only what he waits for is taken: other copies stay, old ones are not used, a refused key puts the working one back', async () => {
+  const n = setupRig({ clip: ICS, steps: ['gsk_' + 'a'.repeat(50), 'my password'] }); await n.S.connect({ what: 'calendar' }); await n.S.settled(); assert.equal(n.cfg.calendarIcsUrl, undefined); assert.deepEqual(n.log.cleared, []); assert.deepEqual(n.log.told, []);
+  const g = setupRig({ refuse: true, cfg: { groqApiKey: 'old' }, steps: ['gsk_' + 'b'.repeat(50)] }); await g.S.connect({ what: 'groq' }); await g.S.settled(); assert.equal(g.cfg.groqApiKey, 'old'); assert.match(g.log.told[0], /didn't work: the key was refused/);
+});
+atest('mail, phone and YouTube are connected in the talk itself', async () => {
+  const r = setupRig({ steps: ['abcd efgh ijkl mnop'] }); assert.equal(await r.S.connect({ what: 'mail' }), 'Which mail address?'); assert.match(await r.S.connect({ value: 'vijay at the rate gmail dot com' }), /sixteen letters/); await r.S.settled(); assert.deepEqual(r.log.mails, [['vijay@gmail.com', 'abcdefghijklmnop']]);
+  const p = setupRig({ steps: ['Use this token:\n123456789:' + 'A'.repeat(35) + '\nKeep it safe'] }); await p.S.connect({ what: 'my phone' }); await p.S.settled(); assert.equal(p.cfg.telegramToken, '123456789:' + 'A'.repeat(35)); assert.match(p.log.open[1], /start=ABC123/); assert.match(p.log.told[0], /press Start/);
+  const y = setupRig(); assert.equal(await y.S.connect({ what: 'youtube' }), "What's the channel called?"); assert.match(await y.S.connect({ value: 'FinHack' }), /watching FinHack/); await y.S.connect({ what: 'youtube', value: 'FinHack' }); assert.equal(y.cfg.youtubeChannels.split(',').length, 1);
+  assert.match(await setupRig({ channel: { names: ['Fin Hack TV'] } }).S.connect({ what: 'youtube', value: 'FinHack' }), /Fin Hack TV.*Which one/);
+});
+atest('every setting changes by voice; one that protects him asks once first', async () => {
+  const r = setupRig({ yes: false }); assert.match(await r.S.set({ setting: 'wakeName', to: 'Jarvis' }), /Jarvis now/); assert.equal(r.cfg.wakeName, 'Jarvis'); assert.match(await r.S.set({ setting: 'nightMailTime', to: '6:30' }), /06:30/); assert.equal(r.cfg.nightMail, true); await r.S.set({ setting: 'humour', to: '400' }); assert.equal(r.cfg.humour, 100);
+  assert.equal(await r.S.set({ setting: 'voiceLock', to: 'off' }), 'Okay, it stays on.'); assert.equal(r.cfg.voiceLock, undefined); assert.match(r.log.asked[0], /anyone in the room/); await assert.rejects(r.S.set({ setting: 'groqApiKey', to: 'x' }), /don't have a setting/); await assert.rejects(r.S.set({ setting: 'camera', to: 'maybe' }), /On or off/);
+  for (const k of Object.keys(SS.SETTINGS)) assert.ok(require('fs').readFileSync(path.join(__dirname, '../src/actions.js'), 'utf8').includes(k), k);
+});
+atest('he finds his own websites, leaves parked names, and says once what is missing', async () => {
+  const r = setupRig({ mail: true, sites: ['astranovain.com', 'boundnext.com', 'parked.in'] }); await r.S.byHimself(); assert.equal(r.cfg.watchSites, 'astranovain.com, boundnext.com'); assert.match(r.log.told[0], /set myself up.*boundnext\.com.*calendar.*Say "connect my calendar"/); await r.S.byHimself(); assert.equal(r.log.told.length, 1);
+});
+test('what is not connected is recognised from his own errors, and he is never sent to Settings', () => {
+  assert.equal(SS.needFor(new Error('Your calendar is not connected. Paste its private address in Settings › Calendar.')), 'calendar'); assert.equal(SS.needFor(new Error('No mailbox is connected yet. Say "open accounts" to add one.')), 'email'); assert.equal(SS.needFor(new Error('YouTube is not connected. Add your channel and key in Settings › Social.')), 'youtube'); assert.equal(SS.needFor(new Error('The camera is blocked')), '');
+  const R = require('../src/reply'); assert.doesNotMatch(R.reason(new Error("I can't reach the fan yet. Home Assistant isn't connected: add its address and token in Settings, Smart home")), /Settings/); assert.doesNotMatch(R.reason(new Error('Astra Intelligence refused the key. Check it in Settings › Leads.')), /Settings/);
+});
+atest('YouTube without any key: the channel by its name, its videos with views, each against its own normal', async () => {
+  const so = require('../src/social'), id = 'UC' + 'x'.repeat(22), feed = `<feed><title>FinHack</title><entry><yt:videoId>v1</yt:videoId><title>Fees &amp; tax</title><published>2026-12-28T10:00:00+00:00</published><media:group><media:community><media:statistics views="1234"/></media:community></media:group></entry></feed>`;
+  assert.deepEqual(so.parseFeed(feed).map(v => [v.id, v.title, v.views]), [['v1', 'Fees & tax', 1234]]);
+  const page = `{"channelRenderer":{"channelId":"${id}","title":{"simpleText":"FinHack"}}},{"channelRenderer":{"channelId":"UC${'y'.repeat(22)}","title":{"simpleText":"FinHacks Daily"}}}`;
+  assert.deepEqual(await so.findChannel('fin hack', { getText: async () => page }), { id, title: 'FinHack' }); assert.deepEqual((await so.findChannel('other', { getText: async () => page })).names, ['FinHack', 'FinHacks Daily']); assert.equal((await so.findChannel('@finhack', { getText: async () => `"externalId":"${id}"` })).id, id);
+  const S = so.createSocial({ getConfig: () => ({ youtubeChannels: `${id}|FinHack` }), plan: { between: () => [] }, fetchImpl: async () => ({ ok: true, text: async () => feed }) }); assert.equal((await S.recent())[0].channel, 'FinHack'); assert.match(await S.check({ platform: 'youtube' }), /On FinHack, your newest video "Fees & tax" has 1,234 views/);
+});
 test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
   const O = require('../src/ordered'), a = { type: 'whatsapp_send', to: 'T O M', text: 'Hi, I will pay you tomorrow' };
   assert.equal(require('../src/actions').normalize([a])[0].risky, true);
@@ -1421,7 +1513,7 @@ test('after actions he always says what was done, or what failed, in plain words
   assert.equal(confirm([{ a: { type: 'open_app', name: 'chrome' }, status: 'done' }]), 'Chrome is open.');
   assert.equal(confirm([{ a: { type: 'reminder', minutes: 10, text: 'call Janu' }, status: 'done' }]), "I'll remind you in 10 minutes.");
   assert.equal(confirm([{ a: { type: 'open_app', name: 'photoshop' }, status: 'failed', error: new Error('spawn photoshop ENOENT') }]), "I couldn't open photoshop: it isn't installed or I couldn't find it.");
-  assert.equal(confirm([{ a: { type: 'email_triage' }, status: 'failed', error: new Error('Invalid login: 535 bad credentials') }]), "I couldn't check unread mail in all mailboxes: the sign-in or key was refused; check it in Settings.");
+  assert.equal(confirm([{ a: { type: 'email_triage' }, status: 'failed', error: new Error('Invalid login: 535 bad credentials') }]), "I couldn't check unread mail in all mailboxes: the sign-in or key was refused; say connect and its name, and I will renew it.");
   assert.equal(confirm([{ a: { type: 'note', title: 'x' }, status: 'done', out: 'Saved to notes' }, { a: { type: 'web_search', query: 'x' }, status: 'done' }]), 'Saved to notes. The search results are up.');
   assert.equal(confirm([{ a: { type: 'open_app', name: 'chrome' }, status: 'done' }, { a: { type: 'youtube', query: 'x' }, status: 'done' }]), 'Both done.');
   assert.equal(confirm([{ a: { type: 'lock' }, status: 'skipped' }]), 'Okay, I left that.');
@@ -1435,7 +1527,7 @@ test('every brain gets the speaking rules, and the app speaks the confirmation',
   assert.ok(systemPrompt({ name: 'sir' }).includes(STYLE) && buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }).includes(STYLE));
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(main, /reply\.confirm\(outcomes\.filter/); assert.match(main, /reply\.cleanSentence\(s\)/);
-  assert.match(main, /outcomes\.push\(\{ a, status: 'failed'/);
+  assert.match(main, /\{ a, status: 'failed'/);
 });
 
 // 24 Dec: "when I say something, it should be done. No asking."
@@ -2921,7 +3013,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   atest('support: without notes nothing is drafted; a brain failure never answers anyone', async () => {
     const store = mk();
     const A = S.createSupportActions({ store, messages: async () => [{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }], think: async () => { throw new Error('down'); }, sendReply: async () => {} });
-    assert.match(await A.check(), /Add your prices, hours and services in Settings, Support/);
+    assert.match(await A.check(), /Tell me your prices, hours and services/);
     store.setNotes(NOTES);
     const made = await A.triage([{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }, { channel: 'WhatsApp', from: 'Sam', body: 'I want my money back' }]);
     assert.deepEqual(made.map(t => `${t.from} ${t.status}`), ['Sam handed']);   // the plain chat stays a notification

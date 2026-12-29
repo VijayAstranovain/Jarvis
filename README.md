@@ -158,6 +158,22 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **Hard ones come to you**: refunds, discounts, complaints, cancelling, payments, quotes, anything legal or urgent, and anything not in your notes. Add your own words under *Always hand these to me*.
 - *"Send S1"*, *"send the answers"*, or tap **Send** on the page: it asks first, then goes back the way the message came (in WhatsApp or a ready draft, mail as a reply). *"I'll handle S2"* takes one off the list.
 
+## No settings page: "Jarvis, connect my calendar"
+
+- **He connects things himself.** He opens the exact page; you copy one thing there; he takes it the moment it is copied, checks it, wipes it from the clipboard and tells you it works. Calendar, mail, phone (Telegram), GitHub, Hostinger, Groq, OpenRouter. He looks at the clipboard only while he waits for that one thing.
+- **YouTube needs no key any more:** *"my channel is FinHack"*. He reads its public list of newest videos and views.
+- **If something isn't connected when you need it**, he starts connecting it there and then.
+- **Every setting by voice:** *"call me boss"*, *"use a female voice"*, *"have my mail ready at six thirty"*, *"turn off the camera"*. The four that protect you ask for one yes before they are turned off.
+- After an update he finds your websites from your hosting himself and watches the ones that are open. *"What do you still need?"* tells what is missing.
+- Still on the page for now: Home Assistant, Facebook, the leads link and the security scanner.
+
+## Your mail, ready at six: "Jarvis, what came in overnight?"
+
+- Every morning at 06:00 (*"have my mail ready at six thirty"*) he reads what came into your connected mailboxes since the last time, decides what needs you, and writes the replies he can into that mailbox's own **Drafts** folder, so you see them on your phone too.
+- When you sit down he gives a short report: how many came, who needs you, what he wrote, and what he has to ask you. If the PC was off or asleep at six, he does it as soon as it wakes, until noon.
+- **Nothing is sent by itself.** *"Send the replies"*, *"send the reply to Ravi"*: he reads you each one first, then sends it. If you already sent or deleted the draft on your phone, he leaves it.
+- Newsletters and no-reply senders never get an answer. A mail that looks like a trick is pointed out and left alone. He never invents a price or a date.
+
 ## He notices by himself: "Jarvis, what needs me?"
 
 - Every few minutes he looks at who is still waiting for your answer on WhatsApp, follow-ups that are due, leads that answered you, your websites, and your new YouTube videos. He decides what matters, prepares it, and comes to you with it: *"Ravi has been waiting for the quote. I've written: … Shall I send it?"* Your yes sends exactly those words, once.

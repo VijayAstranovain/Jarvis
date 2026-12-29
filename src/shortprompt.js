@@ -1,7 +1,7 @@
 // Groq's free plan takes about 8,000 tokens a minute, and Jarvis's full instructions are about 10,000. So for Groq they
 // are cut to fit each request: who he is and how he talks, the everyday actions, and the actions and rules that have to
 // do with what was just said. The rest is there by name. (27 Dec: OpenRouter had been hiding this by answering instead.)
-const CORE = new Set(['open_app', 'open_url', 'close_window', 'operate_screen', 'agent_task', 'web_answer', 'browse', 'media', 'look', 'reminder', 'recall', 'learn_skill', 'note', 'email_triage', 'email_reply', 'email_send', 'file_find', 'file_delete', 'calendar_check', 'youtube', 'nap', 'quit', 'job_status', 'home', 'whatsapp_send', 'notify_check', 'deep_task']);
+const CORE = new Set(['open_app', 'open_url', 'close_window', 'operate_screen', 'agent_task', 'web_answer', 'browse', 'media', 'look', 'reminder', 'recall', 'learn_skill', 'note', 'email_triage', 'email_reply', 'email_send', 'file_find', 'file_delete', 'calendar_check', 'youtube', 'nap', 'quit', 'job_status', 'home', 'whatsapp_send', 'connect', 'notify_check', 'deep_task']);
 const STOP = new Set('the and for you your his him this that with what when who how can will are was from into not only one say says said he it its is in on of to a an me my i we if or as be do does did all any out up now just please jarvis sir hey want need get give make show tell'.split(' '));
 const stem = w => w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w;
 const toks = s => [...new Set(String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !STOP.has(w)).map(stem))];

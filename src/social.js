@@ -96,6 +96,21 @@ function speakPlan(items, label) {
 
 // deps: getConfig() -> { youtubeApiKey, youtubeChannel, facebookPageId, facebookPageToken }, plan (content calendar),
 // openExternal(url), copy(text). Comments he was told about get refs (C1, C2…) so "reply to C2" works.
+// Without any key: YouTube's own public feed of a channel, its 15 newest videos with their views.
+const unxml = s => String(s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+function parseFeed(xml) {
+  return String(xml || '').split('<entry>').slice(1).map(e => { const g = re => (e.match(re) || [])[1]; return { id: g(/<yt:videoId>([^<]+)</), title: unxml(g(/<title>([^<]*)</)), at: Date.parse(g(/<published>([^<]+)</)), views: Number(g(/<media:statistics views="(\d+)"/)) }; }).filter(v => v.id && v.at && Number.isFinite(v.views));
+}
+const feedTitle = xml => unxml((String(xml || '').split('<entry>')[0].match(/<title>([^<]*)</) || [])[1]);
+// "FinHack" or "@finhack" or a channel link -> { id, title }, or the names that came close.
+async function findChannel(name, { getText }) {
+  const s = String(name || '').trim(), key = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), id = (s.match(/UC[\w-]{22}/) || [])[0], at = (s.match(/@([\w.-]{3,30})/) || [])[1];
+  if (id) return { id, title: feedTitle(await getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`)) || s };
+  if (at) { const h = await getText(`https://www.youtube.com/@${at}`), x = (h.match(/"externalId":"(UC[\w-]{22})"/) || h.match(/channel_id=(UC[\w-]{22})/) || [])[1]; return x ? { id: x, title: unxml((h.match(/<meta property="og:title" content="([^"]*)"/) || [])[1]) || at } : { names: [] }; }
+  const h = await getText(`https://www.youtube.com/results?search_query=${encodeURIComponent(s)}&sp=EgIQAg%253D%253D`), all = [...h.matchAll(/"channelRenderer":\{"channelId":"(UC[\w-]{22})","title":\{"simpleText":"((?:[^"\\]|\\.)*)"/g)].map(m => ({ id: m[1], title: JSON.parse(`"${m[2]}"`) }));
+  const hit = all.filter(c => key(c.title) === key(s)); if (hit.length === 1) return hit[0];
+  return { names: [...new Set(all.slice(0, 4).map(c => c.title))] };   // two with the same name, or none exactly: he says which
+}
 function createSocial({ getConfig, plan, openExternal = async () => {}, copy = () => {}, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), tz = null }) {
   let comments = [], nextRef = 1, channelId = '', channelFor = '';
   const cfg = () => getConfig() || {};
@@ -183,6 +198,12 @@ function createSocial({ getConfig, plan, openExternal = async () => {}, copy = (
     status: () => ({ youtube: yt(), facebook: fb() }),
     // His last videos with their views, to see when one is taking off.
     async recent(n = 25) {
+      const pub = String(cfg().youtubeChannels || '').split(',').map(x => x.trim().split('|')).filter(x => /^UC[\w-]{22}$/.test(x[0]));
+      if (pub.length) {
+        const out = []; let bad = null;
+        for (const [id, title] of pub) { try { const r = await fetchImpl(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`); if (!r.ok) throw new Error(`YouTube's feed answered ${r.status}`); out.push(...parseFeed(await r.text()).map(v => ({ ...v, channel: title || id }))); } catch (e) { bad = e; } }
+        if (!out.length && bad) throw bad; return out;
+      }
       if (!yt()) return [];
       const up = (((await ytChannel()).contentDetails || {}).relatedPlaylists || {}).uploads; if (!up) return [];
       const ids = ((await get(ytUrl('playlistItems', { part: 'contentDetails', playlistId: up, maxResults: String(n) }), 'YouTube')).items || []).map(x => x.contentDetails && x.contentDetails.videoId).filter(Boolean);
@@ -194,6 +215,9 @@ function createSocial({ getConfig, plan, openExternal = async () => {}, copy = (
       const w = which(platform), lines = [], all = [];
       if (w.y && yt()) { try { const s = await youtube(); lines.push(speakYouTube(s)); all.push(...s.list); } catch (e) { lines.push(`I couldn't read YouTube: ${e.message.replace(/\.$/, '')}.`); } }
       if (w.f && fb()) { try { const s = await facebook(); lines.push(speakFacebook(s)); all.push(...s.list); } catch (e) { lines.push(`I couldn't read Facebook: ${e.message.replace(/\.$/, '')}.`); } }
+      if (w.y && !yt() && cfg().youtubeChannels) {   // no key: what the public feed shows
+        try { const v = await this.recent(), by = {}; for (const x of v) (by[x.channel] = by[x.channel] || []).push(x); for (const [c, l] of Object.entries(by)) { const t = l.sort((a, b) => b.at - a.at)[0]; lines.push(`On ${c}, your newest video "${clip(t.title, 60)}" has ${t.views.toLocaleString('en-IN')} views.`); } } catch (e) { lines.push(`I couldn't read YouTube: ${e.message.replace(/\.$/, '')}.`); }
+      }
       if (!lines.length) { if (w.y && !w.f) throw new Error('YouTube is not connected. Add your channel and key in Settings › Social.'); if (w.f && !w.y) throw new Error('Facebook is not connected. Add your Page in Settings › Social.'); throw notConnected(); }
       remember(all.sort((a, b) => b.at - a.at));
       return lines.join(' ');
@@ -281,4 +305,4 @@ function createSocial({ getConfig, plan, openExternal = async () => {}, copy = (
   };
 }
 
-module.exports = { createSocial, createContentCalendar, channelRef, waitingYouTube, waitingFacebook, speakYouTube, speakFacebook, speakPlan, checkSchedule };
+module.exports = { parseFeed, findChannel, createSocial, createContentCalendar, channelRef, waitingYouTube, waitingFacebook, speakYouTube, speakFacebook, speakPlan, checkSchedule };
