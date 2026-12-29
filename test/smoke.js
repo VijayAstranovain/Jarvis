@@ -731,6 +731,18 @@ public class SmokeForm : Form {
         R.brain.think = async () => ({ say: 'Okay.', addressed: true, actions: [], remember: '' });
         await R.handle('No, leave it', me); await run; await idle(); ok(two.w.sent.length === 0, 'told to leave it, nothing goes out');
       }
+      {   // 29 Dec: his mail in the morning, from his words to the sent reply, with a pretend mailbox.
+        const me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }, H = R.hub, k = { a: H.mailSince, b: H.draftReply, c: H.draftThere, d: H.dropDraft, e: H.replyTo, l: R.accounts.list }, sentTo = [], drafted = [], comp = R.brain.complete;
+        R.accounts.list = t => t === 'email' ? [{ id: 'x', label: 'x', meta: { email: 'v@x.in' } }] : k.l.call(R.accounts, t);
+        Object.assign(H, { mailSince: async () => ({ list: [{ accountId: 'x', mailbox: 'v@x.in', from: 'Ravi <ravi@x.in>', fromAddress: 'ravi@x.in', subject: 'Visit', text: 'Is the visit on?', date: new Date().toISOString(), messageId: '<1>' }], failed: [] }), draftReply: async (m, t) => { drafted.push(t); return { messageId: '<jarvis-1>' }; }, draftThere: async () => true, dropDraft: async () => 1, replyTo: async (m, t) => { sentTo.push([m.fromAddress, t]); return 'ok'; } });
+        R.brain.complete = async () => JSON.stringify([{ id: 1, needs: true, why: 'Ravi asks if the visit is on', reply: 'Yes Ravi, it is on.', ask: '' }]);
+        await wait(800); await idle(); const from = said.length; await R.handle('what came in overnight?', me); await idle();
+        ok(drafted.length === 1 && sentTo.length === 0 && /Ravi asks if the visit is on/.test(said.slice(from).join(' ')), 'the morning mail is told and the reply only drafted (' + said.slice(from).join(' | ') + ')');
+        R.brain.think = async () => ({ say: '', addressed: true, actions: [{ type: 'morning_mail_send', who: 'Ravi' }], remember: '' }); const go = R.handle('send the reply to Ravi', me);
+        for (let i = 0; i < 80 && !said.slice(from).some(x => /Yes Ravi, it is on.*Shall I send it/.test(x)); i++) await wait(100); await wait(300); const early = sentTo.length; await R.handle('yes', me); await go; await idle();
+        ok(early === 0 && JSON.stringify(sentTo) === JSON.stringify([['ravi@x.in', 'Yes Ravi, it is on.']]), 'the reply is read to him first and goes on his yes (' + JSON.stringify(sentTo) + ')');
+        Object.assign(H, { mailSince: k.a, draftReply: k.b, draftThere: k.c, dropDraft: k.d, replyTo: k.e }); R.accounts.list = k.l; R.brain.complete = comp;
+      }
       {   // 29 Dec: he notices by himself. A client has waited three hours: he comes with the answer written, and only a spoken yes sends it.
         const { fakeWhatsApp } = require('./fakewa'), me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }, S = global.jarvisSmoke, comp = R.brain.complete, old2 = R.set({ watchSites: '' });
         R.brain.complete = async () => JSON.stringify({ matters: true, urgent: true, line: 'Ravi wants to know if the site visit is on tomorrow', reply: 'Hi Ravi, yes, the site visit is on tomorrow.', ask: '' });

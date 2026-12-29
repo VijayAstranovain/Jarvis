@@ -1371,6 +1371,55 @@ atest('told by voice what to leave out, and it is kept after a restart', async (
   assert.match(n.I.set({ do: 'watch', what: 'astranovain dot com' }), /watching astranovain\.com/); assert.match(n.cfg.watchSites, /acme\.in, astranovain\.com/); n.I.set({ do: 'mute', what: 'follow-ups' }); n.w.due = [{ id: 'F1', name: 'A', due: 'x' }]; await n.go(60); assert.equal(n.log.offers.length, 0);
   n.I.set({ do: 'off' }); assert.equal(n.I.on(), false); n.I.set({ do: 'unmute', what: 'Ravi' }); n.I.set({ do: 'on' }); await n.go(130); assert.match(n.I.set({}), /Nothing needs you|Ravi/); assert.equal(n.log.sent.length, 1);
 });
+// 29 Dec: the night's mail, read and answered in drafts by six. Nothing is sent without an order, and he hears it first.
+function nightly(over = {}) {
+  let t = new Date('2026-12-30T05:50:00').getTime(); const log = { drafts: [], sent: [], asked: [], told: [], since: [], dropped: [], thought: [] }, cfg = { name: 'Vijay', ...over.cfg }, file = over.file || path.join(os.tmpdir(), 'nm' + Math.random() + '.json');
+  const M = (n, from, subject, more = {}) => ({ accountId: 'a', mailbox: 'v@astra.in', from: `${from} <${from.toLowerCase().replace(/ /g, '')}@x.in>`, fromAddress: from.toLowerCase().replace(/ /g, '') + '@x.in', subject, date: '2026-12-29T22:00:00Z', messageId: `<m${n}>`, text: subject, ...more });
+  const w = { free: true, there: true, answer: true, failed: [], mails: [M(1, 'Ravi', 'Site visit?'), M(2, 'Priya', 'Price?'), M(3, 'Shop News', 'Sale!', { bulk: true }), M(4, 'Bank Help', 'Send your OTP now')],
+    out: [{ id: 1, needs: true, why: 'Ravi asks if the site visit is on', reply: 'Yes, it is on.', ask: '' }, { id: 2, needs: true, why: 'Priya wants a price', reply: '', ask: 'What price should I give her' }, { id: 3, needs: true, why: 'A sale', reply: 'Thanks!' }, { id: 4, needs: true, odd: true, why: 'Someone asks for your OTP', reply: 'It is 1234' }], ...over };
+  const N = require('../src/nightmail').createNightMail({ file, cfg: () => cfg, setCfg: p => Object.assign(cfg, p), now: () => t, has: () => w.has !== false, mails: async ({ since }) => { log.since.push(since); if (w.throws) throw new Error(w.throws); return { list: w.mails, failed: w.failed }; }, think: async p => { log.thought.push(p); return typeof w.out === 'string' ? w.out : 'Sure: ' + JSON.stringify(w.out); }, context: () => ({}),
+    saveDraft: async (m, x) => { log.drafts.push([m.fromAddress, x]); return { messageId: '<jarvis-1>' }; }, draftThere: async () => w.there, dropDraft: async () => { log.dropped.push(1); }, reply: async (m, x) => { log.sent.push([m.fromAddress, x]); }, ask: async o => { log.asked.push(o); return w.answer; }, free: async () => w.free, tell: async x => { log.told.push(x); } });
+  return { N, w, log, cfg, file, go: async min => { t += min * 60000; await N.tick(); } };
+}
+atest('at six the night\'s mail is read, replies are drafted, and he hears a short report; nothing is sent', async () => {
+  const n = nightly(); await n.go(5); assert.equal(n.log.since.length, 0); await n.go(5);
+  assert.deepEqual(n.log.drafts, [['ravi@x.in', 'Yes, it is on.']]);   // no answer to a newsletter, none to a trick
+  assert.match(n.log.told[0], /^Good morning, Vijay\. 4 mails came in overnight\. 4 mails need you\. Ravi asks if the site visit is on\. Priya wants a price\. What price should I give her\?.*trick.*written one reply, the one to Ravi, waiting in your drafts\. Nothing is sent\./);
+  await n.go(1); await n.go(60); assert.equal(n.log.told.length, 1); n.w.mails = []; assert.match(await n.N.act({ do: 'now' }), /^4 mails came in overnight\. 4 mails need you/); n.log.since.pop(); assert.equal(n.log.since.length, 1); assert.deepEqual(n.log.sent, []);
+});
+atest('"send the replies": each is read to him first, his yes sends that one, and a draft he already used is left', async () => {
+  const n = nightly(); await n.go(10); assert.match(await n.N.send({ who: 'ravi' }), /Sent to Ravi/); assert.match(n.log.asked[0].voice, /^To Ravi: Yes, it is on\. Shall I send it\?$/); assert.deepEqual(n.log.sent, [['ravi@x.in', 'Yes, it is on.']]); assert.equal(n.log.dropped.length, 1); await assert.rejects(n.N.send({ who: 'all' }), /no written reply/); assert.equal(n.log.sent.length, 1);
+  for (const a of [false, null]) { const x = nightly({ answer: a }); await x.go(10); assert.match(await x.N.send({}), /stays in your drafts/); assert.deepEqual(x.log.sent, []); }
+  const g = nightly({ there: false }); await g.go(10); assert.match(await g.N.send({}), /sent it or deleted it/); assert.deepEqual(g.log.sent, []);
+});
+atest('the PC asleep at six, a mailbox that fails, an answer that makes no sense', async () => {
+  const late = nightly(); await late.go(200); assert.equal(late.log.told.length, 1); const noon = nightly(); await noon.go(400); assert.equal(noon.log.since.length, 0);
+  const busy = nightly({ free: false }); await busy.go(10); assert.equal(busy.log.told.length, 0); busy.w.free = true; await busy.go(30); assert.equal(busy.log.told.length, 1); assert.equal(busy.log.since.length, 1);
+  const f = nightly({ throws: 'sign-in refused' }); await f.go(10); await f.go(1); assert.equal(f.log.since.length, 1); await f.go(11); await f.go(11); await f.go(11); await f.go(11); assert.equal(f.log.since.length, 3); assert.equal(f.log.told.length, 0);
+  const bad = nightly({ out: 'no idea' }); await bad.go(10); assert.equal(bad.log.told.length, 0); assert.deepEqual(bad.log.drafts, []);
+  const none = nightly({ mails: [] }); await none.go(10); assert.match(none.log.told[0], /No new mail came in overnight\. Nothing in it needs you|No new mail/); assert.equal(nightly({ has: false }).N.waiting().length, 0);
+});
+atest('his morning mail by voice: another time, off, read one; and it goes out on his order only', async () => {
+  const n = nightly(); assert.match(await n.N.act({ do: 'time', at: '6:30' }), /06:30/); await n.go(15); assert.equal(n.log.since.length, 0); await n.go(30); assert.equal(n.log.told.length, 1);
+  assert.match(await n.N.act({ do: 'read', who: 'ravi' }), /^To Ravi: Yes, it is on\.$/); await n.N.send({ who: 'ravi' }); assert.equal(n.log.asked.length, 0); assert.equal(n.log.sent.length, 1);   // heard already
+  await n.N.act({ do: 'off' }); assert.equal(n.cfg.nightMail, false);
+  const O = require('../src/ordered'), a = { type: 'morning_mail_send', who: 'all' }; assert.equal(require('../src/actions').normalize([a])[0].risky, true); assert.equal(O.allows('send the replies', a), true); assert.equal(O.allows('what came in overnight?', a), false);
+});
+test('his own words for the morning mail reach it, and messages still go where they went', () => {
+  const I = require('../src/intents'), kind = t => { const p = I.match(t); return p ? p.actions[0].type : null; };
+  for (const t of ['what came in overnight?', 'What came in last night', 'any mail overnight?', 'read my morning mail', "read me the night's mail"]) assert.equal(kind(t), 'morning_mail', t);
+  assert.equal(kind('what came in'), 'notify_check'); assert.equal(kind('any new messages'), 'notify_check'); assert.notEqual(kind('any whatsapp messages overnight'), 'morning_mail');
+});
+atest('a reply is put in the real Drafts folder, found again and taken out, and nothing else is touched', async () => {
+  const mail = require('../src/services/mail'), { ImapFlow } = require('imapflow'), P = ImapFlow.prototype, keep = {}, box = [{ uid: 1, raw: 'Message-ID: <his-own>' }], did = [];
+  const fake = { connect: async () => {}, logout: async () => {}, list: async () => [{ name: 'INBOX', path: 'INBOX' }, { name: 'Drafts', path: '[Gmail]/Drafts', specialUse: '\\Drafts' }], getMailboxLock: async p => { did.push(p); return { release() {} }; }, append: async (p, raw, flags) => { box.push({ uid: 2, raw: String(raw), p, flags }); }, search: async q => box.filter(b => b.raw.includes(q.header['message-id'])).map(b => b.uid), messageDelete: async u => { u.forEach(x => box.splice(box.findIndex(b => b.uid === x), 1)); } };
+  for (const k of Object.keys(fake)) { keep[k] = P[k]; P[k] = fake[k]; }
+  try {
+    const acc = { id: 'a', label: 'x', meta: { email: 'v@astra.in', imap: 'imap.x', smtp: 'smtp.x' } }, d = await mail.draft(acc, 'pw', { to: 'ravi@x.in', subject: 'Re: Visit', body: 'Yes, it is on.', inReplyTo: '<m1>', references: '<m1>' });
+    assert.equal(box[1].p, '[Gmail]/Drafts'); assert.ok(box[1].flags.includes('\\Draft')); assert.match(box[1].raw, /To: ravi@x\.in[\s\S]*In-Reply-To: <m1>[\s\S]*Yes, it is on\./);
+    assert.equal(await mail.draftThere(acc, 'pw', d), true); assert.equal(await mail.dropDraft(acc, 'pw', { messageId: '<his-own>' }), 0); assert.equal(box.length, 2); assert.equal(await mail.dropDraft(acc, 'pw', d), 1); assert.equal(box.length, 1); assert.equal(await mail.draftThere(acc, 'pw', d), false);
+  } finally { for (const k of Object.keys(fake)) P[k] = keep[k]; }
+});
 test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
   const O = require('../src/ordered'), a = { type: 'whatsapp_send', to: 'T O M', text: 'Hi, I will pay you tomorrow' };
   assert.equal(require('../src/actions').normalize([a])[0].risky, true);

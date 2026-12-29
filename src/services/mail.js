@@ -31,14 +31,14 @@ async function readList(c, uids, acc, limit) {
   const pick = uids.slice(-limit);
   if (!pick.length) return out;
   for await (const m of c.fetch(pick, { uid: true, envelope: true, flags: true, source: { start: 0, maxLength: 12000 } }, { uid: true })) {
-    let snippet = '';
-    try { const parsed = await simpleParser(m.source); snippet = snippetOf(parsed.text || ''); } catch { /* partial message: headers only */ }
+    let snippet = '', text = '', bulk = false;
+    try { const parsed = await simpleParser(m.source); snippet = snippetOf(parsed.text || ''); text = String(parsed.text || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000); bulk = parsed.headers.has('list-unsubscribe') || parsed.headers.has('list-id') || /bulk|list/i.test(String(parsed.headers.get('precedence') || '')); } catch { /* partial message: headers only */ }
     const e = m.envelope || {};
     out.push({
       accountId: acc.id, account: acc.label, mailbox: acc.meta.email, uid: m.uid,
       from: (e.from && e.from[0]) ? `${e.from[0].name || ''} <${e.from[0].address || ''}>`.trim() : '', fromAddress: e.from && e.from[0] ? e.from[0].address : '',
       subject: e.subject || '(no subject)', date: e.date ? new Date(e.date).toISOString() : '', messageId: e.messageId || '',
-      unread: !(m.flags && m.flags.has('\\Seen')), snippet
+      unread: !(m.flags && m.flags.has('\\Seen')), snippet, text, bulk
     });
   }
   return out;
@@ -114,6 +114,34 @@ async function send(acc, password, { to, subject, body, inReplyTo, references })
   return info.messageId;
 }
 
+// Everything that came in since a moment, read or not (peeking only), for the morning report.
+async function since(acc, password, { at, limit = 40 } = {}) {
+  return withBox(acc, password, async c => {
+    const uids = await c.search({ since: new Date(at - 24 * 3600000) }, { uid: true }) || [];   // IMAP knows days only; the hour is checked here
+    return (await readList(c, uids, acc, limit)).filter(m => m.date && Date.parse(m.date) >= at && String(m.fromAddress).toLowerCase() !== String(acc.meta.email).toLowerCase());
+  });
+}
+
+// A reply put in the mailbox's own Drafts folder, so he sees it on his phone too. Nothing is sent.
+async function withDrafts(acc, password, fn) {
+  const c = client(acc, password); await c.connect();
+  try {
+    const boxes = await c.list(), box = boxes.find(b => b.specialUse === '\\Drafts') || boxes.find(b => /^drafts?$/i.test(b.name));
+    if (!box) throw new Error('this mailbox has no Drafts folder');
+    return await fn(c, box.path);
+  } finally { await c.logout().catch(() => {}); }
+}
+async function draft(acc, password, { to, subject, body, inReplyTo, references }) {
+  const MailComposer = require('nodemailer/lib/mail-composer');
+  const messageId = `<jarvis-${require('crypto').randomUUID()}@${String(acc.meta.email).split('@')[1] || 'local'}>`;
+  const raw = await new MailComposer({ from: acc.meta.email, to, subject, text: body, inReplyTo, references, messageId }).compile().build();
+  return withDrafts(acc, password, async (c, path) => { await c.append(path, raw, ['\\Draft', '\\Seen']); return { messageId }; });
+}
+// Only ever the draft Jarvis wrote himself, found by its own id.
+const draftUids = async (c, id) => /^<jarvis-/.test(id || '') ? await c.search({ header: { 'message-id': id } }, { uid: true }) || [] : [];
+async function draftThere(acc, password, { messageId }) { return withDrafts(acc, password, async (c, path) => { const l = await c.getMailboxLock(path); try { return (await draftUids(c, messageId)).length > 0; } finally { l.release(); } }); }
+async function dropDraft(acc, password, { messageId }) { return withDrafts(acc, password, async (c, path) => { const l = await c.getMailboxLock(path); try { const u = await draftUids(c, messageId); if (u.length === 1) await c.messageDelete(u, { uid: true }); return u.length; } finally { l.release(); } }); }
+
 // Run something across many mailboxes, a few at a time, so 50 accounts don't open 50 connections at once.
 async function acrossAccounts(accounts, getPassword, fn, { concurrency = 6, timeoutMs = 30000 } = {}) {
   const results = [], failed = [];
@@ -139,4 +167,4 @@ function friendlyError(e) {
   return m.slice(0, 160);
 }
 
-module.exports = { invoices, BILL_WORDS, sent, test, unread, search, send, acrossAccounts, friendlyError };
+module.exports = { since, draft, draftThere, dropDraft, invoices, BILL_WORDS, sent, test, unread, search, send, acrossAccounts, friendlyError };

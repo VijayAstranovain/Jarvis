@@ -72,6 +72,8 @@
   "scenes": "",
   "supportAuto": true,
   "supportHandoff": "",
+  "nightMail": true,
+  "nightMailTime": "06:00",
   "initiative": true,
   "waitingHours": 2,
   "watchSites": "astranovain.com",

@@ -52,6 +52,20 @@ function createHub({ store, summarize, log = () => {}, onMail = () => {} }) {
       return remember(results);
     },
 
+    // The night's mail (src/nightmail.js): everything since a moment, and which mailboxes could not be opened.
+    async mailSince(at) {
+      const accs = store.list('email'); if (!accs.length) return { list: [], failed: [] };
+      const { results, failed } = await mail.acrossAccounts(accs, id => store.secret(id), (a, pw) => mail.since(a, pw, { at }), { timeoutMs: 90000 });
+      failed.forEach(f => log(`mail ${f.account}: ${f.error}`)); results.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      return { list: results, failed };
+    },
+    async draftReply(m, body) {
+      const acc = store.get(m.accountId); if (!acc) throw new Error('That mailbox was removed.');
+      return mail.draft(acc, store.secret(acc.id), { to: m.fromAddress, subject: /^re:/i.test(m.subject || '') ? m.subject : 'Re: ' + (m.subject || ''), body, inReplyTo: m.messageId || undefined, references: m.messageId || undefined });
+    },
+    async draftThere(m, dr) { const acc = store.get(m.accountId); if (!acc) throw new Error('That mailbox was removed.'); return mail.draftThere(acc, store.secret(acc.id), dr); },
+    async dropDraft(m, dr) { const acc = store.get(m.accountId); return acc ? mail.dropDraft(acc, store.secret(acc.id), dr) : 0; },
+
     async search({ account = 'all', query = '' } = {}) {
       if (!query.trim()) throw new Error('What should I search for?');
       const accs = pick('email', account);
