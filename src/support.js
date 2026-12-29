@@ -168,7 +168,7 @@ function createSupportActions({ store, think, messages = async () => [], sendRep
       if (!made.length) {
         const waiting = store.open();
         if (waiting.length) return `No new client questions. Still waiting: ${joinAnd(waiting.slice(0, 4).map(t => `${t.id} ${t.from || 'someone'}${t.status === 'handed' ? ' (needs you)' : ' (answer ready)'}`))}.`;
-        return store.notes() ? 'No new client questions.' : 'No new client questions. Add your prices, hours and services in Settings, Support, so I can answer them for you.';
+        return store.notes() ? 'No new client questions.' : 'No new client questions. Tell me your prices, hours and services, like "for clients: we are closed on Sundays", and I can answer them for you.';
       }
       return (store.notes() ? '' : 'You have no support notes yet, so I can\'t answer anything myself. ') + spoken(made);
     },

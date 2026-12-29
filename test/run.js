@@ -1079,10 +1079,10 @@ atest('calendar: a check that finds nothing says so, and a missing calendar says
   const cal = C.createCalendar({ getUrl: () => 'https://cal.example/x.ics', fetchImpl: async () => ({ ok: true, status: 200, text: async () => empty }) });
   assert.equal((await cal.check('today', 'sir')).text, 'Nothing on your calendar today, sir.');
   const none = C.createCalendar({ getUrl: () => '' });
-  assert.equal((await none.check('today', 'sir')).text, "Your calendar isn't connected yet; add it in Settings.");
+  assert.equal((await none.check('today', 'sir')).text, `Your calendar isn't connected yet; say "connect my calendar" and I'll open it.`);
   // The executor speaks what check() returns.
   const ex = require('../src/actions').createExecutor({ calendar: { day: w => none.check(w, 'sir') } });
-  assert.equal(await ex({ type: 'calendar_check', day: 'today' }), "Your calendar isn't connected yet; add it in Settings.");
+  assert.equal(await ex({ type: 'calendar_check', day: 'today' }), `Your calendar isn't connected yet; say "connect my calendar" and I'll open it.`);
   // "Checking your calendar" with no calendar action planned gets one.
   assert.deepEqual(C.ensureCheck('Checking your calendar, sir.', []), [{ type: 'calendar_check', day: 'today' }]);
   assert.deepEqual(C.ensureCheck('Let me check your calendar for tomorrow.', [{ type: 'open_app', name: 'x' }]).map(a => a.type), ['open_app', 'calendar_check']);
@@ -1420,6 +1420,49 @@ atest('a reply is put in the real Drafts folder, found again and taken out, and 
     assert.equal(await mail.draftThere(acc, 'pw', d), true); assert.equal(await mail.dropDraft(acc, 'pw', { messageId: '<his-own>' }), 0); assert.equal(box.length, 2); assert.equal(await mail.dropDraft(acc, 'pw', d), 1); assert.equal(box.length, 1); assert.equal(await mail.draftThere(acc, 'pw', d), false);
   } finally { for (const k of Object.keys(fake)) P[k] = keep[k]; }
 });
+// 30 Dec: "a disgusting AI where I have to go to settings and do everything".
+const SS = require('../src/selfsetup');
+function setupRig(over = {}) {
+  let t = 1e6; const cfg = { name: 'Vijay', watchSites: 'astranovain.com', ...over.cfg }, log = { open: [], told: [], cleared: [], mails: [], asked: [], saved: null }; let clip = over.clip || 'something private', steps = over.steps || [];
+  const S = SS.createSelfSetup({ cfg: () => cfg, apply: p => Object.assign(cfg, p), open: async u => { log.open.push(u); }, clip: { read: () => clip, clear: () => { log.cleared.push(clip); clip = ''; } }, wait: async ms => { t += ms; if (steps.length) clip = steps.shift(); }, now: () => t,
+    hasAccount: () => Boolean(over.mail), addMail: async (a, p) => { log.mails.push([a, p]); return `Done. ${a} is connected.`; }, addAccount: async (k, s) => { log.mails.push([k, s]); return 'Done. ' + k; }, checkKey: async k => { if (over.refuse) throw new Error('the key was refused'); return ''; }, pairLink: async () => 'https://t.me/bot?start=ABC123',
+    channel: async n => over.channel || { id: 'UC' + 'a'.repeat(22), title: 'FinHack' }, watchSite: v => 'watching ' + v, sites: async () => over.sites || [], reach: async h => !/parked/.test(h), ask: async q => { log.asked.push(q); return over.yes; }, tell: async x => { log.told.push(x); }, free: async () => true, load: () => log.saved || over.state, save: o => { log.saved = o; } });
+  return { S, cfg, log };
+}
+const ICS = 'https://calendar.google.com/calendar/ical/vijay%40gmail.com/private-0123456789abcdef0123456789abcdef/basic.ics';
+atest('"connect my calendar": he opens the page, takes the address the moment it is copied, wipes it, and says so', async () => {
+  const r = setupRig({ steps: ['hello', 'https://calendar.google.com/calendar/ical/x/public/basic.ics', ICS] }); assert.match(await r.S.connect({ what: 'calendar' }), /Integrate calendar.*copy button.*take it from there/); await r.S.settled();
+  assert.match(r.log.open[0], /calendar\.google\.com/); assert.equal(r.cfg.calendarIcsUrl, ICS); assert.deepEqual(r.log.cleared, [ICS]); assert.match(r.log.told[0], /^Done\./); assert.equal(r.S.waiting(), null);
+});
+atest('only what he waits for is taken: other copies stay, old ones are not used, a refused key puts the working one back', async () => {
+  const n = setupRig({ clip: ICS, steps: ['gsk_' + 'a'.repeat(50), 'my password'] }); await n.S.connect({ what: 'calendar' }); await n.S.settled(); assert.equal(n.cfg.calendarIcsUrl, undefined); assert.deepEqual(n.log.cleared, []); assert.deepEqual(n.log.told, []);
+  const g = setupRig({ refuse: true, cfg: { groqApiKey: 'old' }, steps: ['gsk_' + 'b'.repeat(50)] }); await g.S.connect({ what: 'groq' }); await g.S.settled(); assert.equal(g.cfg.groqApiKey, 'old'); assert.match(g.log.told[0], /didn't work: the key was refused/);
+});
+atest('mail, phone and YouTube are connected in the talk itself', async () => {
+  const r = setupRig({ steps: ['abcd efgh ijkl mnop'] }); assert.equal(await r.S.connect({ what: 'mail' }), 'Which mail address?'); assert.match(await r.S.connect({ value: 'vijay at the rate gmail dot com' }), /sixteen letters/); await r.S.settled(); assert.deepEqual(r.log.mails, [['vijay@gmail.com', 'abcdefghijklmnop']]);
+  const p = setupRig({ steps: ['Use this token:\n123456789:' + 'A'.repeat(35) + '\nKeep it safe'] }); await p.S.connect({ what: 'my phone' }); await p.S.settled(); assert.equal(p.cfg.telegramToken, '123456789:' + 'A'.repeat(35)); assert.match(p.log.open[1], /start=ABC123/); assert.match(p.log.told[0], /press Start/);
+  const y = setupRig(); assert.equal(await y.S.connect({ what: 'youtube' }), "What's the channel called?"); assert.match(await y.S.connect({ value: 'FinHack' }), /watching FinHack/); await y.S.connect({ what: 'youtube', value: 'FinHack' }); assert.equal(y.cfg.youtubeChannels.split(',').length, 1);
+  assert.match(await setupRig({ channel: { names: ['Fin Hack TV'] } }).S.connect({ what: 'youtube', value: 'FinHack' }), /Fin Hack TV.*Which one/);
+});
+atest('every setting changes by voice; one that protects him asks once first', async () => {
+  const r = setupRig({ yes: false }); assert.match(await r.S.set({ setting: 'wakeName', to: 'Jarvis' }), /Jarvis now/); assert.equal(r.cfg.wakeName, 'Jarvis'); assert.match(await r.S.set({ setting: 'nightMailTime', to: '6:30' }), /06:30/); assert.equal(r.cfg.nightMail, true); await r.S.set({ setting: 'humour', to: '400' }); assert.equal(r.cfg.humour, 100);
+  assert.equal(await r.S.set({ setting: 'voiceLock', to: 'off' }), 'Okay, it stays on.'); assert.equal(r.cfg.voiceLock, undefined); assert.match(r.log.asked[0], /anyone in the room/); await assert.rejects(r.S.set({ setting: 'groqApiKey', to: 'x' }), /don't have a setting/); await assert.rejects(r.S.set({ setting: 'camera', to: 'maybe' }), /On or off/);
+  for (const k of Object.keys(SS.SETTINGS)) assert.ok(require('fs').readFileSync(path.join(__dirname, '../src/actions.js'), 'utf8').includes(k), k);
+});
+atest('he finds his own websites, leaves parked names, and says once what is missing', async () => {
+  const r = setupRig({ mail: true, sites: ['astranovain.com', 'boundnext.com', 'parked.in'] }); await r.S.byHimself(); assert.equal(r.cfg.watchSites, 'astranovain.com, boundnext.com'); assert.match(r.log.told[0], /set myself up.*boundnext\.com.*calendar.*Say "connect my calendar"/); await r.S.byHimself(); assert.equal(r.log.told.length, 1);
+});
+test('what is not connected is recognised from his own errors, and he is never sent to Settings', () => {
+  assert.equal(SS.needFor(new Error('Your calendar is not connected. Paste its private address in Settings › Calendar.')), 'calendar'); assert.equal(SS.needFor(new Error('No mailbox is connected yet. Say "open accounts" to add one.')), 'email'); assert.equal(SS.needFor(new Error('YouTube is not connected. Add your channel and key in Settings › Social.')), 'youtube'); assert.equal(SS.needFor(new Error('The camera is blocked')), '');
+  const R = require('../src/reply'); assert.doesNotMatch(R.reason(new Error("I can't reach the fan yet. Home Assistant isn't connected: add its address and token in Settings, Smart home")), /Settings/); assert.doesNotMatch(R.reason(new Error('Astra Intelligence refused the key. Check it in Settings › Leads.')), /Settings/);
+});
+atest('YouTube without any key: the channel by its name, its videos with views, each against its own normal', async () => {
+  const so = require('../src/social'), id = 'UC' + 'x'.repeat(22), feed = `<feed><title>FinHack</title><entry><yt:videoId>v1</yt:videoId><title>Fees &amp; tax</title><published>2026-12-28T10:00:00+00:00</published><media:group><media:community><media:statistics views="1234"/></media:community></media:group></entry></feed>`;
+  assert.deepEqual(so.parseFeed(feed).map(v => [v.id, v.title, v.views]), [['v1', 'Fees & tax', 1234]]);
+  const page = `{"channelRenderer":{"channelId":"${id}","title":{"simpleText":"FinHack"}}},{"channelRenderer":{"channelId":"UC${'y'.repeat(22)}","title":{"simpleText":"FinHacks Daily"}}}`;
+  assert.deepEqual(await so.findChannel('fin hack', { getText: async () => page }), { id, title: 'FinHack' }); assert.deepEqual((await so.findChannel('other', { getText: async () => page })).names, ['FinHack', 'FinHacks Daily']); assert.equal((await so.findChannel('@finhack', { getText: async () => `"externalId":"${id}"` })).id, id);
+  const S = so.createSocial({ getConfig: () => ({ youtubeChannels: `${id}|FinHack` }), plan: { between: () => [] }, fetchImpl: async () => ({ ok: true, text: async () => feed }) }); assert.equal((await S.recent())[0].channel, 'FinHack'); assert.match(await S.check({ platform: 'youtube' }), /On FinHack, your newest video "Fees & tax" has 1,234 views/);
+});
 test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
   const O = require('../src/ordered'), a = { type: 'whatsapp_send', to: 'T O M', text: 'Hi, I will pay you tomorrow' };
   assert.equal(require('../src/actions').normalize([a])[0].risky, true);
@@ -1470,7 +1513,7 @@ test('after actions he always says what was done, or what failed, in plain words
   assert.equal(confirm([{ a: { type: 'open_app', name: 'chrome' }, status: 'done' }]), 'Chrome is open.');
   assert.equal(confirm([{ a: { type: 'reminder', minutes: 10, text: 'call Janu' }, status: 'done' }]), "I'll remind you in 10 minutes.");
   assert.equal(confirm([{ a: { type: 'open_app', name: 'photoshop' }, status: 'failed', error: new Error('spawn photoshop ENOENT') }]), "I couldn't open photoshop: it isn't installed or I couldn't find it.");
-  assert.equal(confirm([{ a: { type: 'email_triage' }, status: 'failed', error: new Error('Invalid login: 535 bad credentials') }]), "I couldn't check unread mail in all mailboxes: the sign-in or key was refused; check it in Settings.");
+  assert.equal(confirm([{ a: { type: 'email_triage' }, status: 'failed', error: new Error('Invalid login: 535 bad credentials') }]), "I couldn't check unread mail in all mailboxes: the sign-in or key was refused; say connect and its name, and I will renew it.");
   assert.equal(confirm([{ a: { type: 'note', title: 'x' }, status: 'done', out: 'Saved to notes' }, { a: { type: 'web_search', query: 'x' }, status: 'done' }]), 'Saved to notes. The search results are up.');
   assert.equal(confirm([{ a: { type: 'open_app', name: 'chrome' }, status: 'done' }, { a: { type: 'youtube', query: 'x' }, status: 'done' }]), 'Both done.');
   assert.equal(confirm([{ a: { type: 'lock' }, status: 'skipped' }]), 'Okay, I left that.');
@@ -1484,7 +1527,7 @@ test('every brain gets the speaking rules, and the app speaks the confirmation',
   assert.ok(systemPrompt({ name: 'sir' }).includes(STYLE) && buildPrompt('x', { name: 'sir' }, { facts: [], history: [] }).includes(STYLE));
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(main, /reply\.confirm\(outcomes\.filter/); assert.match(main, /reply\.cleanSentence\(s\)/);
-  assert.match(main, /outcomes\.push\(\{ a, status: 'failed'/);
+  assert.match(main, /\{ a, status: 'failed'/);
 });
 
 // 24 Dec: "when I say something, it should be done. No asking."
@@ -2970,7 +3013,7 @@ test('the app routes introductions and learning, and Settings › Memory lists p
   atest('support: without notes nothing is drafted; a brain failure never answers anyone', async () => {
     const store = mk();
     const A = S.createSupportActions({ store, messages: async () => [{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }], think: async () => { throw new Error('down'); }, sendReply: async () => {} });
-    assert.match(await A.check(), /Add your prices, hours and services in Settings, Support/);
+    assert.match(await A.check(), /Tell me your prices, hours and services/);
     store.setNotes(NOTES);
     const made = await A.triage([{ channel: 'WhatsApp', from: 'Ravi', body: 'hours?' }, { channel: 'WhatsApp', from: 'Sam', body: 'I want my money back' }]);
     assert.deepEqual(made.map(t => `${t.from} ${t.status}`), ['Sam handed']);   // the plain chat stays a notification

@@ -731,6 +731,15 @@ public class SmokeForm : Form {
         R.brain.think = async () => ({ say: 'Okay.', addressed: true, actions: [], remember: '' });
         await R.handle('No, leave it', me); await run; await idle(); ok(two.w.sent.length === 0, 'told to leave it, nothing goes out');
       }
+      {   // 30 Dec: nothing connected is never "go to Settings": he opens the page himself and takes what is copied there.
+        const { clipboard, shell } = require('electron'), me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }, ICS = 'https://calendar.google.com/calendar/ical/v%40x.in/private-0123456789abcdef0123456789abcdef/basic.ics', opened = [], ext = shell.openExternal, old3 = R.set({ calendarIcsUrl: '' });
+        shell.openExternal = async u => { opened.push(u); }; const f0 = global.fetch; global.fetch = async (u, o) => /calendar\.google/.test(String(u)) ? new Response('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n', { status: 200 }) : f0(u, o);
+        await wait(500); await idle(); const from = said.length; R.brain.think = async () => ({ say: '', addressed: true, actions: [{ type: 'calendar_check', day: 'today' }], remember: '' }); await R.handle('do I have any meeting', me); await idle();
+        const line = said.slice(from).join(' '); ok(/isn't connected yet, so let's do it now.*Secret address/.test(line) && !/in Settings/.test(line) && /calendar\.google/.test(opened[0] || ''), 'a missing calendar: he opens the page and says what to press (' + line + ')');
+        clipboard.writeText(ICS); for (let i = 0; i < 80 && !said.slice(from).some(x => /Your calendar is connected/.test(x)); i++) await wait(100); ok(said.slice(from).some(x => /Your calendar is connected/.test(x)) && clipboard.readText() !== ICS, 'copied once, it is connected and gone from the clipboard (' + said.slice(from).slice(-1)[0] + ')');
+        R.brain.think = async () => ({ say: '', addressed: true, actions: [{ type: 'set_self', setting: 'humour', to: '40' }], remember: '' }); await R.handle('make your humour forty percent', me); await idle(); ok(R.set({}) && said.some(x => /humour is 40/.test(x)), 'a setting is changed by just saying it');
+        shell.openExternal = ext; global.fetch = f0; R.set(old3);
+      }
       {   // 29 Dec: his mail in the morning, from his words to the sent reply, with a pretend mailbox.
         const me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }, H = R.hub, k = { a: H.mailSince, b: H.draftReply, c: H.draftThere, d: H.dropDraft, e: H.replyTo, l: R.accounts.list }, sentTo = [], drafted = [], comp = R.brain.complete;
         R.accounts.list = t => t === 'email' ? [{ id: 'x', label: 'x', meta: { email: 'v@x.in' } }] : k.l.call(R.accounts, t);

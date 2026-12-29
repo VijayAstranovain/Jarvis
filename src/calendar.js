@@ -251,7 +251,7 @@ function dayKey(text, now = Date.now(), tz = null) {
   return '';
 }
 
-const NOT_CONNECTED = "Your calendar isn't connected yet; add it in Settings.";
+const NOT_CONNECTED = "Your calendar isn't connected yet; say \"connect my calendar\" and I'll open it.";
 // The brain said it's checking his calendar but planned nothing that does: add the check, so he always hears an answer.
 function ensureCheck(say, list) {
   const acts = Array.isArray(list) ? list : [];
