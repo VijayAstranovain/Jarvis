@@ -89,14 +89,15 @@ const PROVIDERS = {
 };
 
 // The voices to try, in order. The one he picked goes first; on Auto it is the free voice on this PC. When one fails, the
-// next takes over at once, and the Windows voice is always there at the end. He never has to choose.
+// free one takes over at once, and the Windows voice is always there at the end. He never has to choose.
 let local = null; const resting = {};
 const useLocal = v => { local = v; };
 function voicesFor(cfg, text = '') {
   const want = cfg.voiceProvider || 'auto'; if (want === 'windows') return [];
-  const here = local && local.can(text) ? ['pc'] : [], keyed = ['sarvam', 'elevenlabs', 'openai'].filter(n => cfg[PROVIDERS[n].key] && (n !== 'openai' || want === 'openai' || here.length));
-  const all = [...here, ...keyed], list = all.includes(want) ? [want, ...all.filter(n => n !== want)] : PROVIDERS[want] && !here.length ? [] : all;
-  const t = Date.now(); return [...list.filter(n => !(resting[n] > t)), ...list.filter(n => resting[n] > t)];
+  // A voice with a key costs him money (his Sarvam key also runs Astraconnect's calls), so it speaks only when he picked
+  // that one himself. Automatic is the free voice on this PC, then Windows, and never a key.
+  const here = local && local.can(text) ? ['pc'] : [], keyed = PROVIDERS[want] && cfg[PROVIDERS[want].key] ? [want] : [];
+  const t = Date.now(), list = [...keyed, ...here]; return [...list.filter(n => !(resting[n] > t)), ...list.filter(n => resting[n] > t)];
 }
 const pickProvider = (cfg, text) => voicesFor(cfg, text)[0] || null;
 async function synthesize(text, cfg, { log = () => {} } = {}) {

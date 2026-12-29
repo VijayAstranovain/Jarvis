@@ -20,6 +20,7 @@ const READS = /^(get-[a-z]+|test-[a-z]+|measure-object|select-object|select|wher
 const harmless = cmd => { const c = String(cmd || ''); return Boolean(c.trim()) && !/[;&`>\n\r(]|\\\\|::|\bget-(credential|content|clipboard)\b|[{}]/i.test(c) && c.split('|').every(p => READS.test(p.trim().split(/\s+/)[0] || '')); };
 const DOORS = /\b(unlock|door|garage|gate|alarm|security)\b/i;
 const NEED = {
+  whatsapp_send: new RegExp(`${V.send.source}|\\b(say|introduce|greet|wish|remind|message|whatsapp|text)\\b`, 'i'),
   file_delete: V.del, code_discard: V.del, email_send: V.send, email_reply: V.send, notify_reply: V.send, social_reply: V.send, support_send: V.send, followup_send: V.send,
   social_post: V.post, copy_post: V.post, code_change: V.code, code_pr: V.ship, lock: /\block\b/i, shutdown: V.power, azure_do: V.run, hosting_do: V.run,
   file_sort: V.tidy, guard_fix: V.fix, home: V.home, scene: V.home, deep_task: /./, keys: /./, type_text: /./
@@ -43,7 +44,7 @@ function allows(said, a, { label = '', step = false, owner = false } = {}) {
   if (!said || !a) return false;
   const all = `${JSON.stringify(a)} ${label}`;
   // Text he dictates may mention money ("tell Ravi I will pay tomorrow"): only what the action does counts.
-  const does = /^(email_send|email_reply|notify_reply|social_reply|support_send|followup_send|type_text|code_change|deep_task)$/.test(a.type) ? '' : all;
+  const does = /^(email_send|email_reply|notify_reply|social_reply|whatsapp_send|support_send|followup_send|type_text|code_change|deep_task)$/.test(a.type) ? '' : all;
   if (MONEY.test(does)) return false;
   if (/^(home|scene)$/.test(a.type) && DOORS.test(all) && !owner) return false;
   if (a.type === 'run_command') return harmless(a.command) && isOrder(said, /./);
@@ -57,7 +58,7 @@ function allows(said, a, { label = '', step = false, owner = false } = {}) {
       : own ? new RegExp(own[0].replace(/\s+/g, '\\s*'), 'i') : /./;
   }
   if (!need || !isOrder(said, need)) return false;
-  if (step && /^(file_delete|email_send|email_reply|notify_reply|social_reply|social_post|code_discard|github_do|azure_do|hosting_do|deep_task|type_text|keys)$/.test(a.type)) {
+  if (step && /^(file_delete|whatsapp_send|email_send|email_reply|notify_reply|social_reply|social_post|code_discard|github_do|azure_do|hosting_do|deep_task|type_text|keys)$/.test(a.type)) {
     const named = new Set(words(said));
     return words(`${[a.to, a.ref, a.name, a.chat, a.repo, a.project, a.group, a.request].filter(Boolean).join(' ')} ${(a.names || []).join(' ')}`).some(w => named.has(w));
   }

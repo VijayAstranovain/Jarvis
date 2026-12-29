@@ -59,6 +59,11 @@ jobs:
         timeout-minutes: 20
         shell: pwsh
         run: node test/watch.js; exit $LASTEXITCODE
+      - name: A WhatsApp message reaches the right person only
+        if: always()
+        timeout-minutes: 15
+        shell: pwsh
+        run: node test/whatsapp.js; exit $LASTEXITCODE
       - name: The real app opens every screen
         if: always()
         shell: pwsh

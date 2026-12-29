@@ -52,7 +52,7 @@ Choose the ONE next step. Reply with only JSON, one of:
 {"do":"done","answer":"one or two spoken sentences: what was done, or what you found"}
 {"do":"ask","question":"one short question, when you need a detail only ${name} knows"}${logins.length ? `
 {"do":"login","ref":N,"account":"name of a saved login","part":"username or password","say":"..."}   (the app types it; ${name} is asked first)` : ''}
-Rules: only use refs from the list. "text" items were read from the screen's pixels: click them, then type with "text". Do not save, send, delete or close unless the goal says so. Never invent details: ask. If the goal is reached, say done.`;
+Rules: only use refs from the list. "text" items were read from the screen's pixels: click them, then type with "text". Do not save, send, delete or close unless the goal says so. A box or search that already has text: press ctrl+a before typing. Before sending anything to a person, their name must be readable at the top of the chat; if it isn't, stop and say so. Never invent details: ask. If the goal is reached, say done.`;
 }
 
 // When the window lists nothing usable (games, canvas apps, some installers), he looks at a screenshot with a faint
@@ -107,7 +107,7 @@ const past = t => t.replace(/^Click/, 'Clicked').replace(/^Type/, 'Typed').repla
 // guard (optional): watches the mouse while he works. 'stop' = the pointer went into a screen corner (emergency stop);
 // 'moved' = you used the mouse yourself, so he pauses and asks before going on. Never checked while a card waits for you.
 const valid = n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= 1000;
-async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, logins = [], secretFor = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS, how = '', before = [], tell = () => {}, pause = async () => {}, taken = () => '', onEnd = () => {} }) {
+async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, guard = null, logins = [], secretFor = null, log = () => {}, name = 'sir', askEach = true, maxSteps = MAX_STEPS, how = '', before = [], noSend = false, tell = () => {}, pause = async () => {}, taken = () => '', onEnd = () => {} }) {
   if (!String(goal || '').trim()) throw new Error('What should I do on the screen?');
   if (OFF_LIMITS.test(app)) throw new Error("I don't drive that window.");
   const history = before.slice();   // steps from before he took over himself
@@ -136,9 +136,12 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
     if (!snap || OFF_LIMITS.test(`${snap.title} ${snap.app}`)) return `I don't drive ${snap && snap.title ? clip(snap.title, 40) : 'that window'}. Bring the app you want to the front and ask again.`;
     // No readable controls: read the words off the screen with Windows' own OCR (offline) and number them, so he
     // picks an exact word instead of guessing a spot (idea from AutoCua, MIT). Only if that finds nothing, he points.
-    if (!(snap.items || []).length && screen.read) {
+    // Some apps answer with only their frame (WhatsApp: "System menu"). That is not seeing: read the screen then too.
+    const frame = !(snap.items || []).some(i => !/^(?:system(?: menu)?|minimi[sz]e|maximi[sz]e|restore(?: down)?|close|menu ?bar|application|)$/i.test(String(i.label || '').trim()));
+    if (frame && screen.read) {
       const words = await screen.read().catch(e => { log('screen ocr: ' + e.message); return []; });
-      if (words.length) { snap.items = words.slice(0, 120).map((w, i) => ({ ref: i + 1, kind: 'text', label: w.text, x: w.x, y: w.y, ocr: true })); snap.ocr = true; }
+      if (!words.length) snap.items = [];
+      else { snap.items = words.slice(0, 120).map((w, i) => ({ ref: i + 1, kind: 'text', label: w.text, x: w.x, y: w.y, ocr: true })); snap.ocr = true; }
     }
     const pointing = !(snap.items || []).length && Boolean(screen.see);
     if (!(snap.items || []).length && !pointing && screen.look && !snap.seen) snap.seen = await screen.look(goal).catch(() => '');
@@ -178,6 +181,8 @@ async function operate({ goal, app = '' }, { screen, think, approve, yourTurn, g
       if (!ok) return 'Stopped: that needs your password, and I never type passwords.';
       continue;
     }
+    // Messages leave only through src/whatsapp.js, which checks the name first.
+    if (noSend && ((step.do === 'keys' && /enter/i.test(step.combo || '')) || (['text', 'type'].includes(step.do) && String(step.text || '').length > 40) || /\bsend\b/i.test((item && item.label) || step.what || ''))) { history.push('(not allowed here: only look and click; sending is done another way)'); if (++bad >= 3) return "I stopped there: that would send something from this window."; continue; }
     const label = describeStep(step, item);
     const risk = riskOf(step, item);
     if (risk || askEach) {
@@ -317,7 +322,7 @@ function JTarget($want){
 
 const psq = s => `'${String(s).replace(/'/g, "''")}'`;
 // Windows' own OCR (Windows.Media.Ocr, offline) over the window in front, in real pixels (DPI aware), one line each.
-const OCR_PS = `
+const OCR_PS = split => `
 [void][JW]::SetProcessDPIAware()
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -345,18 +350,21 @@ try {
   if (-not $eng) { throw 'Windows has no OCR language installed.' }
   $res=Await ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
   $stream.Dispose()
-  $out=@(foreach ($line in $res.Lines) { $ws=@($line.Words); if (-not $ws.Count) { continue }
+  $rows=@(foreach ($line in $res.Lines) { $ws=@($line.Words); if (-not $ws.Count) { continue }
+${split ? `    # Things side by side come back as one line ("T O M   1:36 PM"): cut where the gap is wider than the letters are high.
+    $part=@($ws[0]); for ($i=1; $i -lt $ws.Count; $i++) { $a=$ws[$i-1].BoundingRect; $b=$ws[$i].BoundingRect; if (($b.X - $a.X - $a.Width) -gt 1.3 * [Math]::Max($a.Height,$b.Height)) { ,$part; $part=@() }; $part+=$ws[$i] }; ,$part` : '    ,$ws'} })
+  $out=@(foreach ($ws in $rows) { $ws=@($ws)
     $x1=($ws | ForEach-Object { $_.BoundingRect.X } | Measure-Object -Minimum).Minimum; $y1=($ws | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
     $x2=($ws | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum; $y2=($ws | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
-    [pscustomobject]@{ text=$line.Text; x=[int]($r.L + ($x1 + $x2) / 2 / $sc); y=[int]($r.T + ($y1 + $y2) / 2 / $sc) } })
+    [pscustomobject]@{ text=(($ws | ForEach-Object { $_.Text }) -join ' '); x=[int]($r.L + ($x1 + $x2) / 2 / $sc); y=[int]($r.T + ($y1 + $y2) / 2 / $sc); x1=[int]($r.L + $x1 / $sc); x2=[int]($r.L + $x2 / $sc); y1=[int]($r.T + $y1 / $sc); y2=[int]($r.T + $y2 / $sc) } })
   ConvertTo-Json -InputObject $out -Compress
 } finally { Remove-Item $png -ErrorAction SilentlyContinue }`;
 
 const SCREEN_PS = {
-  ocr: app => `${PS_HEAD}
+  ocr: (app, split = false) => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { '[]'; exit }
-${OCR_PS}`,
+${OCR_PS(split)}`,
   // A point in real screen pixels (from the OCR above, also DPI aware).
   clickPx: (x, y) => `${PS_HEAD}
 [void][JW]::SetProcessDPIAware()
@@ -383,11 +391,14 @@ if ($h -eq [IntPtr]::Zero) { 'NONE'; exit }
 if ([JW]::IsIconic($h)) { [void][JW]::ShowWindow($h,9) }
 [void][JW]::SetForegroundWindow($h); 'OK|' + (JProc $h) + '|' + (JName $h)`,
   // Keys and typing go to his app, brought back in front first (tapping Allow on a card moves the focus to Jarvis).
-  keys: (app, sendKeys) => `${PS_HEAD}
+  // sure: not one key unless that window really is in front (a message must not land in another app).
+  keys: (app, sendKeys, sure = false) => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
 [void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
-Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(sendKeys)}); 'OK'`,
+${sure ? `for ($i=0; $i -lt 5 -and [JW]::GetForegroundWindow() -ne $h; $i++) { [void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 200 }
+if ([JW]::GetForegroundWindow() -ne $h) { throw 'That window is not in front.' }
+` : ''}Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(sendKeys)}); 'OK'`,
   // The program and the title in front: for "focus" (is he still on it?).
   front: () => `${PS_HEAD}
 $h=[JW]::GetForegroundWindow(); if ($h -eq [IntPtr]::Zero) { '{}'; exit }
