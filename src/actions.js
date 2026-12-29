@@ -54,6 +54,7 @@ const CATALOG = {
   live_open:   { risky: false, fields: '{"ref": "V2, or empty for the last one"} opens a live page you made before' },
   recording_notes: { risky: false, fields: '{"file": "words from its name, D2, or empty for the newest recording", "question": "what he wants from it"} listens to a recording on his PC (sales call, meeting, voice memo, video) and tells him what matters, with notes' },
   site_study:  { risky: false, fields: '{"url": "the website", "question": ""} takes a website apart to learn from it: how it is built, its parts, colours, tools, why it works' },
+  initiative:  { risky: false, fields: '{"do": "list | mute | unmute | off | on | watch | unwatch", "what": "a person, or websites | messages | leads | follow-ups | videos, or a website address"} what you notice and bring to him by yourself: list = "what needs me?", "who is waiting for me?"; mute = "stop telling me about Ravi"; watch = "keep an eye on astranovain.com"' },
   set_voice:   { risky: false, fields: '{"to": "male | female | free | sarvam | elevenlabs | openai"} changes how you sound, when he says so ("use a female voice", "use the free voice")' },
   set_brain:   { risky: false, fields: '{"to": "claude | chatgpt | groq | openrouter | local, plus the model or version if he names one: claude opus 5.6"} changes which AI you think with, when he says so' },
   set_humour:  { risky: false, fields: '{"to": "0 to 100, or more, less, off"} how funny you are' },
@@ -336,6 +337,7 @@ function describe(a) {
     case 'live_open': return 'Open the live page';
     case 'recording_notes': return `Go through ${a.file ? String(a.file).slice(0, 60) : 'the newest recording'}`;
     case 'site_study': return `Take ${String(a.url || 'the website').slice(0, 80)} apart`;
+    case 'initiative': return `Keep an eye on things: ${String(a.do || 'list')}${a.what ? ' ' + String(a.what).slice(0, 40) : ''}`;
     case 'set_voice': return `Change my voice: ${String(a.to || '').slice(0, 20)}`;
     case 'set_brain': return `Think with ${String(a.to || 'another brain').slice(0, 30)}`;
     case 'set_humour': return 'Change my humour';
@@ -417,7 +419,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
       case 'face_learn': if (!face) throw new Error('The camera is not available here.'); return face.learn(String(a.name || ''));
       case 'face_who': if (!face) throw new Error('The camera is not available here.'); return face.who();
       case 'job_status': return background ? background.status() : 'Background jobs are not available here.';
-      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'set_voice': case 'set_brain': case 'set_humour': case 'set_narrate':
+      case 'watch_me': case 'do_taught': case 'taught_list': case 'taught_forget': case 'point_at': case 'focus_start': case 'focus_stop': case 'map_show': case 'live_make': case 'live_change': case 'live_open': case 'recording_notes': case 'site_study': case 'initiative': case 'set_voice': case 'set_brain': case 'set_humour': case 'set_narrate':
         if (!more) throw new Error('That is not available here.'); return more(a);
       case 'azure_access': return needHub().azureAccess(a);
       case 'azure_credits': return needHub().azureCredits(a);

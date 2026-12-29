@@ -1327,6 +1327,50 @@ atest('screen: only a window frame is not "seeing", and WhatsApp messages never 
   await require('../src/screen').operate({ goal: 'send hi', app: 'whatsapp' }, { screen: scr, think: async () => steps.shift(), approve: async () => true, noSend: true, askEach: false });
   assert.deepEqual(did, []); assert.ok(read >= 1);
 });
+// 29 Dec: he notices, prepares and comes with it. Nothing leaves without a yes to those very words.
+function noticing(over = {}) {
+  let t = new Date('2026-12-29T10:00:00').getTime(); const log = { sent: [], offers: [], told: [], thought: [], research: [] }, cfg = { name: 'Vijay', watchSites: 'acme.in', ...over.cfg };
+  const file = over.file || path.join(os.tmpdir(), 'init' + Math.random() + '.json'), w = { free: true, answer: 'yes', up: true, net: true, judge: { matters: true, urgent: false, line: 'Ravi wants the quote today', reply: 'Hi Ravi, sending it this evening.', ask: '' }, posts: [], due: [], leads: [], ...over };
+  const I = require('../src/initiative').createInitiative({ file, cfg: () => cfg, setCfg: p => Object.assign(cfg, p), now: () => t, free: async () => w.free, think: async p => { log.thought.push(p); return typeof w.judge === 'string' ? w.judge : 'Here: ' + JSON.stringify(w.judge); }, context: () => ({}),
+    offer: async o => { log.offers.push(o); return w.answer; }, tell: async l => { log.told.push(l); }, send: async (c, x) => { log.sent.push([c, x]); return `Sent to ${c} on WhatsApp.`; }, followups: { due: () => w.due, text: f => `Hi ${f.name}, just following up.`, send: async (f, x) => { log.sent.push([f.name, x]); return 'Follow-up sent.'; } }, leads: () => w.leads, posts: async () => w.posts, reach: async () => w.up, online: async () => w.net, research: async g => { log.research.push(g); return 'On it.'; } });
+  return { I, w, log, cfg, file, go: async min => { t += min * 60000; const it = await I.tick(); if (it && it.done) await it.done; return it; }, msg: (chat, text, from = chat, app = 'WhatsApp') => I.message({ kind: 'message', app, chat, from, text, at: t }), t: () => t };
+}
+atest('he notices who is waiting, writes the answer, and one yes sends exactly those words once', async () => {
+  const n = noticing(); n.msg('Ravi', 'Can you send the quote?');
+  await n.go(60); assert.equal(n.log.offers.length, 0);   // too soon
+  await n.go(65); assert.match(n.log.offers[0].voice, /^Vijay, Ravi wants the quote today\. .*I've written: Hi Ravi, sending it this evening\. Shall I send it\?$/); assert.equal(n.log.offers[0].text, 'Hi Ravi, sending it this evening.'); assert.match(n.log.offers[0].title, /Ravi/);
+  assert.deepEqual(n.log.sent, [['Ravi', 'Hi Ravi, sending it this evening.']]); await n.go(300); assert.equal(n.log.sent.length, 1); assert.equal(n.log.offers.length, 1);
+});
+atest('no yes, nothing sent: no is final, a question he missed comes back once', async () => {
+  const n = noticing({ answer: 'no' }); n.msg('Ravi', 'quote?'); await n.go(130); await n.go(400); assert.equal(n.log.offers.length, 1); assert.deepEqual(n.log.sent, []);
+  const m = noticing({ answer: 'missed' }); m.msg('Ravi', 'quote?'); await m.go(130); await m.go(60); assert.equal(m.log.offers.length, 1); await m.go(240); await m.go(300); await m.go(600); assert.equal(m.log.offers.length, 2); assert.deepEqual(m.log.sent, []);
+});
+atest('chit-chat, answered chats and other apps are left alone; what he does not know he asks', async () => {
+  const n = noticing({ judge: { matters: false, line: '', reply: 'Ok' } }); n.msg('Ravi', 'thanks'); await n.go(130); await n.go(130); assert.equal(n.log.thought.length, 1); assert.equal(n.log.offers.length + n.log.told.length, 0);
+  const a = noticing(); a.msg('Ravi', 'quote?'); a.I.answered('ravi'); a.msg('Boss', 'invoice', 'Boss', 'Outlook'); await a.go(130); assert.equal(a.log.thought.length, 0);
+  const q = noticing({ judge: { matters: true, line: 'Ravi asks what the website costs', reply: '', ask: 'What price should I give him?' } }); q.msg('Ravi', 'price?'); await q.go(130); assert.equal(q.log.offers.length, 0); assert.match(q.log.told[0], /What price should I give him\?$/); assert.deepEqual(q.log.sent, []);
+  const bad = noticing({ judge: 'sorry, no idea' }); bad.msg('Ravi', 'x'); await bad.go(130); assert.equal(bad.log.offers.length + bad.log.told.length, 0);
+});
+atest('he does not crowd him: waits till he is free, half an hour between small things, eight a day', async () => {
+  const n = noticing({ free: false, answer: 'no', due: Array.from({ length: 12 }, (_, i) => ({ id: 'F' + i, name: 'P' + i, due: '2026-12-29' })) });
+  await n.go(10); assert.equal(n.log.offers.length, 0); n.w.free = true; await n.go(3); await n.go(3); assert.equal(n.log.offers.length, 1); await n.go(30); assert.equal(n.log.offers.length, 2);
+  for (let i = 0; i < 15; i++) await n.go(31); assert.equal(n.log.offers.length, 8);
+});
+atest('a website down is told at once, once, and again when it is back; his own internet down is not that', async () => {
+  const n = noticing({ answer: 'yes' }); await n.go(10); n.w.up = false; await n.go(10); assert.equal(n.log.offers.length, 0); await n.go(10); assert.match(n.log.offers[0].voice, /acme\.in is down/); assert.match(n.log.research[0], /change nothing/); await n.go(10); assert.equal(n.log.offers.length, 1);
+  n.w.up = true; await n.go(10); assert.ok(n.log.told.some(x => /acme\.in is back up/.test(x))); await n.go(20); assert.equal(n.log.told.filter(x => /back up/.test(x)).length, 1);
+  const o = noticing({ up: false, net: false }); await o.go(10); await o.go(10); await o.go(10); assert.equal(o.log.offers.length, 0);
+});
+atest('a video taking off is measured against his own normal, and only when that is known', async () => {
+  const T = new Date('2026-12-29T10:00:00').getTime(), D = 864e5, old = [100, 120, 90, 110, 5000].map((views, i) => ({ id: 'o' + i, title: 'old', at: T - (10 + i) * D, views }));
+  const n = noticing({ posts: [{ id: 'new', title: 'Fees', at: T - D, views: 500 }, ...old] }); await n.go(3); assert.match(n.log.offers[0].voice, /"Fees" has 500 views, about 4\.5 times your normal/); assert.match(n.log.research[0], /Post nothing/);
+  const { takingOff } = require('../src/initiative'); assert.equal(takingOff([{ id: 'n', title: 'x', at: T, views: 9999 }, ...old.slice(1)], T).length, 0); assert.equal(takingOff([{ id: 'n', title: 'x', at: T, views: 150 }, ...old], T).length, 0);
+});
+atest('told by voice what to leave out, and it is kept after a restart', async () => {
+  const n = noticing(); n.msg('Ravi', 'quote?'); assert.match(n.I.set({ do: 'mute', what: 'Ravi' }), /Ravi/); const again = noticing({ file: n.file }); await again.go(130); assert.equal(again.log.thought.length, 0);
+  assert.match(n.I.set({ do: 'watch', what: 'astranovain dot com' }), /watching astranovain\.com/); assert.match(n.cfg.watchSites, /acme\.in, astranovain\.com/); n.I.set({ do: 'mute', what: 'follow-ups' }); n.w.due = [{ id: 'F1', name: 'A', due: 'x' }]; await n.go(60); assert.equal(n.log.offers.length, 0);
+  n.I.set({ do: 'off' }); assert.equal(n.I.on(), false); n.I.set({ do: 'unmute', what: 'Ravi' }); n.I.set({ do: 'on' }); await n.go(130); assert.match(n.I.set({}), /Nothing needs you|Ravi/); assert.equal(n.log.sent.length, 1);
+});
 test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
   const O = require('../src/ordered'), a = { type: 'whatsapp_send', to: 'T O M', text: 'Hi, I will pay you tomorrow' };
   assert.equal(require('../src/actions').normalize([a])[0].risky, true);

@@ -731,6 +731,19 @@ public class SmokeForm : Form {
         R.brain.think = async () => ({ say: 'Okay.', addressed: true, actions: [], remember: '' });
         await R.handle('No, leave it', me); await run; await idle(); ok(two.w.sent.length === 0, 'told to leave it, nothing goes out');
       }
+      {   // 29 Dec: he notices by himself. A client has waited three hours: he comes with the answer written, and only a spoken yes sends it.
+        const { fakeWhatsApp } = require('./fakewa'), me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }, S = global.jarvisSmoke, comp = R.brain.complete, old2 = R.set({ watchSites: '' });
+        R.brain.complete = async () => JSON.stringify({ matters: true, urgent: true, line: 'Ravi wants to know if the site visit is on tomorrow', reply: 'Hi Ravi, yes, the site visit is on tomorrow.', ask: '' });
+        const three = fakeWhatsApp({ chats: ['DKMS Foundation', 'Ravi'], open: 'DKMS Foundation' }); S.setWhatsappIo(() => three.io);
+        const bring = async words => {
+          S.events.emit({ kind: 'message', app: 'WhatsApp', chat: 'Ravi', from: 'Ravi', text: 'Is the visit on? ' + words, at: Date.now() - 3 * 3600000 }); await idle(); await wait(5500);
+          const from = said.length, it = await S.initiative.tick(); if (!it) return { said: 'nothing brought' }; for (let i = 0; i < 40 && !said.slice(from).some(x => /Shall I send it/.test(x)); i++) await wait(100); await wait(300);
+          const line = said.slice(from).join(' | '), before = three.w.sent.length; await R.handle(words, me); await it.done; await idle(); return { said: line, before };
+        };
+        const no = await bring('no'); ok(/Ravi wants to know.*I've written: Hi Ravi, yes, the site visit is on tomorrow\. Shall I send it\?/.test(no.said) && three.w.sent.length === 0, 'he comes by himself with the answer written; on "no" nothing goes (' + no.said + ')');
+        Object.assign(S.initiative.state(), { waiting: {}, lastTold: 0 }); const yes = await bring('yes'); ok(yes.before === 0 && JSON.stringify(three.w.sent) === JSON.stringify([['Ravi', 'Hi Ravi, yes, the site visit is on tomorrow.']]), 'on "yes" exactly those words reach Ravi (' + JSON.stringify(three.w.sent) + ')');
+        R.brain.complete = comp; R.set(old2);
+      }
       Object.assign(R.speech, { transcribe: keep.transcribe, speak: keep.speak, hasWhisper: keep.hasWhisper }); Object.assign(R.voiceprints, { count: keep.count, identify: keep.identify }); R.brain.think = keep.think; R.set(old);
     }
     ok(errors.length === 0, 'no errors in the windows' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));

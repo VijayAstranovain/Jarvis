@@ -181,6 +181,14 @@ function createSocial({ getConfig, plan, openExternal = async () => {}, copy = (
   return {
     ready: () => yt() || fb(),
     status: () => ({ youtube: yt(), facebook: fb() }),
+    // His last videos with their views, to see when one is taking off.
+    async recent(n = 25) {
+      if (!yt()) return [];
+      const up = (((await ytChannel()).contentDetails || {}).relatedPlaylists || {}).uploads; if (!up) return [];
+      const ids = ((await get(ytUrl('playlistItems', { part: 'contentDetails', playlistId: up, maxResults: String(n) }), 'YouTube')).items || []).map(x => x.contentDetails && x.contentDetails.videoId).filter(Boolean);
+      if (!ids.length) return [];
+      return ((await get(ytUrl('videos', { part: 'snippet,statistics', id: ids.join(',') }), 'YouTube')).items || []).map(v => ({ id: v.id, title: v.snippet.title, at: Date.parse(v.snippet.publishedAt), views: Number(v.statistics.viewCount) }));
+    },
     // "How is my YouTube doing?" -> one short line per platform.
     async check({ platform = 'all' } = {}) {
       const w = which(platform), lines = [], all = [];

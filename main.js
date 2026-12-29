@@ -188,6 +188,7 @@ async function sendInApp(app, who, text, phone = '') {
       ask: q => ask({ title: 'WHATSAPP', text: q, yes: 'Yes', no: 'No', ttl: 60000, voice: q })
     });
     const out = num ? await wa.sendTo(num, text) : await wa.send(who, text);
+    initiative.answered(who); { const n = memory.chatNames[whatsappLib.plain(who)]; if (n) initiative.answered(n); }
     send('working', out); return out;
   } finally { operating = false; doing = ''; try { if (win) win.setContentProtection(false); } catch {} if (had) clipboard.writeText(had); }
 }
@@ -737,6 +738,30 @@ const webAnswer = async question => {
   const quick = await Promise.race([look, wait(12000).then(() => null)]);
   return quick || background.start(question, () => look);
 };
+// He notices by himself (29 Dec): who is waiting, a site that is down, a follow-up due, a video taking off (src/initiative.js).
+const initiative = require('./src/initiative').createInitiative({
+  file: path.join(store.dir, 'initiative.json'), log, cfg: () => cfg, setCfg: p => { cfg = { ...cfg, ...p }; store.save(cfg); },
+  free: async ({ urgent }) => {
+    if (busy || voiceAsk || sleeping || operating || hold.active() || quiet() || briefingNow || curState !== 'idle' || Date.now() - lastTalkAt < (urgent || process.env.JARVIS_SMOKE ? 5000 : 20000)) return false;
+    if (awayNow()) return urgent || !attention.isNight();   // he's out: it goes to his phone
+    if (process.env.JARVIS_SMOKE) return true;   // the test runs at any hour
+    await whoIsHere(); return mayTalk({ urgent, private: true }).speak;
+  },
+  think: p => brain.complete(p, cfg, { maxTokens: 700, timeoutMs: 120000 }),
+  context: who => ({ about: twin.context(cfg.name), facts: [lifeLib.pickFacts(memory.facts, who, 15).join('\n'), supportStore.notes()].filter(Boolean).join('\n') }),
+  offer: async o => { memory.history.push({ role: 'jarvis', text: o.voice }); const a = await ask({ ...o, yes: 'Yes', no: 'No', ttl: 5 * 60000, onTimeout: null }); return a === null ? 'missed' : a ? 'yes' : 'no'; },
+  tell: async (line, o) => { memory.history.push({ role: 'jarvis', text: line }); if (awayNow()) telegram.reply(line); send('alert', { title: 'Jarvis noticed', detail: line, level: 'amber' }); await sayUnprompted(line, { ...o, kind: 'noticed', private: true }); },
+  send: (chat, text) => sendInApp('whatsapp', chat, text),
+  followups: { due: () => followupStore.due(), text: f => followupsLib.draftText(f), send: (f, text) => followups.send({ ref: f.id, text }) },
+  leads: () => { const day = followupStore.key('today'); return leadStore.list().filter(x => x.status === 'replied' && x.replied && x.replied < day); },
+  posts: () => social.recent(),
+  reach: async h => { const r = await fetch(`https://${h}/`, { redirect: 'follow', signal: AbortSignal.timeout(20000) }); return r.status < 500; },
+  online: async () => (await fetch('https://www.gstatic.com/generate_204', { signal: AbortSignal.timeout(10000) })).status === 204,
+  research: goal => agentTask(goal)
+});
+events.on(e => initiative.message(e));
+if (!process.env.JARVIS_SMOKE) setInterval(() => initiative.tick().catch(e => log('initiative: ' + e.message)), 3 * 60000);
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), initiative, events };
 // Reminders survive a restart and are said when he is free to talk (src/reminders.js).
 const reminders = require('./src/reminders').createReminders({
   file: path.join(store.dir, 'reminders.json'), log,
@@ -865,7 +890,7 @@ const execute = actions.createExecutor({
   askAI: async (to, task) => { const r = await brain.askOther(to, task, cfg, { log }); return `${r.by === 'usual' ? '' : `(from ${r.by}) `}${r.out}`; },
   inJob: () => Boolean((orders.getStore() || {}).job),
   background, agentTask, meetingTasks: ({ start } = {}) => { const lm = lastMeeting(); if (start && lm && lm.tasks && lm.tasks.length) { lm.tasks.forEach(t => agentTask(`From the meeting "${lm.title}": ${t}`)); return `Starting ${lm.tasks.length === 1 ? 'the task' : 'all ' + lm.tasks.length + ' tasks'} from ${lm.title}. I'll tell you when they're done.`; } return meetingTasksLine(); },
-  more: a => { if ((orders.getStore() || {}).guest && !/^(point_at|live_make|live_change|live_open)$/.test(a.type)) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return more.run(a); },
+  more: a => { if (a.type === 'initiative') { if ((orders.getStore() || {}).guest) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return initiative.set(a); } if ((orders.getStore() || {}).guest && !/^(point_at|live_make|live_change|live_open)$/.test(a.type)) throw new Error(`Only ${cfg.name || 'he'} can ask me that`); return more.run(a); },
   hiring, analyst, designer, copywriter, support, tasks, coder, leads, accountant, social, followups, files: fileClerk, siteAudit, learnMe,
   operateScreen: (goal, app) => operateScreen(goal, app),
   browse: (goal, url) => browseFor(goal, url),
@@ -1101,6 +1126,7 @@ function nudgedFollowups(set = false) {
   try { return JSON.parse(fs.readFileSync(nudgeFile(), 'utf8')).day === today(); } catch { return false; }
 }
 function followupTick() {
+  if (initiative.on()) return;   // he brings each one himself, with the message ready (src/initiative.js)
   const due = followupStore.due();
   if (!due.length || nudgedFollowups()) return;
   const [hh, mm] = String(cfg.briefingTime || '08:30').split(':').map(Number);

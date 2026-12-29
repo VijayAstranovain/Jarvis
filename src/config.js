@@ -21,11 +21,11 @@ function create(dir) {
 
   function loadMemory() {
     const m = readJSON(memoryPath, {});
-    return { facts: Array.isArray(m.facts) ? m.facts : [], history: Array.isArray(m.history) ? m.history : [], people: Array.isArray(m.people) ? m.people : [] };
+    return { facts: Array.isArray(m.facts) ? m.facts : [], history: Array.isArray(m.history) ? m.history : [], people: Array.isArray(m.people) ? m.people : [], chatNames: m.chatNames && typeof m.chatNames === 'object' ? m.chatNames : {} };
   }
 
   function saveMemory(m) {
-    const trimmed = { facts: m.facts.slice(-3000), history: m.history.slice(-40), people: m.people || [] };   // every line also stays in src/life.js
+    const trimmed = { facts: m.facts.slice(-3000), history: m.history.slice(-40), people: m.people || [], chatNames: m.chatNames || {} };   // every line also stays in src/life.js
     fs.writeFileSync(memoryPath, JSON.stringify(trimmed, null, 2));
   }
 
