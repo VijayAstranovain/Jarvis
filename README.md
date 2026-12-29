@@ -158,6 +158,15 @@ Jarvis keeps one Claude Code session running in the background (on your own Clau
 - **Hard ones come to you**: refunds, discounts, complaints, cancelling, payments, quotes, anything legal or urgent, and anything not in your notes. Add your own words under *Always hand these to me*.
 - *"Send S1"*, *"send the answers"*, or tap **Send** on the page: it asks first, then goes back the way the message came (in WhatsApp or a ready draft, mail as a reply). *"I'll handle S2"* takes one off the list.
 
+## He notices by himself: "Jarvis, what needs me?"
+
+- Every few minutes he looks at who is still waiting for your answer on WhatsApp, follow-ups that are due, leads that answered you, your websites, and your new YouTube videos. He decides what matters, prepares it, and comes to you with it: *"Ravi has been waiting for the quote. I've written: … Shall I send it?"* Your yes sends exactly those words, once.
+- He never sends, posts, pays or deletes anything here without your yes. A price or date he doesn't know, he asks you; he doesn't invent it.
+- At most one small thing every half hour and eight a day; nothing at night. A website going down is told at once.
+- A video counts as taking off when it has twice the views your older videos usually get (he needs five older ones to know your normal).
+- *"Stop telling me about Ravi"*, *"stop bringing up follow-ups"*, *"keep an eye on example.com"*, *"stop bringing things up yourself"*.
+- He sees only what comes in on this PC. If you answered from your phone, he can't know; say no and he drops it.
+
 ## Tasks across clients: "Jarvis, add a task for Acme: send the revised quote by Friday"
 
 - **Add by voice** (*"add a task for Sri Homes to send the site visit report on 22 December"*, *"add a task to renew the domain by end of month"*) or in **Settings › Tasks**. Each gets a number (T1, T2 …). Deadlines can be a day, a date (20 December, 20/12) or *end of week / end of month*.
