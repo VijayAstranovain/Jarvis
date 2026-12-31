@@ -193,7 +193,8 @@ async function sendInApp(app, who, text, phone = '') {
     send('working', out); return out;
   } finally { operating = false; doing = ''; try { if (win) win.setContentProtection(false); } catch {} if (had) clipboard.writeText(had); }
 }
-let whatsappIo = stopped => { if (process.platform !== 'win32') throw new Error('Sending on WhatsApp works on Windows.'); return whatsappLib.windowsIo({ ps: actions.ps, S: screenOp.SCREEN_PS, combo: actions.comboToSendKeys, copy: t => clipboard.writeText(t), open: u => shell.openExternal(u), stopped }); };
+const hands = require('./src/handhost').createHandHost({ fallback: (s, t) => actions.ps(s, t), log });
+let whatsappIo = stopped => { if (process.platform !== 'win32') throw new Error('Sending on WhatsApp works on Windows.'); return whatsappLib.windowsIo({ hands, ps: actions.ps, S: screenOp.SCREEN_PS, combo: actions.comboToSendKeys, copy: t => clipboard.writeText(t), open: u => shell.openExternal(u), stopped }); };
 if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), setWhatsappIo: f => { whatsappIo = f; } };
 // Notifications and messages (#59): what came in, and replies that only go after your OK.
 const inbox = notify.createInbox();
@@ -2720,5 +2721,6 @@ app.on('second-instance', (_e, argv) => {
   argv.includes('--accounts') ? openAccounts('email') : argv.includes('--settings') ? openAccounts('general') : wake('relaunch');
 });
 app.on('will-quit', () => {
+  hands.stop();
   try { if (fs.readFileSync(pidFile, 'utf8').trim() === String(process.pid)) fs.unlinkSync(pidFile); } catch {} brains.stop(); stopNotifications(); globalShortcut.unregisterAll(); speech.stopWake(); speech.stopLiveDictation(); speech.stopSpeaking(); });
 app.on('window-all-closed', e => e.preventDefault());

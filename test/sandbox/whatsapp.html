@@ -41,7 +41,7 @@ const esc=s=>s.replace(/[<&]/g,m=>m=='<'?'&lt;':'&amp;'),row=c=>`<div class="c" 
 const hit=(t,q)=>{const w=t.toLowerCase().split(/[^\p{L}\p{N}]+/u);return q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).every(x=>w.some(y=>y.startsWith(x)))};
 function list(){const q=$('q').value.trim();if(!q){$('list').innerHTML=C.map(row).join('');return}
  const a=C.filter(c=>hit(c[0],q)),m=C.filter(c=>hit(c[1],q));$('list').innerHTML=(a.length?'<div class="sec">Chats</div>'+a.map(row).join(''):'')+(m.length?'<div class="sec">Messages</div>'+m.map(row).join(''):'')||'<div class="sec" style="color:#636261">No chats, contacts or messages found</div>'}
-const icon=()=>{$('ic').innerHTML=document.activeElement===$('q')||$('q').value?'<path d="M20 12H5M11 5l-7 7 7 7" stroke="#1daa61"/>':'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'};
+const icon=()=>{$('ic').innerHTML=!P.get('lens')&&(document.activeElement===$('q')||$('q').value)?'<path d="M20 12H5M11 5l-7 7 7 7" stroke="#1daa61"/>':'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'};
 function chat(){$('none').style.display=open?'none':'flex';document.querySelector('#head .n').textContent=open;document.querySelector('#head .a').style=av(open);$('msgs').innerHTML=(T[open]||[]).map(m=>`<div class="m ${m[0]?'me':''}">${esc(m[1])}<small>7:36 pm</small></div>`).join('');$('box').textContent=drafts[open]||'';ph()}
 const ph=()=>{const e=!$('box').textContent;$('ph').style.display=e?'block':'none';$('go').textContent=e?'🎤':'➤'};
 const tell=o=>fetch('/did',{method:'POST',body:JSON.stringify(o)}).catch(()=>{});

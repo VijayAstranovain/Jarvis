@@ -1513,6 +1513,15 @@ atest('31 Dec: the search picture read as a letter no longer stops his message',
   await WA.createWhatsApp({ io: g.io, log: l => logs.push(l) }).send('T O M', HI).catch(() => {}); assert.ok(g.w.sent.every(s => s[0] === 'T O M'));
   const h = fakeWhatsApp({ chats, open: 'DKMS Foundation', quirks: { misread: 'zzzz' } }); await assert.rejects(WA.createWhatsApp({ io: h.io }).send('Ravi', HI)); assert.deepEqual(h.w.sent, []);
 });
+atest('warm hands: one helper for many steps, "exit" only ends the step, errors stay errors, and a dead helper is not asked twice', async () => {
+  const { createHandHost } = require('../src/handhost'), { EventEmitter } = require('events'); let starts = 0, dead = false; const got = [], slow = [];
+  const start = () => { starts++; const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stdout.setEncoding = () => {}; p.kill = () => {}; p.stdin = { on() {}, write: l => { const s = Buffer.from(l, 'base64').toString(); got.push(s); setTimeout(() => { if (dead) return p.emit('close'); const e = /boom/.test(s) ? 'it broke' : ''; p.stdout.emit('data', '@@' + Buffer.from(e ? '' : 'did ' + s + ' é').toString('base64') + '|' + Buffer.from(e).toString('base64') + '\n'); }, 1); } }; return p; };
+  const h = createHandHost({ start, fallback: async s => { slow.push(s); return 'slow'; } });
+  assert.deepEqual(await Promise.all([h.run('a'), h.look('b')]), ['did a é', 'did b é']); assert.equal(starts, 1);
+  await h.run("if ($h) { '[]'; exit }\n'x'"); assert.match(got[2], /'\[\]'; return \}/); await assert.rejects(h.run('boom'), /it broke/); assert.equal(starts, 1);
+  dead = true; await assert.rejects(h.run('press enter')); assert.deepEqual(slow, [], 'a key that may have been pressed is never pressed again');
+  assert.equal(await h.look('look'), 'slow'); assert.equal(await h.run('c'), 'slow'); h.stop();
+});
 test('an order that did not go out is still his order when he says go ahead', () => {
   const O = require('../src/ordered'); let t = 0; const u = O.createUnsent({ now: () => t }), a = { type: 'whatsapp_send', to: 'T O M', text: 'x' }, S = 'Can you send a WhatsApp message to Sindhu? Her name is TOM in the WhatsApp.';
   assert.equal(O.allows(u.join('yeah go ahead', 'yeah go ahead'), a), false);
