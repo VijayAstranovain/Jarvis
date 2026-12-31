@@ -1426,15 +1426,16 @@ const turnsLib = require('./src/turntake'), pieces = turnsLib.createTurns({ name
 let mmN = 0, murmuring = false, pieceOpts = null, pieceTimer = null;
 async function hear(text, o) {
   const guest = o.speaker && o.speaker.role && o.speaker.role !== 'owner';
-  if (busy || voiceAsk || guest || remoteTurn || otherAI || hold.active() || more.watching() || quiet() || !speech.hasWhisper() || cfg.followUp === false || holdLib.isHold(text, cfg.wakeName)) {
-    const h = busy || !pieces.waiting() ? null : pieces.flush(); clearTimeout(pieceTimer);
+  const atWork = busy && phase === 'acting' && !voiceAsk;   // half a sentence while he works: the other listener brings the rest
+  if ((busy && !atWork) || voiceAsk || guest || remoteTurn || otherAI || hold.active() || more.watching() || quiet() || !speech.hasWhisper() || cfg.followUp === false || holdLib.isHold(text, cfg.wakeName)) {
+    const h = !pieces.waiting() ? null : pieces.flush(); clearTimeout(pieceTimer);
     return handle(h ? `${h.text} ${text}` : text, o);
   }
   const t = pieces.take(text); clearTimeout(pieceTimer);
   if (!t.more) { const was = pieceOpts; pieceOpts = null; return handle(t.text, t.joined && was ? { ...o, unsure: o.unsure && was.unsure } : o); }
   pieceOpts = pieceOpts || o; talk.touch(); send('heard', text); log('not finished yet, listening on: ' + JSON.stringify(text.slice(0, 120)));
-  setState('listening'); send('record', { followUp: true, waitMs: 8000, graceMs: 900 });
-  pieceLater(14000);
+  if (!atWork) { setState('listening'); send('record', { followUp: true, waitMs: 8000, graceMs: 900 }); }
+  pieceLater(atWork ? 9000 : 14000);
   if (!t.silent) { const s = MMHM[mmN++ % MMHM.length]; murmuring = true; rememberSpoken(s); try { await speech.speak(s); } finally { murmuring = false; } }
 }
 function pieceLater(ms) { clearTimeout(pieceTimer); pieceTimer = setTimeout(pieceEnd, ms); }
@@ -1442,7 +1443,7 @@ function pieceLater(ms) { clearTimeout(pieceTimer); pieceTimer = setTimeout(piec
 async function pieceEnd() {
   clearTimeout(pieceTimer); if (!pieces.waiting()) return;
   if (curState === 'listening' || curState === 'thinking') return pieceLater(2000);
-  const h = pieces.flush(), o = pieceOpts; pieceOpts = null; if (!h || busy) return;
+  const h = pieces.flush(), o = pieceOpts; pieceOpts = null; if (!h || (busy && h.opener)) return;
   if (!h.opener) return handle(h.text, o || { voice: true });
   log('he began and stopped: asked for the rest'); setState('speaking'); await speech.speak('Yes, sir? Go on.'); if (busy || bargeCapturing) return;
   setState('listening'); send('record', { followUp: true });
@@ -1459,7 +1460,7 @@ async function aside(text, speaker) {
     log('answered while working'); talk.touch(); await say(plan.say); if (busy && phase === 'acting' && curState === 'speaking') setState('acting'); return true;
   } catch (e) { log('a word while working: ' + e.message); return false; } finally { asiding = false; }
 }
-async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false, later = false } = {}) {
+async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false, later = false, nowOnly = false } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
   const guest = speaker && speaker.role && speaker.role !== 'owner';
@@ -1590,6 +1591,11 @@ async function handle(text, { force = false, image = null, voice = false, speake
       { live, log, onSay });
     lag.mark('planned'); clearTimeout(humT);
     if (!current()) return;
+    if (!quick && plan && plan.actions && plan.actions.length) {   // only what he asked for now (src/asked.js)
+      const h = memory.history, back = h.length && h[h.length - 1].role === 'jarvis' && /\?\s*$/.test(h[h.length - 1].text || '') ? h.slice(-4).filter(x => x.role === 'user').map(x => x.text).join(' ') : '';
+      const g = require('./src/asked').onlyAsked(`${back} ${earlier ? earlier.text : ''} ${text}`, plan.actions);
+      if (g.actions.length !== plan.actions.length) { log('not asked for now, left out: ' + (g.now.length ? 'he gave no time, so it is done at once' : 'an old reminder')); plan.actions = g.actions; if (!nowOnly) for (const d of g.now.slice(0, 2)) queued.push({ text: d, voice, speaker, unsure, nowOnly: true }); }
+    }
     if (hum && !early) await hum;
     if (early && plan.addressed && plan.say) send('reply', plan.say);
     if (!plan.addressed && !force) { if (early) speech.stopSpeaking(); notForMe = true; return; }
@@ -2112,11 +2118,11 @@ async function wakeClip(s) {
   const called = long ? wakeword.calledInNoise(text, cfg.wakeName, { strict: otherAI }) : wakeword.calledIn(text, cfg.wakeName, { strict: otherAI });
   // The talk is still open: what he says next is for Jarvis, without the name. The brain still leaves out what isn't.
   // He asks for the next thing while Jarvis is still doing the last one (31 Dec: "can you get my credits of Azure?" was lost).
-  if (!called && inTalk() && cfg.followUp !== false && (working || musing) && !otherAI && !talkLib.toOther(text) && text.split(/\s+/).length >= 4) {
+  if (!called && inTalk() && cfg.followUp !== false && (working || musing) && !otherAI && !talkLib.toOther(text) && (pieces.waiting() || text.split(/\s+/).length >= 4)) {
     const w = (await heardBy) || await whoClip(s.pcm);
     if (w.known && !w.loose && !w.open && !w.unchecked) {
       if (!turnGate.accept(text, 'talk')) { log('same sentence again, handled once'); return; }
-      log(`in the talk, while ${working ? 'working' : 'thinking'}: ` + JSON.stringify(text.slice(0, 160))); handle(text, { voice: true, speaker: w, unsure: working }); return;
+      log(`in the talk, while ${working ? 'working' : 'thinking'}: ` + JSON.stringify(text.slice(0, 160))); hear(text, { voice: true, speaker: w, unsure: working }).catch(e => log('turn failed: ' + e.message)); return;
     }
   }
   if (!called && inTalk() && cfg.followUp !== false && !working && !musing && !talkLib.toOther(text)) {

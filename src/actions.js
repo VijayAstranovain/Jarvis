@@ -605,7 +605,7 @@ function createExecutor({ more, hiring, analyst, designer, copywriter, support, 
       case 'scene': if (!scene) throw new Error('Scenes are not available here.'); return scene(a);
       case 'join_call': if (!joinCall) throw new Error('Joining calls is not available here.'); return joinCall(a.link || 'next');
       case 'meeting_mark': meeting.mark(String(a.text || '')); return null;
-      case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? out.slice(0, 500) : 'Done.'; }
+      case 'run_command': { const out = await ps(String(a.command || ''), 120000); return out ? require('./asked').human(out).slice(0, 500) : 'Done.'; }
       case 'deep_task': {
         // Each job gets its own folder in Documents\Jarvis\work, opened when the job is done.
         const slug = String(a.task || 'job').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'job';

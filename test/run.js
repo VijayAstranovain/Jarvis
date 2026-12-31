@@ -1525,6 +1525,13 @@ atest('warm hands: one helper for many steps, "exit" only ends the step, errors 
   dead = true; await assert.rejects(h.run('press enter')); assert.deepEqual(slow, [], 'a key that may have been pressed is never pressed again');
   assert.equal(await h.look('look'), 'slow'); assert.equal(await h.run('c'), 'slow'); h.stop();
 });
+test('only what he asked for now: no old reminder again, nothing put off that he wants at once', () => {
+  const { onlyAsked, human } = require('../src/asked'), rem = { type: 'reminder', minutes: 1, text: 'drink water' };
+  assert.deepEqual(onlyAsked('My sister is called Meena.', [rem, { type: 'note' }]), { actions: [{ type: 'note' }], now: [] });
+  assert.deepEqual(onlyAsked('Send a WhatsApp message to Ramesh Babu saying hello.', [{ type: 'reminder', at: '18:50', do: 'send Ramesh Babu hello' }]), { actions: [], now: ['send Ramesh Babu hello'] });
+  for (const s of ['Remind me in one minute to drink water', 'wake me at 6', 'send it to Ravi tomorrow at 9', 'tell me later', 'What should I remind you of? to drink water remind me', 'don\'t forget the milk', 'రేపు గుర్తు చెయ్యి', 'on Friday call him']) assert.equal(onlyAsked(s, [rem]).actions.length, 1, s);
+  assert.equal(human('29323325440'), '27.3 GB'); assert.equal(human('12 files'), '12 files');
+});
 test('his voice from further away is enough to send a message, not to delete something', () => {
   const { allows } = require('../src/ordered'), L = { loose: true };
   assert.equal(allows('send Ravi a WhatsApp saying hello', { type: 'whatsapp_send', to: 'Ravi', text: 'hello' }, L), true); assert.equal(allows('send the mail to Ravi', { type: 'email_send', to: 'r@x.in' }, L), true);

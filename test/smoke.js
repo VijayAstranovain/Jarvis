@@ -717,7 +717,7 @@ public class SmokeForm : Form {
       }
       {   // like a call: "Mm-hm" while he is not finished, one request out of the pieces, and a chat while work goes on
         const me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay', score: 0.7 } }, n = thought.length, s0 = said.length, th = R.brain.think;
-        await R.hear('Tell me about Hampi and', me); ok(thought.length === n && /^Mm/.test(said[s0] || '') && R.state() === 'listening', 'not finished: he only says Mm-hm and listens on (' + said.slice(s0).join('|') + ', ' + R.state() + ')');
+        await R.hear('Tell me about Hampi and', me); ok(thought.length === n && /^Mm/.test(said[s0] || '') && R.pieces.waiting(), 'not finished: he only says Mm-hm and listens on (' + said.slice(s0).join('|') + ', ' + R.state() + ')');
         await R.hear('about its temples', me); await idle(); ok(thought.length === n + 1 && /^Tell me about Hampi and about its temples/.test(thought[n]), 'the pieces are one request: ' + thought[n]);
         await R.hear('open the notes and', me); ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); await wait(600); await idle(); ok(thought.length === n + 2, 'nothing more came: he takes what was said');
         let free; const work = new Promise(r => { free = r; }) ; let asked = [];

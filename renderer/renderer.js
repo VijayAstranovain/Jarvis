@@ -345,7 +345,10 @@
     buddy.style.setProperty('--ring', ring);
     face3d.setRim(state === 'looking' ? 0x43d996 : 0x59c8ff);
   }
-  try {
+  // No graphics card (or its driver is off): drawing a 3D face would take the whole processor, and every step on the
+  // PC would wait for it (31 Dec sandbox: 12 seconds for one look at the screen). A light face, drawn less often.
+  const noCard = (() => { try { const c = document.createElement('canvas').getContext('webgl'), i = c && c.getExtension('WEBGL_debug_renderer_info'), n = c ? String(c.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : c.RENDERER)) : 'none'; const x = c && c.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return /swiftshader|software|basic render|llvmpipe|^none$/i.test(n); } catch { return true; } })();
+  if (noCard) { J.send('notice', 'no graphics card here: the light face'); document.body.classList.add('light-face'); use2D(); } else try {
     face3d = window.JarvisFace3D.create($('face3d'), { onError: e => { J.send('notice', '3D face unavailable: ' + (e && e.message)); use2D(); } });
     if (!face3d) use2D();
   } catch (e) { use2D(); }
@@ -449,7 +452,7 @@
       for (let i = 0; i < 2; i++) { const p = ((T * 0.35 + i * 0.5) % 1); g.globalAlpha = Math.sin(p * Math.PI); g.fillText('z', C + 40 + p * 20, C - 40 - p * 34); }
       g.globalAlpha = 1;
     }
-    if (!face3d) requestAnimationFrame(draw);
+    if (!face3d) noCard ? setTimeout(() => requestAnimationFrame(draw), state === 'idle' || state === 'acting' ? 160 : 70) : requestAnimationFrame(draw);
   }
   showLabel();
 

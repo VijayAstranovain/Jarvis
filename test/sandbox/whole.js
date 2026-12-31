@@ -49,7 +49,7 @@ app.whenReady().then(async () => {
     // A sentence in two pieces.
     const had = win.sent.length; await tell('Send a WhatsApp message to Prakash saying', { settle: false }); for (let i = 0; i < 60 && !R.pieces.waiting(); i++) await wait(250);
     ok(R.pieces.waiting(), 'not finished: he waits for the rest'); await wait(1500); r = await tell('I will be ten minutes late.'); photo('whole-2');
-    ok(win.sent.length === had + 1 && win.sent[had][0] === 'Prakash' && /(ten|10) minutes/i.test(win.sent[had][1]), `both pieces became one message: ${JSON.stringify(win.sent.slice(had))}`); ok(!r.cards.length, 'and he asked no permission');
+    ok(win.sent.length === had + 1 && win.sent[had][0] === 'Prakash' && /^(hi |hey |hello )?(prakash[,!. ]+)?i(['’]ll| will) be (about )?(ten|10) minutes late[.!]?$/i.test(win.sent[had][1]), `both pieces became one message: ${JSON.stringify(win.sent.slice(had))}`); ok(!r.cards.length, 'and he asked no permission');
     await wait(12000);
     // Talking while he works.
     const h2 = win.sent.length; await tell('Send a WhatsApp message to Phani saying good evening.'.replace('Phani', 'Ravi'), { settle: false }); for (let i = 0; i < 80 && !(R.busy() && R.state() === 'acting'); i++) await wait(100); const s2 = said.length;
