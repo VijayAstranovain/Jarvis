@@ -58,3 +58,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'whole-${{ matrix.round }}', path: test/out/sandbox }
+  save:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: node test/sandbox/save.js
+        shell: cmd
