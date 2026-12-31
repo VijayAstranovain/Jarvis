@@ -54,7 +54,7 @@
   }
 
   // Louder than this is still him talking; quieter is a pause. Follows his own loudness, within limits.
-  const endBar = (quiet, voice) => Math.max(quiet, Math.min(0.05, (voice || 0) * 0.22));
+  const endBar = (quiet, voice) => Math.max(quiet, Math.min(0.05, (voice || 0) * 0.18));
 
   const api = { createBargeDetector, isEcho, endBar, PROFILES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -512,7 +512,7 @@
     const ac = new AudioContext(), analyser = ac.createAnalyser(); analyser.fftSize = 512;
     ac.createMediaStreamSource(stream).connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
-    let own = 0, floor = null, peak = 0, voicedMs = 0, soonSent = 0;
+    let own = 0, his = 0, floor = null, peak = 0, voicedMs = 0, soonSent = 0;
     const room = window.JarvisRoom.createRoom({ minBar: 0.004, ratio: 2.2 });
     const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
@@ -527,7 +527,9 @@
       // With music on, the bar rises with the room, so he knows when you have finished instead of recording the song.
       const bar = Math.max(0.004, Math.min(0.018, (floor || 0.002) * 3), room.frame(rms, now));
       peak = Math.max(peak, own);
-      const loud = own > bar;
+      // Someone else talking further away is not him: once he spoke, only what comes near his own loudness keeps the microphone open.
+      his = Math.max(his * 0.995, own);
+      const loud = own > (spoke ? window.JarvisBargeIn.endBar(bar, his) : bar);
       if (loud) { voicedMs += dt; if (voicedMs > 150) spoke = true; quietSince = now; if (soonSent === 1) { soonSent = 2; J.send('audio-more'); } }
       // Probably finished: his words go to be worked out now; once per request, so the free hearing limit lasts.
       if (spoke && !soonSent && now - quietSince > 550 && voicedMs > 400) { soonSent = 1; const at = quietSince; new Blob(chunks, { type: 'audio/webm' }).arrayBuffer().then(b => { if (soonSent === 1 && quietSince === at) J.send('audio-soon', new Uint8Array(b)); }).catch(() => {}); }
@@ -592,7 +594,7 @@
         return;
       }
       // A noisy room is never silent: he has finished when it falls far below his own voice (31 Dec: 20 seconds of waiting).
-      b.voice = Math.max((b.voice || 0) * 0.9995, rms);
+      b.voice = Math.max((b.voice || 0) * 0.997, rms);
       if (rms > window.JarvisBargeIn.endBar(b.quietBar, b.voice)) b.loudAt = now;
       // Whose voice is it? Asked after a moment, so he doesn't stay silent for as long as someone else talks.
       if (!b.early && now - b.startedAt > 1500) { b.early = true; pcm16k(new Blob(b.chunks.slice(), { type: 'audio/webm' })).then(p => { if (p && barge === b) J.send('barge-early', p); }).catch(() => {}); }
