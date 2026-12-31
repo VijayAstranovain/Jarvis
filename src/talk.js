@@ -1,7 +1,7 @@
 // A talk with him, like a phone call: once he calls Jarvis, he doesn't have to say the name again. It stays open until
 // he says bye or is quiet for a while. (27 Dec log: one pause, one other voice in the room, or a call with Claude at the
 // same time ended every talk after a single answer, and "Jarvis" alone was too short to be known as his voice.)
-const QUIET = 3 * 60000, QUIET_BESIDE = 60000;   // beside: he is on a call with another assistant, so more of his words are not for Jarvis
+const QUIET = 10 * 60000, QUIET_BESIDE = 60000;   // beside: he is on a call with another assistant, so more of his words are not for Jarvis
 const LOOSE = 0.3;   // his own short or far-away words scored 0.29 to 0.42 that day, other voices 0.01 to 0.05
 function createTalk({ now = () => Date.now() } = {}) {
   let at = 0;

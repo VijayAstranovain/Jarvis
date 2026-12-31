@@ -530,6 +530,8 @@
       // Someone else talking further away is not him: once he spoke, only what comes near his own loudness keeps the microphone open.
       his = Math.max(his * 0.995, own);
       const loud = own > (spoke ? window.JarvisBargeIn.endBar(bar, his) : bar);
+      // His "Mm-hm" plays at the start: the microphone is already open, but that sound is not an answer.
+      if (now - start < (Number(opts && opts.graceMs) || 0)) { quietSince = now; return; }
       if (loud) { voicedMs += dt; if (voicedMs > 150) spoke = true; quietSince = now; if (soonSent === 1) { soonSent = 2; J.send('audio-more'); } }
       // Probably finished: his words go to be worked out now; once per request, so the free hearing limit lasts.
       if (spoke && !soonSent && now - quietSince > 550 && voicedMs > 400) { soonSent = 1; const at = quietSince; new Blob(chunks, { type: 'audio/webm' }).arrayBuffer().then(b => { if (soonSent === 1 && quietSince === at) J.send('audio-soon', new Uint8Array(b)); }).catch(() => {}); }

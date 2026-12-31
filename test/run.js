@@ -559,9 +559,23 @@ test('Groq: the instructions start the same every time, so the remembered part d
   const [a, b] = ['find 10 dentists as leads', 'make an Instagram image for Diwali'].map(t => shortPrompt(full, t).split('\nMore for what he just said:'));
   assert.equal(a[0], b[0]); assert.ok(a[0].length > 9000); assert.notEqual(a[1], b[1]);
 });
+test('he knows when you have not finished, and when you have', () => {
+  const { unfinished } = require('../src/turntake');
+  for (const s of ['Hey,', 'one thing I tell you,', "I'll tell you one thing", 'Jarvis, one more thing', 'Send a message to Sindhu saying', 'open Chrome and', 'I want to', 'Can you', 'because', 'Yaves, ignore the background voice and', 'I was thinking', 'send it to the', 'so what I mean is', 'open my mail…', 'Can you check, uh', 'I have a question']) assert.ok(unfinished(s), s);
+  for (const s of ['What time is it?', 'Who is it for', 'where is he from', 'turn the lights on', 'send a message to Sindhu', 'stop', 'yes', 'okay', 'go ahead', 'do it', 'Update yourself.', 'open Chrome', 'I think so', 'thank you', "that's it", 'what is the weather like', 'log in', 'call Ravi', 'why you are asking again', 'no', '', 'I deleted it']) assert.equal(unfinished(s), false, s);
+});
+test('the pieces of one sentence become one request', () => {
+  const T = require('../src/turntake'); let t = 0; const p = T.createTurns({ now: () => t });
+  assert.deepEqual(p.take('one thing I tell you,'), { more: true }); assert.deepEqual(p.take('Mm-hm. Send a message to Sindhu saying'), { more: true });
+  assert.deepEqual(p.take('Mm-hm.'), { more: true, silent: true });
+  assert.deepEqual(p.take('I will be late today.'), { text: 'one thing I tell you Send a message to Sindhu saying I will be late today.', joined: true }); assert.equal(p.waiting(), false);
+  p.take('Hey,'); assert.deepEqual(p.flush(), { text: 'Hey,', opener: true }); p.take('open Chrome and'); assert.deepEqual(p.flush(), { text: 'open Chrome and', opener: false });
+  p.take('open Chrome and'); t = 60000; assert.equal(p.waiting(), false); assert.equal(p.take('what time is it').text, 'what time is it');
+  for (let i = 0; i < 4; i++) assert.ok(p.take('and').more); assert.ok(p.take('and').text, 'never listens for ever');
+});
 test('a talk stays open without his name until he says bye or is quiet, shorter while Claude is on the line', () => {
   const T = require('../src/talk'); let t = 1000; const k = T.createTalk({ now: () => t });
-  assert.equal(k.isOpen(), false); k.touch(); t += 50000; assert.ok(k.isOpen() && k.isOpen({ beside: true })); t += 60000; assert.ok(k.isOpen()); assert.equal(k.isOpen({ beside: true }), false); t += 120000; assert.equal(k.isOpen(), false);
+  assert.equal(k.isOpen(), false); k.touch(); t += 50000; assert.ok(k.isOpen() && k.isOpen({ beside: true })); t += 60000; assert.ok(k.isOpen()); assert.equal(k.isOpen({ beside: true }), false); t += 400000; assert.ok(k.isOpen(), 'a call, not three minutes'); t += 200000; assert.equal(k.isOpen(), false);
   for (const b of ['Bye.', 'Okay, bye Jarvis', "That's all, thank you", 'Jarvis, stop listening', 'thanks, you can go now']) assert.ok(T.isBye(b), b);
   for (const b of ['Send bye to Ravi', "that's it, now open Chrome", 'Thank you', 'Okay', 'you can go to the next video']) assert.equal(T.isBye(b), false, b);
   for (const b of ['Claude, are you there', 'Hey Clawed, merge it']) assert.ok(T.toOther(b), b);

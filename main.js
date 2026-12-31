@@ -84,7 +84,7 @@ const player = {
   pause() { send('pause-audio'); }, resume() { send('resume-audio'); }
 };
 // While his voice plays, the overlay listens (echo-cancelled) for you talking over him (#10).
-const canInterrupt = () => cfg.interruptByVoice !== false && cfg.speakReplies !== false && !quiet() && !sleeping;
+const canInterrupt = () => !murmuring && cfg.interruptByVoice !== false && cfg.speakReplies !== false && !quiet() && !sleeping;
 // Hearing on this PC (Parakeet, offline): wake checks cost no Groq quota, and he still hears you when Groq says 429.
 const telegramLib = require('./src/telegram');
 // Messages from his phone run through the same brain, one at a time; risky steps ask on the phone.
@@ -1419,6 +1419,45 @@ const ACKS = ['Mm-hm.', 'Yep.', 'Okay.', 'Mm.'];
 let ackN = 0; const pickAck = () => ACKS[ackN++ % ACKS.length];
 const HOLDS = ['Okay, sir.', 'Mm-hm.', 'Sure, go ahead.']; let holdN = 0;
 const HUMS = ['Hmm.', 'One second.', 'Let me see.', 'Mm, let me think.', 'Right.', 'Okay, sir.', 'Mm-hm.']; let humN = Math.floor(Math.random() * 7);
+const brainContext = (text, guest, speaker) => ({ self: aboutSelf(guest, speaker), past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', beside: otherAI, meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: [mood.line(), require('./src/knobs').humourLine(cfg.humour)].filter(Boolean).join(' ') });
+// ---------- one conversation, like a call: "Mm-hm" while he is not finished, and talk goes on while work goes on
+const turnsLib = require('./src/turntake'), pieces = turnsLib.createTurns({ name: () => cfg.wakeName }), MMHM = ['Mm-hm.', 'Mm.', 'Mm-hm?'];
+let mmN = 0, murmuring = false, pieceOpts = null, pieceTimer = null;
+async function hear(text, o) {
+  const guest = o.speaker && o.speaker.role && o.speaker.role !== 'owner';
+  if (busy || voiceAsk || guest || remoteTurn || otherAI || hold.active() || more.watching() || quiet() || !speech.hasWhisper() || cfg.followUp === false || holdLib.isHold(text, cfg.wakeName)) {
+    const h = busy || !pieces.waiting() ? null : pieces.flush(); clearTimeout(pieceTimer);
+    return handle(h ? `${h.text} ${text}` : text, o);
+  }
+  const t = pieces.take(text); clearTimeout(pieceTimer);
+  if (!t.more) { const was = pieceOpts; pieceOpts = null; return handle(t.text, t.joined && was ? { ...o, unsure: o.unsure && was.unsure } : o); }
+  pieceOpts = pieceOpts || o; talk.touch(); send('heard', text); log('not finished yet, listening on: ' + JSON.stringify(text.slice(0, 120)));
+  setState('listening'); send('record', { followUp: true, waitMs: 8000, graceMs: 900 });
+  pieceLater(14000);
+  if (!t.silent) { const s = MMHM[mmN++ % MMHM.length]; murmuring = true; rememberSpoken(s); try { await speech.speak(s); } finally { murmuring = false; } }
+}
+function pieceLater(ms) { clearTimeout(pieceTimer); pieceTimer = setTimeout(pieceEnd, ms); }
+// He said no more: what he said so far is the request. Only "one thing I tell you": ask him for it, once.
+async function pieceEnd() {
+  clearTimeout(pieceTimer); if (!pieces.waiting()) return;
+  if (curState === 'listening' || curState === 'thinking') return pieceLater(2000);
+  const h = pieces.flush(), o = pieceOpts; pieceOpts = null; if (!h || busy) return;
+  if (!h.opener) return handle(h.text, o || { voice: true });
+  log('he began and stopped: asked for the rest'); setState('speaking'); await speech.speak('Yes, sir? Go on.'); if (busy || bargeCapturing) return;
+  setState('listening'); send('record', { followUp: true });
+}
+// He says something while Jarvis is working: answered right there when it only needs words. Anything to do waits its turn.
+let asiding = false;
+async function aside(text, speaker) {
+  if (asiding) return false; asiding = true;
+  try {
+    const plan = await brain.think(`${text}\n(You are in the middle of something for him: ${String(doing || (thinkingOn && thinkingOn.text) || 'a task').slice(0, 200)}. It goes on while you talk. If this only needs words, answer in a sentence or two. If it needs something done, plan it as usual: it runs right after.)`, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, false, speaker), { live, log });
+    if (!plan.addressed) { log('that was not for me'); return true; }
+    if ((plan.actions || []).length || !plan.say) return false;
+    memory.history.push({ role: 'user', text }, { role: 'jarvis', text: plan.say }); if (plan.remember) memory.facts.push(plan.remember); store.saveMemory(memory);
+    log('answered while working'); talk.touch(); await say(plan.say); if (busy && phase === 'acting' && curState === 'speaking') setState('acting'); return true;
+  } catch (e) { log('a word while working: ' + e.message); return false; } finally { asiding = false; }
+}
 async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false, later = false } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
@@ -1503,7 +1542,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
     else if (voice && !guest && ASKS.test(text)) { send('heard', text); log('asked what he is doing'); await speech.speak(doing ? `I'm ${/^sending/.test(doing) ? doing : 'still on it: ' + doing}.` : "I'm still on it, sir."); return; }
     else if (operating && !guest && !unsure && CHANGE.test(text)) {   // "I deleted it, send it to Sindhu": he drops what he was at and does this
       stopList = true; speech.stopSpeaking(); queued = [{ text, force, image, voice, speaker, unsure }]; send('heard', text); send('working', 'Okay, changing that.'); log('dropped what he was doing for: ' + JSON.stringify(text.slice(0, 120))); return; }
-    else { if (queued.length < 10) queued.push({ text, force, image, voice, speaker, unsure });   // every order, in turn, with who said it
+    else { if (voice && !guest && !image && !remoteTurn && phase === 'acting' && await aside(text, speaker)) return;
+      if (!busy) return handle(text, { force, image, voice, speaker, unsure });   // the work ended meanwhile
+      if (queued.length < 10) queued.push({ text, force, image, voice, speaker, unsure });   // every order, in turn, with who said it
       send('heard', text); send('working', 'Got it. Right after this.'); log('queued until the current task is done: ' + JSON.stringify(text.slice(0, 120))); return; }
   }
   const my = ++gen;
@@ -1541,7 +1582,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // "Send the replies": the ones from the morning mail, when those are what he just heard about or the only ones there are.
     if (quick && quick.actions.length === 1 && quick.actions[0].type === 'support_send' && quick.actions[0].ref === 'all' && nightMail.waiting().some(i => i.reply) && (Date.now() - nightMail.saidAt() < 30 * 60000 || !supportStore.open().some(x => x.status === 'draft'))) quick.actions = actions.normalize([{ type: 'morning_mail_send', who: 'all' }]);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, { self: aboutSelf(guest, speaker), past: guest ? legacy.context(text) : life.context(text, { history: memory.history }), speaker: guest ? speaker.name : '', onCall: onCall[0] || '', beside: otherAI, meeting: meeting ? meeting.tail() : '', accounts: accounts.describe(), mail: hub.mailContext(), messages: inbox.context(), social: social.context(), camera: sceneContext(), followups: followupContext(), leads: leadContext(), tasks: taskContext(), support: support.context(), copy: copywriter.context(), designs: designer.context(), data: analyst.context(), hiring: hiring.context(), code: coder.context(), files: fileClerk.context(), twin: twin.context(cfg.name), mood: [mood.line(), require('./src/knobs').humourLine(cfg.humour)].filter(Boolean).join(' ') },
+    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, guest, speaker),
       { live, log, onSay });
     lag.mark('planned'); clearTimeout(humT);
     if (!current()) return;
@@ -1575,6 +1616,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
       }
       send('step', { label: actions.describe(a), status: 'running' });
       try {
+        if (process.env.JARVIS_SMOKE && global.jarvisSmoke && global.jarvisSmoke.holdAction) await global.jarvisSmoke.holdAction();
         const out = await orders.run(order, () => execute(a));
         if (a.type === 'calendar_check' && out === calendarLib.NOT_CONNECTED) throw new Error(out);   // then he connects it, below
         send('step', { label: actions.describe(a), status: 'done', detail: a.type === 'look' ? '' : (out || '') });
@@ -1959,7 +2001,7 @@ async function setupUpdates() {
   updateTimer = setInterval(() => checkUpdates(false), 2 * 3600 * 1000);
 }
 const updateToken = () => cfg.updateToken || accounts.updateToken() || ghCliToken;
-let askedUpdate = 0;
+let askedUpdate = 0, updateWatch = null;
 function installWhenFree() {
   // Jobs with saved steps go on after the restart; a code change or an app he's working in is finished first.
   if (busy || meeting || onCall.length || operating || browsing || (background.running().some(j => !j.resume) && Date.now() - (installWhenFree.since = installWhenFree.since || Date.now()) < 3 * 3600000)) { setTimeout(installWhenFree, 60000); return; }
@@ -1981,7 +2023,8 @@ async function checkUpdates(manual) {
     const newer = r && r.updateInfo && r.updateInfo.version && r.updateInfo.version !== app.getVersion();
     updateInfo.latest = (r && r.updateInfo && r.updateInfo.version) || app.getVersion();
     if (newer) return `Version ${r.updateInfo.version} is available. I'm downloading it and will restart when you're not busy.`;
-    return `I'm on the latest version, ${app.getVersion()}.`;
+    if (manual) { clearInterval(updateWatch); const until = Date.now() + 3 * 3600000; updateWatch = setInterval(() => { if (Date.now() > until) return clearInterval(updateWatch); checkUpdates(false).then(t => { if (/is available/.test(t || '')) { askedUpdate = Date.now(); clearInterval(updateWatch); } }); }, 3 * 60000); }
+    return `I'm on the latest version, ${app.getVersion()}.${manual ? ' When a new one comes, I will update myself.' : ''}`;
   } catch (e) {
     updateInfo.lastError = e.message; log('update check failed: ' + e.message);
     if (manual) send('error', 'Could not check for updates: ' + e.message);
@@ -2026,7 +2069,9 @@ async function wakeClip(s) {
   // He's already listening, thinking or talking: those clips belong to the conversation, not to his name.
   // While he is doing something (not talking) he still answers to his name: "Jarvis, stop", or the next request.
   const working = busy && phase === 'acting' && curState === 'acting';
-  if (!armed && !working && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
+  // On a call you can add something while the other one still thinks: that counts too, once the talk is open.
+  const musing = busy && phase === 'thinking' && curState === 'thinking' && inTalk() && !otherAI;
+  if (!armed && !working && !musing && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
   if (voiceAsk) return;
   // Only short phrases are checked for his name; long talk, TV and music would use up the hearing budget.
   // Heard on this PC it costs nothing, so with music on or a long request ("Jarvis, search for …") it is checked too.
@@ -2055,7 +2100,7 @@ async function wakeClip(s) {
     if (!who.known) { log(`wake: not an approved voice, ignored (${who.score})`); return; }   // someone else spoke: he may still be about to
     wakeArm.disarm(); clearTimeout(wakeIdleTimer);
     lag.mark('stopped');
-    handle(request, { voice: true, speaker: who });
+    return hear(request, { voice: true, speaker: who });
   };
   // The request after a plain "Hey Jarvis".
   if (wakeArm.armed() && curState === 'listening' && !busy) { log(`wake: request (heard by ${speech.lastEngine()}) ` + JSON.stringify(text.slice(0, 160))); return ask(text); }
@@ -2063,18 +2108,22 @@ async function wakeClip(s) {
   const called = long ? wakeword.calledInNoise(text, cfg.wakeName, { strict: otherAI }) : wakeword.calledIn(text, cfg.wakeName, { strict: otherAI });
   // The talk is still open: what he says next is for Jarvis, without the name. The brain still leaves out what isn't.
   // He asks for the next thing while Jarvis is still doing the last one (31 Dec: "can you get my credits of Azure?" was lost).
-  if (!called && inTalk() && cfg.followUp !== false && working && !otherAI && !talkLib.toOther(text) && text.split(/\s+/).length >= 4) {
+  if (!called && inTalk() && cfg.followUp !== false && (working || musing) && !otherAI && !talkLib.toOther(text) && text.split(/\s+/).length >= 4) {
     const w = (await heardBy) || await whoClip(s.pcm);
-    if (w.known && !w.loose && !w.open && !w.unchecked) { log('in the talk, while working: ' + JSON.stringify(text.slice(0, 160))); handle(text, { voice: true, speaker: w, unsure: true }); return; }
+    if (w.known && !w.loose && !w.open && !w.unchecked) {
+      if (!turnGate.accept(text, 'talk')) { log('same sentence again, handled once'); return; }
+      log(`in the talk, while ${working ? 'working' : 'thinking'}: ` + JSON.stringify(text.slice(0, 160))); handle(text, { voice: true, speaker: w, unsure: working }); return;
+    }
   }
-  if (!called && inTalk() && cfg.followUp !== false && !working && !talkLib.toOther(text)) {
+  if (!called && inTalk() && cfg.followUp !== false && !working && !musing && !talkLib.toOther(text)) {
     const who = talkLib.settle((await heardBy) || await whoClip(s.pcm), true);
     if (!who.known || busy || curState !== 'idle') { if (!who.known) log(`in the talk: another voice, left alone (${who.score})`); return; }
     log(`in the talk (heard by ${speech.lastEngine()}): ` + JSON.stringify(text.slice(0, 160)));
-    lag.start('talk'); lag.mark('stopped'); handle(text, { voice: true, speaker: who, unsure: true }); return;
+    lag.start('talk'); lag.mark('stopped'); hear(text, { voice: true, speaker: who, unsure: true }); return;
   }
   if (!called) { log('wake clip ignored: not his name ' + JSON.stringify(text.slice(0, 80))); return; }
-  if (!working && (busy || curState !== 'idle')) return;
+  if (!working && !musing && (busy || curState !== 'idle')) return;
+  if (musing && !turnGate.accept(text, 'talk')) { log('same sentence again, handled once'); return; }
   log(`wake: heard his name (by ${speech.lastEngine()}): ` + JSON.stringify(text.slice(0, 160)));
   if (sleeping) { sleeping = false; send('wake-up'); log('woke via his name'); }
   lag.start('wake');
@@ -2095,7 +2144,7 @@ async function wakeClip(s) {
     setState('listening'); send('record', { followUp: true });
   }
 }
-if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), talkRig: { onWakeClip, talk, speech, voiceprints, wakeArm, brain, hub, accounts, handle, state: () => curState, busy: () => busy, set: p => { const old = {}; for (const k of Object.keys(p)) old[k] = cfg[k]; cfg = { ...cfg, ...p }; return old; }, beside: v => { otherAI = v; } } };
+if (process.env.JARVIS_SMOKE) global.jarvisSmoke = { ...(global.jarvisSmoke || {}), talkRig: { hear, pieces, onWakeClip, talk, speech, voiceprints, wakeArm, brain, hub, accounts, handle, state: () => curState, busy: () => busy, set: p => { const old = {}; for (const k of Object.keys(p)) old[k] = cfg[k]; cfg = { ...cfg, ...p }; return old; }, beside: v => { otherAI = v; } } };
 // Whose voice a wake clip is (#5): only approved voices can call him.
 async function whoClip(pcm) {
   if (!voiceprints.count() || cfg.voiceLock === false) return { known: true, open: true };
@@ -2175,7 +2224,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     if (!String(text || '').trim()) { setState('idle'); send('error', "I heard you but couldn't make out the words. Try again a little closer to the mic."); return; }
     if (otherAI && meta && meta.followUp && (talkLib.toOther(text) || (!inTalk() && !wakeword.calledIn(text, cfg.wakeName, { strict: true })))) { log('said to the other assistant, not to me'); setState('idle'); return; }
     lastVoice = { bytes: Buffer.from(bytes), at: Date.now() };
-    handle(text, { voice: true, speaker: who, unsure: Boolean(meta && meta.followUp) });
+    hear(text, { voice: true, speaker: who, unsure: Boolean(meta && meta.followUp) }).catch(e => log('turn failed: ' + e.message));
   }
   catch (e) {
     log('transcribe failed: ' + e.message);
@@ -2246,7 +2295,7 @@ ipcMain.on('barge-audio', async (_e, bytes) => {
     if (otherAI && (talkLib.toOther(text) || !inTalk()) && !wakeword.calledIn(text, cfg.wakeName, { strict: true }) && !/^(?:stop|wait|hold on|quiet)\b/i.test(text)) { log('said to the other assistant, not to me'); return afterBarge(); }
     if (!turnGate.accept(text, 'barge')) { log('same sentence as the recording, handled once'); return afterBarge(); }
     clearTimeout(bargeGuard); speech.stopSpeaking(); setState('thinking');
-    handle(text, { voice: true, speaker: who, unsure: otherAI });
+    hear(text, { voice: true, speaker: who, unsure: otherAI }).catch(e => log('turn failed: ' + e.message));
     setTimeout(() => { bargeCapturing = false; }, 300);   // the sentence he dropped ends now: it must not open the microphone again
   } catch (e) { log('barge-in hearing failed: ' + e.message); afterBarge(); }
 });
@@ -2256,6 +2305,7 @@ ipcMain.on('audio-empty', (_e, info) => {
   log('heard nothing: ' + JSON.stringify(info));
   setState('idle');
   if (learner.active()) { const r = learner.empty(); if (r) say(r.say).then(() => { if (r.listen) listenForLearner(); }); return; }
+  if (pieces.waiting()) { pieceLater(info.noisy ? 6000 : 50); return; }   // in a noisy room the rest comes in by the other listener
   if (voiceAsk || info.reason === 'mic' || info.reason === 'follow-up') return;
   const msg = info.reason === 'silent-mic'
     ? `I can't hear anything from the microphone${info.mic ? ' (' + info.mic + ')' : ''}. Check it in Settings › Hearing.`
@@ -2661,7 +2711,7 @@ app.whenReady().then(() => {
   if (!process.env.JARVIS_SMOKE) setInterval(() => offerFace().catch(e => log('face offer: ' + e.message)), 60000);
   setInterval(pollCalls, 10000);
   if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); setInterval(() => sayHeld().catch(e => log('held: ' + e.message)), 60000); }
-  setTimeout(() => { if (!process.env.JARVIS_SMOKE) brains.warm(); localVoice.warm(); setTimeout(() => speech.keep([...HUMS, 'Yes, sir?', 'Yes?', 'Done.', 'Okay.', 'On it.', "I'm here, sir."]).catch(() => {}), 9000); }, 3000);   // ready before you speak
+  setTimeout(() => { if (!process.env.JARVIS_SMOKE) brains.warm(); localVoice.warm(); setTimeout(() => speech.keep([...HUMS, ...MMHM, 'Yes, sir? Go on.', 'Yes, sir?', 'Yes?', 'Done.', 'Okay.', 'On it.', "I'm here, sir."]).catch(() => {}), 9000); }, 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
 app.on('second-instance', (_e, argv) => {
