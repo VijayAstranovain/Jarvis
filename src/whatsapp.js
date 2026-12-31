@@ -45,7 +45,9 @@ function createWhatsApp({ io, ask = async () => false, names = {}, saveName = ()
     // His words may have up to two stray letters around them. If they can't be read at all: the "Search or start a new chat"
     // hint is gone and the message box is still empty, so they did land in the search. The chat itself is still checked by name.
     const k = key(text), at0 = s => { const x = key(s.text), i = x.indexOf(k); return i >= 0 && i <= 2 && x.length - k.length <= 3; };
-    const ok = v => v.search.some(s => at0(s) || (k.length > 14 && key(s.text).slice(0, 17).includes(k.slice(0, 14)))) || (Boolean(v.box) && !v.search.some(s => HINT.test(s.text)));
+    const ok = v => v.search.some(s => at0(s) || (k.length > 14 && key(s.text).slice(0, 17).includes(k.slice(0, 14)))) || (Boolean(v.box) && !v.search.some(s => HINT.test(s.text)))
+      // 31 Dec: "the name came up, but he didn't click": the results changed and exactly this name is in them. That is enough.
+      || (was && key(v.list.map(s => s.text).join('')) !== was && v.list.some(s => same(s.text, text)));
     // The results can come a moment after the words: wait for the list to change before trusting a place in it.
     const settle = async v => { for (let i = 0; i < 9 && was && key(v.list.map(s => s.text).join('')) === was; i++) { await io.wait(300); const n = layout(await io.read()); if (n) v = n; } return v; };
     let v = await see('the search', ok); if (v && ok(v)) return before = await settle(v);

@@ -1508,6 +1508,8 @@ atest('31 Dec: the search picture read as a letter no longer stops his message',
   for (const quirks of [{ icon: 'O ' }, { icon: 'p' }, { icon: 'Q ' }, { noSearchText: true }]) for (const who of ['TOM', 'T O M', 'Tom']) {
     const f = fakeWhatsApp({ chats, open: 'DKMS Foundation', quirks }); await WA.createWhatsApp({ io: f.io }).send(who, HI); assert.deepEqual(f.w.sent, [['T O M', HI]], JSON.stringify([quirks, who]));
   }
+  { const f = fakeWhatsApp({ chats: ['DKMS Foundation', 'Ravi', 'T O M'], open: 'DKMS Foundation', quirks: { misread: 'zzzz' } }); let reads = 0; const rd = f.io.read; f.io.read = async () => { reads++; return rd(); };
+    await WA.createWhatsApp({ io: f.io }).send('T O M', HI); assert.deepEqual(f.w.sent, [['T O M', HI]]); assert.ok(reads < 9, 'at once, not after two long tries: ' + reads); }
   // The search box can't be used at all: a chat that is in the list is still opened by its exact name, and any other name sends nothing.
   const g = fakeWhatsApp({ chats, open: 'DKMS Foundation', quirks: { misread: 'zzzz' } }); g.w.box = 1; const logs = [];
   await WA.createWhatsApp({ io: g.io, log: l => logs.push(l) }).send('T O M', HI).catch(() => {}); assert.ok(g.w.sent.every(s => s[0] === 'T O M'));

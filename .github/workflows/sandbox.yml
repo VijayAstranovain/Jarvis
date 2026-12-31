@@ -31,3 +31,29 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sandbox, path: test/out/sandbox }
+  whole:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund --ignore-scripts && node node_modules/electron/install.js
+      - name: A full HD screen
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        continue-on-error: true
+      - name: The whole Jarvis, spoken to
+        shell: pwsh
+        env:
+          CI: '1'
+          GROK_KEY: ${{ secrets.GROK_KEY }}
+          OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
+        run: |
+          $p = Start-Process -PassThru -FilePath node_modules\electron\dist\electron.exe -ArgumentList '--no-sandbox','test/sandbox/whole.js'
+          if (-not $p.WaitForExit(1560000)) { $p.Kill() }
+          Get-Content test/out/sandbox/whole.txt -Encoding UTF8
+          if (-not (Select-String -Path test/out/sandbox/whole.txt -Pattern 'ALL GOOD' -Quiet)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: whole, path: test/out/sandbox }
