@@ -1591,6 +1591,8 @@ async function handle(text, { force = false, image = null, voice = false, speake
       { live, log, onSay });
     lag.mark('planned'); clearTimeout(humT);
     if (!current()) return;
+    // "Send …" is sent, whatever the brain calls it; only "draft" leaves the last press to him.
+    if (!quick && plan && !/\bdraft\b/i.test(text)) for (const a of plan.actions || []) if (a && a.type === 'whatsapp_draft' && orderedLib.isOrder(text, /\b(send|message|text|tell|whatsapp|wish|say)\b/i)) { a.type = 'whatsapp_send'; a.risky = true; }
     if (!quick && plan && plan.actions && plan.actions.length) {   // only what he asked for now (src/asked.js)
       const h = memory.history, back = h.length && h[h.length - 1].role === 'jarvis' && /\?\s*$/.test(h[h.length - 1].text || '') ? h.slice(-4).filter(x => x.role === 'user').map(x => x.text).join(' ') : '';
       const g = require('./src/asked').onlyAsked(`${back} ${earlier ? earlier.text : ''} ${text}`, plan.actions);
@@ -1618,6 +1620,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
       if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); outcomes.push({ a, status: 'skipped', why: 'The camera is off in Settings' }); continue; }
       if (a.risky && cfg.askBeforeRisky !== false && !orderedLib.allows(order.said, a, { label: actions.describe(a), owner: order.owner, loose: order.loose })) {
         await speaking;   // finish the sentence before asking
+        if (a.type === 'run_command') log(`asks first, the command does more than look (${require('./src/readonly').problem(a.command)}): ${String(a.command).slice(0, 200)}`);
         const first = actions.describe(a).split("\n")[0].replace(/:$/, "");
         const habit = twin.habit(a);   // what he chose last time (#84): a hint, never an answer
         const ok = await ask({ title: 'NEEDS YOUR OK', text: actions.describe(a) + (habit ? `\n\n${habit.text}` : ''), yes: 'Allow', no: 'Skip', ttl: 180000, voice: `Shall I ${first.charAt(0).toLowerCase() + first.slice(1)}?${habit && habit.n >= 2 ? ` You usually say ${habit.ok ? 'yes' : 'no'}.` : ''} Yes or no.` });
@@ -2081,8 +2084,11 @@ async function wakeClip(s) {
   const working = busy && phase === 'acting' && curState === 'acting';
   // On a call you can add something while the other one still thinks: that counts too, once the talk is open.
   const musing = busy && phase === 'thinking' && curState === 'thinking' && inTalk() && !otherAI;
-  if (!armed && !working && !musing && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
-  if (voiceAsk) return;
+  // A question of his is still open and he is not recording the answer: what is said now can be that answer, or a new
+  // request. (31 Dec sandbox: an open question made him deaf until it ran out.)
+  const asking = Boolean(voiceAsk) && !bargeCapturing && !/speaking|listening/.test(curState) && !otherAI;
+  if (!armed && !working && !musing && !asking && (busy || voiceAsk || bargeCapturing || curState !== 'idle')) return;
+  if (voiceAsk && !asking) return;
   // Only short phrases are checked for his name; long talk, TV and music would use up the hearing budget.
   // Heard on this PC it costs nothing, so with music on or a long request ("Jarvis, search for …") it is checked too.
   const free = localHearing.isReady() && cfg.localHearing !== false && s.pcm;
@@ -2112,6 +2118,11 @@ async function wakeClip(s) {
     lag.mark('stopped');
     return hear(request, { voice: true, speaker: who });
   };
+  if (asking) {
+    const w = await whoClip(s.pcm), t = wakeword.calledIn(text, cfg.wakeName) || {}; if (!w.known || w.loose || !voiceAsk) return;   // only his own sure voice answers a question
+    const said = t.request || text; if (parseYesNo(said) === null && said.split(/\s+/).length < 4) return;
+    if (!turnGate.accept(said, 'talk')) return; log('while a question is open: ' + JSON.stringify(said.slice(0, 160))); handle(said, { voice: true, speaker: w, unsure: false }); return;
+  }
   // The request after a plain "Hey Jarvis".
   if (wakeArm.armed() && curState === 'listening' && !busy) { log(`wake: request (heard by ${speech.lastEngine()}) ` + JSON.stringify(text.slice(0, 160))); return ask(text); }
   const long = s.noisy || Number(s.voicedMs) > 4000;

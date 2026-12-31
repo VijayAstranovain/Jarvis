@@ -727,6 +727,13 @@ public class SmokeForm : Form {
         const q0 = asked.length; await R.handle('do this next', me); ok(R.busy() && asked.length === q0 + 1, 'something to do waits until the work is done');
         global.jarvisSmoke.holdAction = null; free(); await job; for (let i = 0; i < 40 && asked.length < q0 + 2; i++) await wait(100); await idle(); ok(asked.length === q0 + 2 && /^do this next$/.test(asked[q0 + 1]), 'and is done right after it'); R.brain.think = th; thought.length = 2;
       }
+      {   // an open question does not make him deaf: something new drops it, and it is done
+        const th = R.brain.think, seen = []; await idle();
+        R.brain.think = async t => { seen.push(t); return /dangerous/.test(t) ? { say: '', addressed: true, actions: [{ type: 'run_command', command: 'Remove-Item C:\\nothing-here', summary: 'delete it' }], remember: '' } : { say: 'It is seven.', addressed: true, actions: [], remember: '' }; };
+        words = 'x'; score = 0.7; const job = R.handle('do the dangerous thing', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay', score: 0.7 } }); for (let i = 0; i < 60 && !said.some(t => /Yes or no/.test(t)); i++) await wait(100); await wait(900);
+        ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); await wait(200); const k0 = said.length; words = 'what time is it right now'; await R.onWakeClip({ bytes: [1], pcm: new Float32Array(16000), voicedMs: 900 }); await job; for (let i = 0; i < 60 && seen.length < 2; i++) await wait(100); await idle();
+        ok(seen[1] === 'what time is it right now' && said.slice(k0).includes('It is seven.'), 'an open question does not make him deaf (' + said.slice(k0).join('|') + ')'); R.brain.think = th; thought.length = 2;
+      }
       R.beside(true);
       await speak('open the second one', 0.6); ok(thought.length === 3 && /beside/.test(thought[2]), 'the talk goes on while he is also on a call with Claude, and the brain is told');
       await speak('Claude, merge it', 0.6); ok(thought.length === 3, 'words that call Claude are not for him');

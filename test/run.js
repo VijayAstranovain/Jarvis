@@ -187,6 +187,8 @@ test('spoken yes / no in English, Hindi and Telugu', () => {
   for (const y of ['yes', 'Yes, go ahead.', 'haan', 'theek hai', 'avunu', 'sare', 'సరే', 'हाँ भेज दो', 'Jarvis, do it', 'no problem']) assert.equal(parseYesNo(y), true, y);
   for (const n of ['no', "No, don't send it", 'nahi', 'vaddu', 'వద్దు', 'नहीं', 'wait', 'cancel that', 'not now']) assert.equal(parseYesNo(n), false, n);
   for (const x of ['what is the weather in Hyderabad today and tomorrow please', 'hmm', '']) assert.equal(parseYesNo(x), null, x);
+  for (const x of ['what time is it right now', 'open the right one', 'right click on it', 'do it tomorrow', 'yes but change the name', 'yeah what time is it', 'is that okay for Ravi', 'sure about the time?', 'the good one is Ravi', 'okay open Chrome', 'send it to Ravi']) assert.notEqual(parseYesNo(x), true, x);
+  for (const y of ['okay', 'okay sir', 'sure, go ahead', 'right', 'yes send it', 'yeah do it now', 'you can send it, go ahead', 'Yes, I said to you', 'Yes, I said to you, why you are asking again?']) assert.equal(parseYesNo(y), true, y);
 });
 test('account actions that change things always ask first', () => {
   const list = normalize([{ type: 'email_send', risky: false }, { type: 'email_reply' }, { type: 'github_do' }, { type: 'azure_do' }, { type: 'hosting_do' }, { type: 'email_triage' }]);
