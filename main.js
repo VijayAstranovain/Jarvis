@@ -80,7 +80,8 @@ const player = {
       pending.set(id, () => { clearTimeout(timer); resolve(); });
     });
   },
-  stop() { send('stop-audio'); }
+  stop() { send('stop-audio'); },
+  pause() { send('pause-audio'); }, resume() { send('resume-audio'); }
 };
 // While his voice plays, the overlay listens (echo-cancelled) for you talking over him (#10).
 const canInterrupt = () => cfg.interruptByVoice !== false && cfg.speakReplies !== false && !quiet() && !sleeping;
@@ -560,7 +561,7 @@ function createTray() {
 // voice: also say the question and listen for "yes" / "no" (English, Hindi, Telugu). A tap works either way.
 // What he ordered travels with the work it started (docs/ASSISTANT.md): { said, owner, step, job }.
 const orderedLib = require('./src/ordered');
-const orders = new AsyncLocalStorage();
+const orders = new AsyncLocalStorage(), unsent = orderedLib.createUnsent();
 const orderSays = (a, label = '') => { const o = orders.getStore(); return Boolean(o && orderedLib.allows(o.said, a, { label, step: Boolean(o.step), owner: Boolean(o.owner) })); };
 // Away from the PC (nothing touched for ten minutes) with his phone paired: what needs him goes to the phone too.
 const awayNow = () => { try { return Boolean(cfg.telegramToken && cfg.telegramChatId) && powerMonitor.getSystemIdleTime() > 600; } catch { return false; } };
@@ -1492,7 +1493,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
   if (!guest && !unsure) mood.hear(text);
-  const order = { voiceName: (voice && speaker && speaker.name) || '', text: guest ? '' : text, spoken: voice, guest: Boolean(guest), said: guest || (speaker && speaker.loose) || (unsure && !(speaker && speaker.role === 'owner')) ? '' : orderedLib.saidNow(text, memory.history), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
+  const order = { voiceName: (voice && speaker && speaker.name) || '', text: guest ? '' : text, spoken: voice, guest: Boolean(guest), said: guest || (speaker && speaker.loose) || (unsure && !(speaker && speaker.role === 'owner')) ? '' : unsent.join(text, orderedLib.saidNow(text, memory.history)), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
   let earlier = null;   // set below when this request replaces one that was never answered
   const intro = !image && !guest && !busy && !(unsure && otherAI) ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
@@ -1577,10 +1578,11 @@ async function handle(text, { force = false, image = null, voice = false, speake
         const out = await orders.run(order, () => execute(a));
         if (a.type === 'calendar_check' && out === calendarLib.NOT_CONNECTED) throw new Error(out);   // then he connects it, below
         send('step', { label: actions.describe(a), status: 'done', detail: a.type === 'look' ? '' : (out || '') });
-        outcomes.push({ a, status: 'done', out });
+        outcomes.push({ a, status: 'done', out }); unsent.done(a.type);
       } catch (e) {
         send('step', { label: actions.describe(a), status: 'failed', detail: e.message });
         log(`action ${a.type} failed: ${e.message}`);
+        if (e.unsent) unsent.failed(a.type, order.said);
         // Something isn't connected: he starts connecting it, instead of sending him to a settings page.
         const need = guest || remoteTurn || later ? '' : selfsetupLib.needFor(e);
         const fix = need && !outcomes.some(o => o.fixing) ? await selfSetup.connect({ what: need }).catch(x => { log('connect: ' + x.message); return ''; }) : '';
@@ -1937,13 +1939,16 @@ async function setupUpdates() {
   updateInfo.lastError = '';
   updater.logger = { info: log, warn: log, error: log, debug() {} };
   updater.autoDownload = true;
-  updater.autoInstallOnAppQuit = true;
+  // Not when he quits: opened again within seconds, the old copy ran into the installer and its shortcut was gone (31 Dec).
+  // A downloaded version installs while Jarvis is open; quit before that, and the next start picks it up.
+  updater.autoInstallOnAppQuit = false;
   updater.setFeedURL({ provider: 'github', owner: REPO.owner, repo: REPO.repo, private: true, token });
   if (!updater.listenerCount('update-downloaded')) {
     updater.on('update-available', info => send('alert', { title: 'Update found', detail: `Downloading Jarvis ${info.version}…`, level: 'amber' }));
     // Installs by itself a minute after it's downloaded (when you're not busy or on a call), unless you tap Later.
     updater.on('update-downloaded', async info => {
-      const ok = await ask({ title: 'Update ready', text: `Jarvis ${info.version} will install in a minute and restart by itself. Tap Later to install when you quit instead.`, yes: 'Install now', no: 'Later', ttl: 60000, onTimeout: true });
+      if (Date.now() - askedUpdate < 15 * 60000) { askedUpdate = 0; sayUnprompted('The update is ready. I will be back in a minute.', { kind: 'job', urgent: true, ttlMs: 60000 }).catch(() => {}); setTimeout(installWhenFree, 6000); return; }   // he said "update yourself"
+      const ok = await ask({ title: 'Update ready', text: `Jarvis ${info.version} will install in a minute and restart by itself. Tap Later and I will ask again next time.`, yes: 'Install now', no: 'Later', ttl: 60000, onTimeout: true });
       if (ok) installWhenFree();
     });
     updater.on('update-not-available', () => { updateInfo.latest = app.getVersion(); });
@@ -1954,6 +1959,7 @@ async function setupUpdates() {
   updateTimer = setInterval(() => checkUpdates(false), 2 * 3600 * 1000);
 }
 const updateToken = () => cfg.updateToken || accounts.updateToken() || ghCliToken;
+let askedUpdate = 0;
 function installWhenFree() {
   // Jobs with saved steps go on after the restart; a code change or an app he's working in is finished first.
   if (busy || meeting || onCall.length || operating || browsing || (background.running().some(j => !j.resume) && Date.now() - (installWhenFree.since = installWhenFree.since || Date.now()) < 3 * 3600000)) { setTimeout(installWhenFree, 60000); return; }
@@ -1962,6 +1968,7 @@ function installWhenFree() {
 }
 // Returns a sentence for Jarvis to say (used by the "update yourself" voice command and the Settings button).
 async function checkUpdates(manual) {
+  if (manual) askedUpdate = Date.now();
   if (!updater || !updateToken()) await setupUpdates();
   if (!updater || !updateToken()) {
     const why = updateInfo.lastError || 'Updates are not set up.';
@@ -2055,6 +2062,11 @@ async function wakeClip(s) {
   const long = s.noisy || Number(s.voicedMs) > 4000;
   const called = long ? wakeword.calledInNoise(text, cfg.wakeName, { strict: otherAI }) : wakeword.calledIn(text, cfg.wakeName, { strict: otherAI });
   // The talk is still open: what he says next is for Jarvis, without the name. The brain still leaves out what isn't.
+  // He asks for the next thing while Jarvis is still doing the last one (31 Dec: "can you get my credits of Azure?" was lost).
+  if (!called && inTalk() && cfg.followUp !== false && working && !otherAI && !talkLib.toOther(text) && text.split(/\s+/).length >= 4) {
+    const w = (await heardBy) || await whoClip(s.pcm);
+    if (w.known && !w.loose && !w.open && !w.unchecked) { log('in the talk, while working: ' + JSON.stringify(text.slice(0, 160))); handle(text, { voice: true, speaker: w, unsure: true }); return; }
+  }
   if (!called && inTalk() && cfg.followUp !== false && !working && !talkLib.toOther(text)) {
     const who = talkLib.settle((await heardBy) || await whoClip(s.pcm), true);
     if (!who.known || busy || curState !== 'idle') { if (!who.known) log(`in the talk: another voice, left alone (${who.score})`); return; }
@@ -2189,32 +2201,54 @@ async function hearOffline() {
   catch (e) { log('offline hearing failed: ' + e.message); setState('idle'); }
 }
 // You talked over him (#10): he stops mid-sentence at once and the overlay keeps recording until you pause.
+// 31 Dec: other voices and his own echo stopped him five times in two minutes. Now he only pauses; the voice and the words
+// decide. His boss: he stops and listens. Anyone else: he goes on from the same word.
+let bargeGuard = null;
+const afterBarge = () => {
+  clearTimeout(bargeGuard);
+  bargeCapturing = false;
+  if (speech.resumeSpeaking()) { setState('speaking'); return; }
+  setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle');
+};
 ipcMain.on('barge-in', () => {
   if (!canInterrupt()) return;
-  log('barge-in: you started talking, so I stopped');
+  const held = speech.hasWhisper() && speech.pauseSpeaking();
+  log(held ? 'barge-in: a voice while I talk, so I paused' : 'barge-in: you started talking, so I stopped');
   bargeCapturing = speech.hasWhisper();
-  speech.stopSpeaking();
+  if (!held) speech.stopSpeaking();
+  if (held) { clearTimeout(bargeGuard); bargeGuard = setTimeout(() => { if (bargeCapturing) { log('barge-in: no answer about that voice, so I go on'); afterBarge(); } }, 40000); }
   lag.start('barge-in');
   setState('listening');
   // No Whisper key: the overlay's clip can't be heard, so listen with Windows instead.
   if (!speech.hasWhisper()) speech.listenOffline().then(t => { lag.mark('stopped'); handle(t, { voice: true }); }).catch(() => setState(busy ? 'acting' : 'idle'));
 });
-ipcMain.on('barge-empty', () => { if (!bargeCapturing) return; bargeCapturing = false; log('barge-in: nothing to hear after all'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); });
-ipcMain.on('barge-audio', async (_e, bytes) => {
-  bargeCapturing = false;
-  if (!speech.hasWhisper()) return;
+// The first second and a half already tells a stranger's voice (his own scores 0.45 and up; others stay under 0.2).
+ipcMain.on('barge-early', async (_e, pcm) => {
+  if (!bargeCapturing || !voiceprints.count() || cfg.voiceLock === false) return;
   try {
-    lag.mark('stopped'); setState('thinking');
+    const id = await voiceprints.identify(new Float32Array(pcm), cfg.voiceStrictness || 0.45);
+    if (!bargeCapturing || id.known || !(id.score < 0.2)) return;
+    log(`barge-in: not your voice (${id.score}), so I go on`); send('barge-drop'); afterBarge();
+  } catch (e) { log('barge-in voice check failed: ' + e.message); }
+});
+ipcMain.on('barge-empty', () => { if (!bargeCapturing) return; log('barge-in: nothing to hear after all'); afterBarge(); });
+ipcMain.on('barge-audio', async (_e, bytes) => {
+  if (!bargeCapturing) return;   // already found to be someone else
+  if (!speech.hasWhisper()) { bargeCapturing = false; return; }
+  try {
+    lag.mark('stopped');
     const bargePcm = lastPcm && Date.now() - lastPcm.t < 8000 ? Float32Array.from(lastPcm.p) : null;
     const [who, raw] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes), { pcm: bargePcm })]);
     const text = String(raw || '').trim();
     log('barge-in heard: ' + JSON.stringify(text.slice(0, 200)));
-    if (!who.known) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
-    if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
-    if (otherAI && (talkLib.toOther(text) || !inTalk()) && !wakeword.calledIn(text, cfg.wakeName, { strict: true }) && !/^(?:stop|wait|hold on|quiet)\b/i.test(text)) { log('said to the other assistant, not to me'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
-    if (!turnGate.accept(text, 'barge')) { log('same sentence as the recording, handled once'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
+    if (!who.known) return afterBarge();
+    if (!text || isEcho(text, spokeLately.text)) { if (text) log('barge-in was my own voice, ignored'); return afterBarge(); }
+    if (otherAI && (talkLib.toOther(text) || !inTalk()) && !wakeword.calledIn(text, cfg.wakeName, { strict: true }) && !/^(?:stop|wait|hold on|quiet)\b/i.test(text)) { log('said to the other assistant, not to me'); return afterBarge(); }
+    if (!turnGate.accept(text, 'barge')) { log('same sentence as the recording, handled once'); return afterBarge(); }
+    clearTimeout(bargeGuard); speech.stopSpeaking(); setState('thinking');
     handle(text, { voice: true, speaker: who, unsure: otherAI });
-  } catch (e) { setState(busy ? 'acting' : 'idle'); log('barge-in hearing failed: ' + e.message); }
+    setTimeout(() => { bargeCapturing = false; }, 300);   // the sentence he dropped ends now: it must not open the microphone again
+  } catch (e) { log('barge-in hearing failed: ' + e.message); afterBarge(); }
 });
 // He listened but heard nothing: say why instead of going quiet.
 ipcMain.on('audio-empty', (_e, info) => {
@@ -2597,6 +2631,10 @@ app.whenReady().then(() => {
   if (process.argv.includes('--settings')) setTimeout(() => openAccounts('general'), 800);
   screen.on('display-metrics-changed', () => { if (!win) return; const { workArea } = screen.getPrimaryDisplay(); win.setBounds(workArea); });
   registerHotkey();
+  if (process.platform === 'win32' && app.isPackaged) setTimeout(() => {
+    try { require('./src/shortcut').heal({ exists: fs.existsSync, write: (p, o) => shell.writeShortcutLink(p, 'create', o), appData: app.getPath('appData'), desktop: app.getPath('desktop'), exe: process.execPath, id: 'com.astranova.jarvis', log }); }
+    catch (e) { log('shortcut: ' + e.message); }
+  }, 8000);
   startWakeWord();
   restartRadar();
   setupUpdates();

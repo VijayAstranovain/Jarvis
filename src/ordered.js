@@ -15,9 +15,8 @@ const V = {
   fix: /\b(fix|updat\w*|scan|turn on|enable|protect|run|check)\b/i
 };
 const MONEY = /\b(pay|payment|buy|purchase|place (?:the |your )?order|order now|checkout|check out|transfer|upi|refund|subscribe|top.?up|recharge)\b|₹\s?\d|\bpassword\b|\bpasscode\b|\botp\b/i;
-// A PowerShell command is written by the brain, not said by him: only one that just reads or opens runs without a check.
-const READS = /^(get-[a-z]+|test-[a-z]+|measure-object|select-object|select|where-object|where|sort-object|sort|group-object|format-(?:table|list)|ft|fl|out-string|convertto-json|systeminfo|tasklist|ipconfig|hostname|whoami)$/i;
-const harmless = cmd => { const c = String(cmd || ''); return Boolean(c.trim()) && !/[;&`>\n\r(]|\\\\|::|\bget-(credential|content|clipboard)\b|[{}]/i.test(c) && c.split('|').every(p => READS.test(p.trim().split(/\s+/)[0] || '')); };
+// A PowerShell command is written by the brain, not said by him: only one that just looks runs without a check (src/readonly.js).
+const harmless = cmd => require('./readonly').onlyLooks(cmd);
 const DOORS = /\b(unlock|door|garage|gate|alarm|security)\b/i;
 const NEED = {
   morning_mail_send: V.send,
@@ -52,7 +51,7 @@ function allows(said, a, { label = '', step = false, owner = false } = {}) {
   const does = /^(email_send|email_reply|notify_reply|social_reply|whatsapp_send|morning_mail_send|support_send|followup_send|type_text|code_change|deep_task)$/.test(a.type) ? '' : all;
   if (MONEY.test(does)) return false;
   if (/^(home|scene)$/.test(a.type) && DOORS.test(all) && !owner) return false;
-  if (a.type === 'run_command') return harmless(a.command) && isOrder(said, /./);
+  if (a.type === 'run_command') return harmless(a.command) && !/^\W*(?:no\b|don'?t|do not|never|stop)/i.test(said);   // looking is also how a question is answered
   let need = NEED[a.type];
   if (a.type === 'github_do') need = { merge: /\bmerge\b/i, close: /\bclose\b/i, comment: V.send, issue: /\b(issue|report|creat\w*|open|add|file)\b/i }[a.kind];
   // A click in an app or on a website he told Jarvis to work in: the same verbs, read from the button.
@@ -79,4 +78,19 @@ function saidNow(text, history = []) {
   const offer = (last.match(/\b(?:shall i|should i|do you want me to|want me to|would you like me to)\s+([^?]+)\?/i) || [])[1] || '';
   return [mine ? mine.text : '', offer].filter(Boolean).map(t => t.replace(/[.\s]*$/, '.')).join(' ');
 }
-module.exports = { allows, isOrder, saidNow, harmless, MONEY };
+// A message he ordered that didn't go out is still his order: "yes, go ahead, it's right there" means that one (31 Dec: he
+// was asked again and again). Three minutes, the same kind of action, and never after a "no".
+function createUnsent({ now = () => Date.now(), ms = 180000 } = {}) {
+  let last = null;
+  const NO = /\b(don'?t|do not|no|never|not now|stop|cancel|leave it|forget it|later)\b/i, GO = /^(?:(?:jarvis|okay|ok|sir|now|please|just|and|but|so|see|i said(?: to you)?)[\s,.!]*)*(?:yes|yeah|yep|sure|go ahead|do it|send|try|again|once more|check|look|it'?s|it is|that'?s|that is|there|right)\b/i;
+  return {
+    failed(type, said) { if (said) last = { type, said, at: now() }; },
+    done(type) { if (last && last.type === type) last = null; },
+    join(text, said) {
+      if (!last || !said) return said; if (now() - last.at > ms) { last = null; return said; }
+      if (NO.test(text)) { last = null; return said; }
+      return GO.test(String(text).trim()) ? `${said.replace(/[.\s]*$/, '.')} ${last.said}` : said;
+    }
+  };
+}
+module.exports = { createUnsent, allows, isOrder, saidNow, harmless, MONEY };

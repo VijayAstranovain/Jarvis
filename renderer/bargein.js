@@ -12,8 +12,8 @@
     windows: { ratio: 3.2, sustainMs: 420, minBar: 0.02 }
   };
 
-  function createBargeDetector({ kind = 'natural', learnMs = 450, windowMs = 2500, gapMs = 160 } = {}) {
-    const p = PROFILES[kind] || PROFILES.natural;
+  function createBargeDetector({ kind = 'natural', strict = false, learnMs = 450, windowMs = 2500, gapMs = 160 } = {}) {
+    const base = PROFILES[kind] || PROFILES.natural, p = strict ? { ratio: base.ratio * 1.4, sustainMs: base.sustainMs * 1.6, minBar: base.minBar * 1.4 } : base;
     let start = null, history = [], voiced = 0, lastLoud = -1e9, lastT = null, fired = false;
 
     function baseline(now) {
@@ -53,7 +53,10 @@
     return mine / h.length >= 0.8;
   }
 
-  const api = { createBargeDetector, isEcho, PROFILES };
+  // Louder than this is still him talking; quieter is a pause. Follows his own loudness, within limits.
+  const endBar = (quiet, voice) => Math.max(quiet, Math.min(0.05, (voice || 0) * 0.18));
+
+  const api = { createBargeDetector, isEcho, endBar, PROFILES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.JarvisBargeIn = api;
 })(this);

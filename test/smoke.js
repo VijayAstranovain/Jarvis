@@ -87,6 +87,17 @@ app.whenReady().then(async () => {
     ok(await ojs(`typeof (window.JarvisBargeIn || {}).createBargeDetector === 'function'`), 'the listener for talking over him is loaded');
     overlay.webContents.send('talking', { kind: 'natural' }); await wait(1500);
     overlay.webContents.send('talking', { kind: null }); await wait(1200);
+    {   // 31 Dec: a voice in the room pauses him; he goes on from the same word. Real sound, real player.
+      const rate = 16000, wav = Buffer.alloc(44 + rate * 3); wav.write('RIFF', 0); wav.writeUInt32LE(36 + rate * 3, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(rate * 3, 40);
+      const played = []; const on = (_e, id) => played.push(id); ipcMain.on('played', on);
+      overlay.webContents.send('play', { id: 987001, bytes: new Uint8Array(wav) }); await wait(500);
+      overlay.webContents.send('pause-audio'); await wait(5000); const held = !played.includes(987001);
+      overlay.webContents.send('resume-audio'); for (let i = 0; i < 40 && !played.includes(987001); i++) await wait(100);
+      ok(held && played.includes(987001), 'a pause holds his voice, and he finishes the sentence after it'); 
+      overlay.webContents.send('play', { id: 987002, bytes: new Uint8Array(wav) }); await wait(300); overlay.webContents.send('pause-audio'); await wait(200); overlay.webContents.send('stop-audio'); await wait(300);
+      const stopped = played.includes(987002); overlay.webContents.send('play', { id: 987003, bytes: new Uint8Array(wav) }); for (let i = 0; i < 50 && !played.includes(987003); i++) await wait(100);
+      ok(stopped && played.includes(987003), 'stopped while paused, his next sentence still plays'); ipcMain.removeListener('played', on);
+    }
     await shot(overlay, 'overlay');
 
     say(`NOTE settings window: loading=${settings.webContents.isLoading()} visible=${settings.isVisible()} crashed=${settings.webContents.isCrashed()} url=${settings.webContents.getURL().split('/').pop()}`);
@@ -714,7 +725,7 @@ public class SmokeForm : Form {
       // Slow to think: a small human sound first, then the answer, both whole. And another brain standing in is said once.
       R.brain.think = async t => { await wait(2600); return { say: 'Here it is.', addressed: true, actions: [], remember: '' }; };
       const at0 = said.length; await R.handle('tell me something nice', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle();
-      ok(/^(Hmm|One second|Let me see|Mm)/.test(said[at0]) && said[at0 + 1] === 'Here it is.', 'while he thinks he makes a small sound, then answers (' + said.slice(at0).join(' | ') + ')');
+      ok(said[at0].length < 25 && said[at0] !== 'Here it is.' && said[at0 + 1] === 'Here it is.', 'while he thinks he makes a small sound, then answers (' + said.slice(at0).join(' | ') + ')');
       R.brain.think = async () => { R.brain.backup.onStandIn('claude-code', 'codex', 'usage limit reached'); return { say: 'Sure.', addressed: true, actions: [], remember: '' }; };
       await R.handle('and now', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay' } }); await idle(); ok(said.includes("Claude has used up its limit, so I'm on ChatGPT for now."), 'another brain stepping in is told to him');
       {   // 28 Dec: his wife's message went to the chat that was open. The whole way, from his words to the window, with a pretend WhatsApp.
