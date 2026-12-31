@@ -16,4 +16,6 @@ const human = out => /^\d{9,}$/.test(String(out).trim()) ? `${Math.round(Number(
 // Said the way one gives an order or asks a question, with nobody else named first ("Ravi, send me the file" is not).
 const DIRECT = /^(?:(?:ok(?:ay)?|now|and|also|please|so|then|hey|just|can you|could you|will you|would you)[ ,]+)*(?:send|open|close|call|remind|play|pause|search|find|show|check|read|write|make|create|build|set|turn|switch|start|stop|tell me|message|whatsapp|mail|email|book|schedule|update|look|go to|take|give me|add|delete|post|lock|how (?:much|many|is|are|do|does)|what(?:'s| is| are| time| about)|when (?:is|does)|who is|where is|is there|are there|do i have)\b/i;
 const direct = (text, name = 'Jarvis') => DIRECT.test(String(text || '').trim().replace(new RegExp(`^(?:hey |ok(?:ay)? )?(?:jarvis|${String(name || 'jarvis').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})[ ,.!]+`, 'i'), ''));
-module.exports = { onlyAsked, human, direct };
+// An order that only a deed can answer.
+const deed = (text, name) => direct(text, name) && /^\W*(?:\w+[ ,]+){0,4}?(?:send|open|close|play|remind|message|whatsapp|mail|email|turn|switch|lock)\b/i.test(String(text)) && !/\?\s*$/.test(String(text).replace(/^(.*(?:can|could|will|would) you.*)\?\s*$/i, '$1'));
+module.exports = { onlyAsked, human, direct, deed };

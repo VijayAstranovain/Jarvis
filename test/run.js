@@ -1530,6 +1530,8 @@ atest('warm hands: one helper for many steps, "exit" only ends the step, errors 
 test('an order in an open talk is known as one; words to someone else are not', () => {
   const { direct } = require('../src/asked');
   for (const s of ['Send a WhatsApp message to Prakash saying goodnight.', 'Jarvis, open Chrome', 'okay now check my mail', 'can you play some music', 'How much free space is left?', "what's the time"]) assert.ok(direct(s), s);
+  { const { deed } = require('../src/asked'); for (const s of ['Send a WhatsApp message to Prakash saying goodnight.', 'Can you send Ravi the file?', 'okay open Chrome', 'Jarvis, play some music']) assert.ok(deed(s), s);
+    for (const s of ['How much free space is left?', 'what is the time', 'tell me about Hampi', 'Is the door open?', 'did you send it?', 'my sister is called Meena']) assert.equal(deed(s), false, s); }
   for (const s of ['haan Ravi, I will send you the file', 'Ravi, send me the file', 'I told him to open it', 'yes tomorrow is fine', 'my sister is called Meena', '']) assert.equal(direct(s), false, s);
 });
 test('powershell around a command is taken off, and what is inside is still judged', () => {

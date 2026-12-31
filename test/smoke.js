@@ -719,7 +719,7 @@ public class SmokeForm : Form {
         const me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay', score: 0.7 } }, n = thought.length, s0 = said.length, th = R.brain.think;
         await R.hear('Tell me about Hampi and', me); ok(thought.length === n && /^Mm/.test(said[s0] || '') && R.pieces.waiting(), 'not finished: he only says Mm-hm and listens on (' + said.slice(s0).join('|') + ', ' + R.state() + ')');
         await R.hear('about its temples', me); await idle(); ok(thought.length === n + 1 && /^Tell me about Hampi and about its temples/.test(thought[n]), 'the pieces are one request: ' + thought[n]);
-        await R.hear('open the notes and', me); ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); await wait(600); await idle(); ok(thought.length === n + 2, 'nothing more came: he takes what was said');
+        await R.hear('tell me about the notes and', me); ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); await wait(600); await idle(); ok(thought.length === n + 2, 'nothing more came: he takes what was said');
         let free; const work = new Promise(r => { free = r; }) ; let asked = [];
         R.brain.think = async t => { asked.push(t); return /long work/.test(t) && asked.length === 1 ? { say: 'On it.', addressed: true, actions: [{ type: 'notify_check' }], remember: '' } : /do this next/.test(t) ? { say: 'Sure.', addressed: true, actions: asked.length > 3 ? [] : [{ type: 'mute' }], remember: '' } : { say: 'It is half past seven.', addressed: true, actions: [], remember: '' }; };
         global.jarvisSmoke.holdAction = () => work; const job = R.handle('do the long work', me); for (let i = 0; i < 60 && !(R.busy() && asked.length); i++) await wait(50); await wait(200);

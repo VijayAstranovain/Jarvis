@@ -1605,6 +1605,13 @@ async function handle(text, { force = false, image = null, voice = false, speake
       const again = await brain.think(`${text}\n(He is talking to you: this came in the middle of your talk with him. Only if the words themselves name another person as the listener is it not for you.)`, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, guest, speaker), { live, log }).catch(e => { log('asked again: ' + e.message); return null; });
       if (again && again.addressed) plan = again;
     }
+    // "Send …" answered with words only, "I couldn't find him", and nothing tried: an earlier failure told again (31 Dec
+    // sandbox). An order gets an action, or a question. Asked once more, before he believes it.
+    if (!quick && plan && plan.addressed && current() && !guest && !image && !otherAI && !(plan.actions || []).length && !/\?["”]?\s*$/.test(plan.say || '') && require('./src/asked').deed(text, cfg.wakeName)) {
+      log('an order without an action: asked again');
+      const again = await brain.think(`${text}\n(He orders this now, and nothing has been tried for it yet. What failed or was done earlier was for another request. Plan the action for it; only if something needed is missing, ask for that one thing.)`, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, guest, speaker), { live, log }).catch(e => { log('asked again: ' + e.message); return null; });
+      if (again && again.addressed && ((again.actions || []).length || /\?["”]?\s*$/.test(again.say || ''))) { if (early) { speech.stopSpeaking(); early = null; } plan = again; }
+    }
     lag.mark('planned'); clearTimeout(humT);
     if (!current()) return;
     // "Send …" is sent, whatever the brain calls it; only "draft" leaves the last press to him.
@@ -1646,7 +1653,13 @@ async function handle(text, { force = false, image = null, voice = false, speake
       send('step', { label: actions.describe(a), status: 'running' });
       try {
         if (process.env.JARVIS_SMOKE && global.jarvisSmoke && global.jarvisSmoke.holdAction) await global.jarvisSmoke.holdAction();
-        const out = await orders.run(order, () => execute(a));
+        const out = await orders.run(order, () => execute(a)).catch(async e => {
+          // A look at the PC that was badly written: corrected once and looked again. Still only a look.
+          const ro = require('./src/readonly'); if (a.type !== 'run_command' || !ro.onlyLooks(a.command)) throw e;
+          const fixed = String(await brain.complete(`This Windows PowerShell 5.1 command failed.\nCommand: ${a.command}\nError: ${e.message.slice(0, 500)}\nIt should: ${a.summary || text}\nWrite the simplest correct command that does this and only reads. Answer with the command alone, no quotes or code fence around it.`, cfg, { maxTokens: 400, timeoutMs: 20000 }).catch(() => '')).replace(/^\s*```\w*\s*|\s*```\s*$/g, '').trim();
+          if (!fixed || fixed === a.command || !ro.onlyLooks(fixed)) throw e;
+          log('the look at the PC was written again after an error'); return orders.run(order, () => execute({ ...a, command: fixed }));
+        });
         if (a.type === 'calendar_check' && out === calendarLib.NOT_CONNECTED) throw new Error(out);   // then he connects it, below
         send('step', { label: actions.describe(a), status: 'done', detail: a.type === 'look' ? '' : (out || '') });
         const told = a.type === 'run_command' && out && out !== 'Done.' ? await inWords(text, a, out) : out;
