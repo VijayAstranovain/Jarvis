@@ -33,11 +33,15 @@ function isOrder(said, verb) {
   const all = String(said || '').replace(/\b(?:and )?(?:don'?t|do not|never|without) (?:ask\w*|check\w*|confirm\w*|bother\w*)(?: (?:me|again|first|anything))*/gi, ' ').trim();
   return all.split(/(?<=[.?!])\s+/).some(s => orderIn(s.trim(), verb));
 }
+// "You ..." is him talking to Jarvis ("you just send it"), and so is "I'm telling you ...": never a promise.
+const PROMISE = /\b(?:i|we|he|she|they)(?:(?:['’]?ll| will| shall| would|['’]?ve| have|['’]?d| had|['’]?m| am|['’]?re| are|['’]?s| is| was| were| can| could| might| may)(?: (?:not|also|just|already|only|now|then|definitely|surely|going to|gonna|about to|been))*| just| already)\s+(?:send|sent|sending|respond\w*|forward\w*|inform\w*|repl(?:y|ied|ying)|tell\w*(?! you\b)|told(?! you\b)|text\w*|e-?mail\w*|mail\w*|messag\w*|whatsapp\w*|writ\w*|answer\w*|post\w*|publish\w*|shar\w*|upload\w*|delet\w*|remov\w*)\b(?:(?!\s(?:and|but|so|then)\b)[^,.;!?])*/gi;
 function orderIn(s, verb) {
   if (!s) return false;
   if (/^(?:hey |ok(?:ay)? )?(?:jarvis[, ]+)?(?:should|shall|is it|was|were|why|how|did|do you|have you|what|when|where|who|which|if)\b/i.test(s)) return false;
   if (/\b(don'?t|do not|never|not to|without)\b/i.test(s)) return false;
-  return verb.test(s);
+  // "Haan Ravi, I will send you the file after lunch" is his promise to someone, not an order (30 Dec). "Tell Ravi I will
+  // send it" still is one: only the promise itself is taken out.
+  return verb.test(s.replace(PROMISE, ' '));
 }
 // said: his own words. a: the action. label: what the card would say. step: true for a step Jarvis picked himself
 // inside a longer task: it must also be about something he named. owner: his own voice was recognised, or he typed.

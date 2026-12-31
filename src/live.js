@@ -86,7 +86,7 @@ function parseReply(text) {
 }
 
 function createLiveBrain({ command, getConfig, log }) {
-  let proc = null, buf = '', pending = null, turns = 0, needsHistory = true, killTimer = null, lowEffort = true, errText = '';
+  let proc = null, buf = '', pending = null, turns = 0, needsHistory = true, killTimer = null, lowEffort = true, errText = '', draining = null, next = null;
 
   function start() {
     const cfg = getConfig();
@@ -95,12 +95,12 @@ function createLiveBrain({ command, getConfig, log }) {
     // The instructions travel in the first message, not on the command line: on Windows the command line goes through
     // cmd.exe, which mangles long text with quotes and | characters.
     proc = spawn(command(), args, { shell: process.platform === 'win32', windowsHide: true });
-    buf = ''; turns = 0; needsHistory = true;
+    buf = ''; turns = 0; needsHistory = true; draining = null;
     const me = proc;
     me.stdout.on('data', d => { if (proc === me) onData(d); });
     me.stderr.on('data', d => { errText = (errText + d).slice(-300); if (lowEffort && /unknown option.*effort/i.test(errText)) lowEffort = false; log('live brain: ' + String(d).trim().slice(0, 300)); });
     me.on('error', e => { log('live brain failed: ' + e.message); if (proc === me) { fail(e); proc = null; } });
-    me.on('close', code => { log('live brain closed ' + code); if (proc === me) { fail(new Error('the brain stopped')); proc = null; } });
+    me.on('close', code => { log('live brain closed ' + code); if (proc === me) { proc = null; clearTimeout(draining); draining = null; fail(new Error('the brain stopped')); goOn(); } });
     log('live brain started (' + (cfg.liveModel || 'haiku') + ')');
   }
   function fail(e) { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); p.reject(e); } }
@@ -110,8 +110,9 @@ function createLiveBrain({ command, getConfig, log }) {
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line || !pending) continue;
+      if (!line || !(pending || draining)) continue;
       let m; try { m = JSON.parse(line); } catch { continue; }
+      if (draining) { if (m.type === 'result') { clearTimeout(draining); draining = null; goOn(); } continue; }   // the rest of an answer nobody wants any more
       if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta') {
         if (!pending.text) { clearTimeout(killTimer); killTimer = setTimeout(late, 60000); }
         pending.text += m.event.delta.text;
@@ -120,7 +121,8 @@ function createLiveBrain({ command, getConfig, log }) {
         const p = pending; pending = null; clearTimeout(killTimer);
         const text = p.text || (typeof m.result === 'string' ? m.result : '');
         // Long sessions get slow: start a fresh one now, while nobody is waiting, instead of at the next question.
-        if (turns >= 40) setTimeout(() => { if (!pending) { stop(); start(); } }, 0);
+        if (turns >= 40) setTimeout(() => { if (!pending) { stop(); prime(); } }, 0);
+        if (p.prime) { log(`live brain ready in ${Date.now() - p.at} ms`); p.resolve(text); goOn(); continue; }
         if (m.subtype !== 'success' && !text) { p.reject(new Error(m.subtype || 'brain error')); continue; }
         p.resolve(text);
       }
@@ -139,26 +141,46 @@ function createLiveBrain({ command, getConfig, log }) {
     if (s) p.stream.push(s.text, s.complete);
   }
 
+  const write = content => proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
+  function goOn() { if (next && !pending && !draining) { const n = next; next = null; n(); } }
+  // Ready before he speaks: the long instructions are read now, so his first question doesn't wait for them.
+  // (28 Dec: first answers after a start took 10 seconds; in a running session 2.)
+  function prime() {
+    if (pending || draining) return; if (!proc) start(); if (!needsHistory) return;
+    needsHistory = false; intros = false; turns = 0;
+    pending = { text: '', prime: true, at: Date.now(), resolve() {}, reject() { needsHistory = true; const n = next; next = null; if (n) n(); } };
+    killTimer = setTimeout(late, 40000); write(`${systemPrompt(getConfig())}\n\nThat is how you work. He has not said anything yet. Answer now with only: ready`);
+  }
+  let intros = true;   // the conversation so far is still to be given
   function ask(message, { onSay, history = '' } = {}) {
+    // Still getting ready, or finishing an answer he cut off: this one goes the moment that is done.
+    if ((pending && pending.prime) || draining) return new Promise((resolve, reject) => { const old = next; next = () => ask(message, { onSay, history }).then(resolve, reject); next.drop = () => reject(new Error('cancelled')); if (old && old.drop) old.drop(); });
     return new Promise((resolve, reject) => {
       if (pending) return reject(new Error('busy'));
       if (!proc || turns >= 40) { if (proc) { proc.kill(); proc = null; } start(); }
-      const intro = needsHistory ? `${systemPrompt(getConfig())}\n\n${history ? `Earlier conversation:\n${history}\n\n` : ''}` : '';
+      const intro = `${needsHistory ? systemPrompt(getConfig()) + '\n\n' : ''}${(needsHistory || !intros) && history ? `Earlier conversation:\n${history}\n\n` : ''}`; intros = true;
       const content = intro + message;
       needsHistory = false; turns++;
       pending = { text: '', resolve, reject, onSay, stream: createSentenceStream(s => onSay && onSay(s)) };
       // No first word in time (longer when it has just started) means something is wrong: another brain answers instead.
       killTimer = setTimeout(late, turns === 1 ? 25000 : 12000);
-      proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
+      pending.at = Date.now(); write(content);
     });
   }
 
-  // A newer request replaces this one: forget its answer and start clean.
-  // A fresh session starts straight away, so the next question doesn't wait for a cold start.
-  function cancel() { if (pending) { const p = pending; pending = null; clearTimeout(killTimer); if (proc) { proc.kill(); proc = null; } p.reject(new Error('cancelled')); setTimeout(() => { if (!proc) start(); }, 0); } }
-  function warm() { if (!proc) start(); }
-  function stop() { if (proc) { proc.kill(); proc = null; } }
-  return { ask, warm, stop, cancel, restart() { stop(); start(); } };
+  // A newer request replaces this one. The session is told to stop that answer and stays alive (Claude Code's own
+  // "interrupt" message), so he answers the next thing at once. If it does not stop in time, a fresh session starts.
+  function cancel() {
+    if (next && next.drop) { const n = next; next = null; n.drop(); }
+    if (!pending || pending.prime) return;
+    const p = pending; pending = null; clearTimeout(killTimer); p.reject(new Error('cancelled'));
+    if (!proc) return;
+    draining = setTimeout(() => { draining = null; log('live brain did not stop in time; starting again'); stop(); if (next) goOn(); else prime(); }, 1500);
+    try { proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'stop-' + Date.now(), request: { subtype: 'interrupt' } }) + '\n'); } catch {}
+  }
+  function warm() { if (!proc) prime(); }
+  function stop() { clearTimeout(draining); draining = null; if (pending && pending.prime) { pending = null; clearTimeout(killTimer); } if (proc) { proc.kill(); proc = null; } }
+  return { ask, warm, stop, cancel, restart() { stop(); prime(); } };
 }
 
 module.exports = { createLiveBrain, parseReply, systemPrompt };

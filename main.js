@@ -1417,7 +1417,7 @@ const ACK = /^(?:ok(?:ay)?|okey|go ahead|do it|yes|yeah|yep|fine|sure|right|alri
 const ACKS = ['Mm-hm.', 'Yep.', 'Okay.', 'Mm.'];
 let ackN = 0; const pickAck = () => ACKS[ackN++ % ACKS.length];
 const HOLDS = ['Okay, sir.', 'Mm-hm.', 'Sure, go ahead.']; let holdN = 0;
-const HUMS = ['Hmm.', 'One second.', 'Let me see.', 'Mm, let me think.']; let humN = 0;
+const HUMS = ['Hmm.', 'One second.', 'Let me see.', 'Mm, let me think.', 'Right.', 'Okay, sir.', 'Mm-hm.']; let humN = Math.floor(Math.random() * 7);
 async function handle(text, { force = false, image = null, voice = false, speaker = null, unsure = false, later = false } = {}) {
   text = String(text || '').trim();
   // Waiting on "Shall I…?": a spoken yes or no answers it, even while Jarvis is busy. Only sir's own voice can approve.
@@ -1526,14 +1526,14 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // The brain hands over each sentence as soon as it's written, so Jarvis starts talking while it finishes the plan.
     let early = null, hum = null;
     // Nothing to say yet after a moment: a small human sound, not silence. Only when he was surely talking to Jarvis.
-    const humT = voice && !unsure && !remoteTurn && !image ? setTimeout(() => { if (current() && !early && phase === 'thinking' && !hold.active()) { const h = HUMS[humN++ % HUMS.length]; rememberSpoken(h); hum = speech.speak(h); } }, 1800) : null;
+    const humT = voice && !unsure && !remoteTurn && !image ? setTimeout(() => { if (current() && !early && phase === 'thinking' && !hold.active()) { const h = HUMS[humN++ % HUMS.length]; rememberSpoken(h); hum = speech.speak(h); } }, speech.isKept(HUMS[humN % HUMS.length]) ? 1000 : 1800) : null;
     const onSay = s => {
       if (!current() || remoteTurn) return;
       s = reply.cleanSentence(s);   // "Certainly, sir!" and "Let me know if…" are never spoken (#4)
       if (!s) return;
-      if (!early) { clearTimeout(humT); const ep = speech.epoch(); early = { ep, done: hum ? hum.then(() => current() && speech.epoch() === ep ? speakPart(s) : null) : speakPart(s) }; return; }
+      if (!early) { clearTimeout(humT); const ep = speech.epoch(); if (hum) speech.prepare(s); early = { ep, done: hum ? hum.then(() => current() && speech.epoch() === ep ? speakPart(s) : null) : speakPart(s) }; return; }
       const ep = early.ep;
-      early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
+      speech.prepare(s); early.done = early.done.then(() => current() && speech.epoch() === ep ? speakPart(s) : null);
     };
     // Clear commands (Azure, lights, join a call …) skip the brain: instant and never misread.
     const quick = image || (unsure && otherAI) ? null : intents.match(text, cfg.wakeName);
@@ -2133,6 +2133,14 @@ async function whoSpoke() {
     return id;
   } catch (e) { log('voiceprint failed: ' + e.message); return { known: true, unchecked: true }; }
 }
+// He has been quiet for a moment: his words are worked out already, while the microphone waits to be sure he is done
+// (that wait is 1.2 seconds, hearing takes about 0.6). If he goes on talking, this is thrown away.
+let soon = null;
+ipcMain.on('audio-soon', (_e, bytes) => {
+  if (!bytes || learner.active() || cfg.transcription === 'local') return;
+  const b = Buffer.from(bytes); soon = { n: b.length, at: Date.now(), text: speech.transcribe(b, {}).catch(() => null) };
+});
+ipcMain.on('audio-more', () => { soon = null; });
 ipcMain.on('audio', async (_e, bytes) => {
   try {
     lag.mark('stopped'); setState('thinking');
@@ -2140,7 +2148,7 @@ ipcMain.on('audio', async (_e, bytes) => {
     // Too faint to be him talking to Jarvis (a video in another room, people far away): Whisper only invents words from that.
     const meta = lastMeta; lastMeta = null;
     if (meta && typeof meta.peak === 'number' && meta.peak < (cfg.minSpeechPeak || 0.012)) { log(`too faint to be you (peak ${meta.peak}), ignored`); lastPcm = null; setState('idle'); return; }
-    const [who, text] = await Promise.all([whoSpoke(), speech.transcribe(Buffer.from(bytes), { pcm: clip })]);
+    const [who, text] = await Promise.all([whoSpoke(), (async () => { const s = soon; soon = null; if (s && Date.now() - s.at < 8000) { const t = await s.text; if (t) return t; } return speech.transcribe(Buffer.from(bytes), { pcm: clip }); })()]);
     log(`transcribed (heard by ${speech.lastEngine()}): ` + JSON.stringify(String(text || '').slice(0, 200)));
     if (!learner.active() && !turnGate.accept(text, 'audio')) { log('same sentence as the barge-in clip, handled once'); setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
     // Learning a new person's voice (#6): her answers are kept for that, not treated as commands.
@@ -2615,7 +2623,7 @@ app.whenReady().then(() => {
   if (!process.env.JARVIS_SMOKE) setInterval(() => offerFace().catch(e => log('face offer: ' + e.message)), 60000);
   setInterval(pollCalls, 10000);
   if (!process.env.JARVIS_SMOKE) { setInterval(() => calendarTick().catch(e => log('calendar: ' + e.message)), 60000); setTimeout(() => calendarTick().catch(() => {}), 20000); setInterval(() => { try { followupTick(); } catch (e) { log('followups: ' + e.message); } try { taskTick(); } catch (e) { log('tasks: ' + e.message); } }, 60000); setInterval(() => homeWatchTick().catch(e => log('home watch: ' + e.message)), 30000); setInterval(() => guardTick().catch(e => log('guard: ' + e.message)), 15 * 60000); setInterval(() => sayHeld().catch(e => log('held: ' + e.message)), 60000); }
-  setTimeout(() => { if (!process.env.JARVIS_SMOKE) brains.warm(); localVoice.warm(); }, 3000);   // ready before you speak
+  setTimeout(() => { if (!process.env.JARVIS_SMOKE) brains.warm(); localVoice.warm(); setTimeout(() => speech.keep([...HUMS, 'Yes, sir?', 'Yes?', 'Done.', 'Okay.', 'On it.', "I'm here, sir."]).catch(() => {}), 9000); }, 3000);   // ready before you speak
 });
 // "Jarvis.exe --accounts" opens the Accounts window (also from a second launch).
 app.on('second-instance', (_e, argv) => {

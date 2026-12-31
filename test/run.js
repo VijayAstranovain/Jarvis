@@ -865,6 +865,32 @@ atest('the fast brain speaks its first sentence before the reply is finished', a
     live.stop();
   } finally { cp.spawn = realSpawn; delete require.cache[require.resolve('../src/live')]; }
 });
+// 30 Dec, from his log: after he cut in, the whole brain was started again and the next answer took ten seconds.
+atest('the fast brain is ready before he speaks, and stays alive when he cuts in', async () => {
+  const { EventEmitter } = require('events'), cp = require('child_process'), realSpawn = cp.spawn, procs = [], tick = ms => new Promise(r => setTimeout(r, ms || 5));
+  cp.spawn = () => { const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stderr = new EventEmitter(); p.wrote = []; p.stdin = { write: s => p.wrote.push(JSON.parse(s)) }; p.kill = () => { p.killed = true; }; p.say = o => p.stdout.emit('data', JSON.stringify(o) + '\n'); p.text = s => p.say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: s } } }); p.end = () => p.say({ type: 'result', subtype: 'success' }); procs.push(p); return p; };
+  try {
+    delete require.cache[require.resolve('../src/live')]; const live = require('../src/live').createLiveBrain({ command: () => 'claude', getConfig: () => ({ name: 'sir' }), log: () => {} });
+    live.warm(); const p = procs[0], body = i => p.wrote[i].message.content; assert.match(body(0), /only: ready$/);
+    const one = live.ask('what time is it', { history: 'earlier words' }); assert.equal(p.wrote.length, 1);   // waits for the getting ready
+    p.text('ready'); p.end(); await tick(); assert.match(body(1), /earlier words[\s\S]*what time is it$/); assert.ok(body(1).length < 200, 'the long instructions are not sent twice');
+    p.text('TO_ME: yes\nSAY: Four.\nJSON: {"actions":[]}'); p.end(); await one;
+    const two = live.ask('tell me a long story').catch(e => e.message); p.text('TO_ME: yes\nSAY: Once '); live.cancel(); assert.equal(await two, 'cancelled'); assert.equal(p.wrote[3].request.subtype, 'interrupt');
+    const heard = [], three = live.ask('stop, open Chrome', { onSay: s => heard.push(s) }); p.text('upon a time.\n'); p.say({ type: 'result', subtype: 'error_during_execution' }); await tick();
+    assert.equal(procs.length, 1); assert.match(p.wrote[4].message.content, /^stop, open Chrome$/); p.text('TO_ME: yes\nSAY: Opening it.\nJSON: {"actions":[]}'); p.end(); await three; assert.deepEqual(heard, ['Opening it.']);   // nothing of the old story
+    const four = live.ask('x').catch(e => e.message); live.cancel(); await four; const five = live.ask('y'); await tick(1650); assert.equal(procs.length, 2); assert.ok(p.killed); assert.match(procs[1].wrote[0].message.content, /y$/); procs[1].text('TO_ME: yes\nSAY: Y.\nJSON: {"actions":[]}'); procs[1].end(); await five; live.stop();
+  } finally { cp.spawn = realSpawn; delete require.cache[require.resolve('../src/live')]; }
+});
+atest('his first words come out sooner: a short first piece, small phrases kept, the answer made during the "Hmm"', async () => {
+  const { speakParts } = require('../src/lag'); const long = 'Your meeting with Ravi is at four, and the quote for the villas is still waiting for your answer, sir.';
+  assert.deepEqual(speakParts(long), ['Your meeting with Ravi is at four,', 'and the quote for the villas is still waiting for your answer, sir.']); assert.equal(speakParts(long).join(' '), long); assert.deepEqual(speakParts('Okay, sir.'), ['Okay, sir.']); assert.deepEqual(speakParts('It is 1,234 rupees in all for the whole of the month, sir.')[0].startsWith('It is 1,234 rupees'), true);
+  const V = require('../src/voice'), made = []; V.useLocal({ can: () => true, speak: async s => { made.push(s); return { bytes: Buffer.from(s), mime: 'audio/wav' }; } });
+  try {
+    const played = [], sp = require('../src/speech').createSpeech('/x', () => ({ speakReplies: true, voiceProvider: 'auto' }), () => false, () => {}, { play: async a => { played.push(a.bytes.toString()); }, stop() {} });
+    await sp.keep(['Hmm.', 'Done.']); assert.equal(sp.isKept('Hmm.'), true); made.length = 0; await sp.speak('Hmm.'); await sp.speak('Hmm.'); assert.deepEqual(made, []); assert.deepEqual(played, ['Hmm.', 'Hmm.']);
+    sp.prepare(long); assert.deepEqual(made, ['Your meeting with Ravi is at four,']); await sp.speak(long); assert.equal(made.length, 2);
+  } finally { V.useLocal(null); }
+});
 atest('a natural voice makes sentence two while sentence one plays', async () => {
   const { createSpeech } = require('../src/speech');
   const realFetch = global.fetch, log = [];
@@ -1462,6 +1488,12 @@ atest('YouTube without any key: the channel by its name, its videos with views, 
   const page = `{"channelRenderer":{"channelId":"${id}","title":{"simpleText":"FinHack"}}},{"channelRenderer":{"channelId":"UC${'y'.repeat(22)}","title":{"simpleText":"FinHacks Daily"}}}`;
   assert.deepEqual(await so.findChannel('fin hack', { getText: async () => page }), { id, title: 'FinHack' }); assert.deepEqual((await so.findChannel('other', { getText: async () => page })).names, ['FinHack', 'FinHacks Daily']); assert.equal((await so.findChannel('@finhack', { getText: async () => `"externalId":"${id}"` })).id, id);
   const S = so.createSocial({ getConfig: () => ({ youtubeChannels: `${id}|FinHack` }), plan: { between: () => [] }, fetchImpl: async () => ({ ok: true, text: async () => feed }) }); assert.equal((await S.recent())[0].channel, 'FinHack'); assert.match(await S.check({ platform: 'youtube' }), /On FinHack, your newest video "Fees & tax" has 1,234 views/);
+});
+test('a promise to someone is not an order to Jarvis', () => {
+  const O = require('../src/ordered'), w = { type: 'whatsapp_send', to: 'Ravi', text: 'x' }, m = { type: 'email_send', to: 'r@x.in' };
+  for (const s of ['haan Ravi, I will send you the file after lunch, bye', "yeah mom I'll send it tomorrow", 'I am sending it now, Ravi', 'I have already sent the message', "we'll mail Ravi later", 'she will message Sindhu']) { assert.equal(O.allows(s, w), false, s); assert.equal(O.allows(s, m), false, s); }
+  for (const s of ['Tell Ravi I will send the file after lunch', 'send Ravi a message that I will send it tomorrow', 'I want you to send a WhatsApp to Ravi', 'can you send Ravi the file', 'message Ravi saying I am coming', 'you just send a message to Sindhu madam', 'I will send the file and you message Ravi', "I'll send it later, tell Ravi that", 'I am telling you send a message to Ravi', 'you can send it to Ravi now']) assert.equal(O.allows(s, w), true, s);
+  assert.equal(O.allows("I'll delete it later", { type: 'file_delete', ref: 'D1' }), false); assert.equal(O.allows('delete that file', { type: 'file_delete', ref: 'D1' }), true);
 });
 test('a WhatsApp goes out on his word alone, not because a message he reads asks for it', () => {
   const O = require('../src/ordered'), a = { type: 'whatsapp_send', to: 'T O M', text: 'Hi, I will pay you tomorrow' };
