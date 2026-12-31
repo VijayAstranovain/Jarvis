@@ -1524,6 +1524,13 @@ atest('warm hands: one helper for many steps, "exit" only ends the step, errors 
   dead = true; await assert.rejects(h.run('press enter')); assert.deepEqual(slow, [], 'a key that may have been pressed is never pressed again');
   assert.equal(await h.look('look'), 'slow'); assert.equal(await h.run('c'), 'slow'); h.stop();
 });
+test('his voice from further away is enough to send a message, not to delete something', () => {
+  const { allows } = require('../src/ordered'), L = { loose: true };
+  assert.equal(allows('send Ravi a WhatsApp saying hello', { type: 'whatsapp_send', to: 'Ravi', text: 'hello' }, L), true); assert.equal(allows('send the mail to Ravi', { type: 'email_send', to: 'r@x.in' }, L), true);
+  assert.equal(allows('how much space is left', { type: 'run_command', command: 'Get-PSDrive C' }, L), true);
+  for (const [s, a] of [['delete that file', { type: 'file_delete', ref: 'D1' }], ['shut down the PC', { type: 'shutdown' }], ['merge it', { type: 'github_do', kind: 'merge' }], ['unlock the front door', { type: 'home', name: 'front door', do: 'unlock' }]]) { assert.equal(allows(s, a, L), false, s); }
+  assert.equal(allows('delete that file', { type: 'file_delete', ref: 'D1' }), true);
+});
 test('an order that did not go out is still his order when he says go ahead', () => {
   const O = require('../src/ordered'); let t = 0; const u = O.createUnsent({ now: () => t }), a = { type: 'whatsapp_send', to: 'T O M', text: 'x' }, S = 'Can you send a WhatsApp message to Sindhu? Her name is TOM in the WhatsApp.';
   assert.equal(O.allows(u.join('yeah go ahead', 'yeah go ahead'), a), false);

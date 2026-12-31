@@ -563,7 +563,7 @@ function createTray() {
 // What he ordered travels with the work it started (docs/ASSISTANT.md): { said, owner, step, job }.
 const orderedLib = require('./src/ordered');
 const orders = new AsyncLocalStorage(), unsent = orderedLib.createUnsent();
-const orderSays = (a, label = '') => { const o = orders.getStore(); return Boolean(o && orderedLib.allows(o.said, a, { label, step: Boolean(o.step), owner: Boolean(o.owner) })); };
+const orderSays = (a, label = '') => { const o = orders.getStore(); return Boolean(o && orderedLib.allows(o.said, a, { label, step: Boolean(o.step), owner: Boolean(o.owner), loose: Boolean(o.loose) })); };
 // Away from the PC (nothing touched for ten minutes) with his phone paired: what needs him goes to the phone too.
 const awayNow = () => { try { return Boolean(cfg.telegramToken && cfg.telegramChatId) && powerMonitor.getSystemIdleTime() > 600; } catch { return false; } };
 function ask({ title, text, yes = 'Yes', no = 'No', ttl = 120000, voice = '', onTimeout = false }) {
@@ -708,7 +708,7 @@ const agent = agentLib.createAgent({
   // A reply names the chat it goes to, so his trust rules ("notify_reply: Marketing group") can match it.
   normalize: l => actions.normalize(l).map(a => a.type === 'notify_reply' && !a.chat ? { ...a, chat: ((inbox.find(String(a.ref || '')) || {}).title) || '' } : a),
   describe: a => actions.describe(a),
-  allowed: (order, a, label) => Boolean(order) && orderedLib.allows(order.said, a, { label, step: true, owner: order.owner }),
+  allowed: (order, a, label) => Boolean(order) && orderedLib.allows(order.said, a, { label, step: true, owner: order.owner, loose: order.loose }),
   maxSteps: 60, retryWaits: [1, 5, 15, 30, 60, 60, 60].map(m => m * 60000),   // a limit or no internet passes: he waits and goes on
   approve: (a, text, why) => ask({ title: 'NEEDS YOUR OK', text: `${text}\n\n(${why})`, yes: 'Allow', no: 'Skip', ttl: 30 * 60000, voice: `Shall I ${actions.describe(a).split('\n')[0].replace(/^./, c => c.toLowerCase())}? Yes or no.` }),
   rules: () => trust.parseRules(cfg.trustRules),
@@ -1468,6 +1468,9 @@ async function handle(text, { force = false, image = null, voice = false, speake
   if (voiceAsk) {
     const yn = parseYesNo(text);
     if (yn !== null) { send('heard', text); decide(voiceAsk, yn); setState(busy ? 'acting' : 'idle'); return; }
+    // Something new instead of yes or no: the question is dropped and he does what is said now (31 Dec sandbox: one open
+    // question made him deaf for three minutes). A word or two is more likely a yes he did not catch.
+    if (busy && voice && text.split(/\s+/).length >= 4) { log('a new request instead of an answer: the question is dropped'); const q = voiceAsk; send('heard', text); queued.push({ text, force, image, voice, speaker, unsure }); speech.stopSpeaking(); decide(q, false); return; }
     if (busy) { send('heard', text); send('error', 'Say “yes” or “no”, or tap Allow or Skip.'); setState('acting'); return; }
   }
   if (!text && !image) { setState(busy ? (phase === 'acting' ? 'acting' : 'thinking') : 'idle'); return; }
@@ -1533,7 +1536,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
   }
   // "Jarvis, my wife Janu is here" (#6): only his own voice (or typing on his PC) introduces someone.
   if (!guest && !unsure) mood.hear(text);
-  const order = { voiceName: (voice && speaker && speaker.name) || '', text: guest ? '' : text, spoken: voice, guest: Boolean(guest), said: guest || (speaker && speaker.loose) || (unsure && !(speaker && speaker.role === 'owner')) ? '' : unsent.join(text, orderedLib.saidNow(text, memory.history)), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner')) };
+  const order = { voiceName: (voice && speaker && speaker.name) || '', text: guest ? '' : text, spoken: voice, guest: Boolean(guest), loose: Boolean(speaker && speaker.loose), said: guest || (unsure && !(speaker && speaker.role === 'owner')) ? '' : unsent.join(text, orderedLib.saidNow(text, memory.history)), owner: Boolean(remoteTurn || !voice || (speaker && speaker.role === 'owner' && !speaker.loose)) };
   let earlier = null;   // set below when this request replaces one that was never answered
   const intro = !image && !guest && !busy && !(unsure && otherAI) ? people.parseIntro(text, cfg.wakeName) : null;
   if (intro) { introduce(intro, text).catch(e => log('introduce failed: ' + e.message)); return; }
@@ -1607,7 +1610,7 @@ async function handle(text, { force = false, image = null, voice = false, speake
       if (stopList || !current()) { log('stopped before: ' + actions.describe(a).split('\n')[0]); break; }
       if (a.type === 'face_learn' && guest) { outcomes.push({ a, status: 'skipped', why: `Only ${voiceprints.owner() || 'the owner'} can teach me his own face; add family in Settings, Who can talk` }); continue; }
       if (a.type === 'look' && !cfg.camera && a.source !== 'screen') { send('step', { label: actions.describe(a), status: 'skipped', detail: 'Camera is off in settings' }); outcomes.push({ a, status: 'skipped', why: 'The camera is off in Settings' }); continue; }
-      if (a.risky && cfg.askBeforeRisky !== false && !orderedLib.allows(order.said, a, { label: actions.describe(a), owner: order.owner })) {
+      if (a.risky && cfg.askBeforeRisky !== false && !orderedLib.allows(order.said, a, { label: actions.describe(a), owner: order.owner, loose: order.loose })) {
         await speaking;   // finish the sentence before asking
         const first = actions.describe(a).split("\n")[0].replace(/:$/, "");
         const habit = twin.habit(a);   // what he chose last time (#84): a hint, never an answer
@@ -2306,7 +2309,7 @@ ipcMain.on('audio-empty', (_e, info) => {
   log('heard nothing: ' + JSON.stringify(info));
   setState('idle');
   if (learner.active()) { const r = learner.empty(); if (r) say(r.say).then(() => { if (r.listen) listenForLearner(); }); return; }
-  if (pieces.waiting()) { pieceLater(info.noisy ? 6000 : 50); return; }   // in a noisy room the rest comes in by the other listener
+  if (pieces.waiting()) { pieceLater(info.noisy || info.reason !== 'follow-up' ? 6000 : 50); return; }   // a noisy room or a microphone hiccup: the rest can come in by the other listener
   if (voiceAsk || info.reason === 'mic' || info.reason === 'follow-up') return;
   const msg = info.reason === 'silent-mic'
     ? `I can't hear anything from the microphone${info.mic ? ' (' + info.mic + ')' : ''}. Check it in Settings › Hearing.`

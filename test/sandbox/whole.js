@@ -23,11 +23,12 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 60 && !(global.jarvisSmoke && global.jarvisSmoke.talkRig && BrowserWindow.getAllWindows().some(w => w.webContents.getURL().endsWith('index.html'))); i++) await wait(1000); await wait(8000);
     const R = global.jarvisSmoke.talkRig, overlay = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('index.html')), said = [], cards = [], did = [], T0 = Date.now();
     const at = () => Math.round((Date.now() - T0) / 100) / 10;
-    R.set({ brain: 'groq', groqApiKey: process.env.GROK_KEY, openrouterApiKey: process.env.OPEN_ROUTER_KEY || '', transcription: 'groq', localHearing: false, wakeWord: true, smartWake: true, followUp: true, quietOnCalls: false, voiceLock: false, speakReplies: true, name: 'sir' });
+    R.set({ brain: 'groq', groqApiKey: process.env.GROK_KEY, openrouterApiKey: process.env.OPEN_ROUTER_KEY || '', transcription: 'groq', localHearing: false, wakeWord: true, smartWake: true, followUp: true, quietOnCalls: false, voiceLock: true, speakReplies: true, name: 'sir' });
     R.speech.speak = async (t, o = {}) => { say(`   ${at()} s  JARVIS: ${t}`); said.push({ t, at: Date.now() }); if (o.onStart) o.onStart({}); await wait(Math.min(6000, 300 + t.length * 45)); return {}; };
     const send0 = overlay.webContents.send; overlay.webContents.send = function (ch, d) { if (ch === 'ask') { cards.push(d); say(`   ${at()} s  A CARD ASKS: ${String(d.text).split('\n')[0]}`); } if (ch === 'step' && d.status !== 'running') { did.push(d); say(`   ${at()} s  (${d.status}: ${String(d.label).split('\n')[0].slice(0, 90)}${d.detail ? ' -> ' + String(d.detail).slice(0, 140) : ''})`); } return send0.apply(this, arguments); };
     const hands = require('../../src/handhost').createHandHost({ fallback: actions.ps });
     global.jarvisSmoke.setWhatsappIo(stopped => WA.windowsIo({ hands, ps: actions.ps, S: SCREEN_PS, combo: actions.comboToSendKeys, copy: t => clipboard.writeText(t), open: async () => {}, stopped }));
+    let score = 0.7; Object.assign(R.voiceprints, { count: () => 1, learn: async () => {}, identify: async () => ({ name: 'Boss', role: 'owner', score, known: score >= 0.45 }) });   // his voice, near (0.7) or further away (0.36)
     let n = 0; const lines = {};
     const tell = async (text, { settle = true, ms = 90000 } = {}) => {   // he says it; returns when Jarvis is done with it
       const s = lines[text] || spoken(text, ++n); R.talk.touch(); const from = { s: said.length, c: cards.length, d: did.length, t: Date.now() }; say(`${at()} s  HE SAYS: ${text}`);
@@ -35,7 +36,7 @@ app.whenReady().then(async () => {
       if (!settle) return from; await wait(1500); for (let i = 0, still = 0; i < ms / 250 && still < 8; i++) { await wait(250); still = !R.busy() && /idle|listening/.test(R.state()) && said.length > from.s ? still + 1 : 0; if (still === 7 && R.state() === 'listening' && !R.pieces.waiting()) ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); }
       return { ...from, words: said.slice(from.s).map(x => x.t).join(' '), first: said[from.s] ? said[from.s].at - from.t : null, cards: cards.slice(from.c), did: did.slice(from.d) };
     };
-    for (const x of ['What are you doing?', 'I will be ten minutes late.', 'What is two plus two?']) lines[x] = spoken(x, ++n);   // ready to say without a pause
+    for (const x of ['Send a WhatsApp message to Mohan saying thank you.', 'What are you doing?', 'I will be ten minutes late.', 'What is two plus two?']) lines[x] = spoken(x, ++n);   // ready to say without a pause
     win = await openWhatsApp(); say('window ' + win.ready());
 
     let r = await tell('Hey Jarvis, are you there?'); ok(r.words, `he answers (${r.first} ms after you stop, hearing and thinking included)`);
@@ -53,6 +54,7 @@ app.whenReady().then(async () => {
     ok(win.sent.length === h2 + 1 && win.sent[h2][0] === 'Ravi', `and the work still finished: ${JSON.stringify(win.sent.slice(h2))}`);
     await wait(12000);
     r = await tell('Send a WhatsApp message to Ramesh Babu saying hello.'); ok(win.sent.length === h2 + 1 && /ramesh/i.test(r.words), 'someone who is not in WhatsApp: nothing is sent and he says so: ' + r.words);
+    score = 0.36; const h4 = win.sent.length; await wait(12000); r = await tell('Send a WhatsApp message to Prakash saying good night.'); ok(win.sent.length === h4 + 1 && win.sent[h4][0] === 'Prakash' && !r.cards.length, `from further away, still no question: ${JSON.stringify(win.sent.slice(h4))}`); score = 0.7;
     await win.close(); win = null; await wait(12000);
     r = await tell('How much free space is left on my C drive?'); ok(/\d/.test(r.words) && !r.cards.length, 'a look at the PC: answered with a number, no permission card: ' + r.words);
     await wait(12000);
