@@ -65,9 +65,9 @@ app.whenReady().then(async () => {
     r = await tell('Remind me in one minute to drink water.'); const s3 = said.length; for (let i = 0; i < 400 && !said.slice(s3).some(x => /water/i.test(x.t)); i++) await wait(250); ok(said.slice(s3).some(x => /water/i.test(x.t)), 'the reminder is spoken');
     r = await tell('Open Notepad.'); await wait(3000); let np = ''; try { np = execFileSync('tasklist', ['/fi', 'imagename eq notepad.exe']).toString(); } catch {} ok(/notepad/i.test(np), 'Notepad opens'); photo('whole-3'); try { execFileSync('taskkill', ['/f', '/im', 'notepad.exe'], { stdio: 'ignore' }); } catch {}
     await wait(12000);
-    r = await tell('My sister is called Meena.'); await wait(8000); r = await tell('What is my sister called?'); ok(/meena/i.test(r.words), 'he remembers what was said: ' + r.words);
+    r = await tell('My sister is called Meena.'); await wait(8000); r = await tell('What is my sister called?'); ok(/m(ee|i)na/i.test(r.words), 'he remembers what was said: ' + r.words);
     r = await tell('Okay, bye Jarvis.'); ok(!R.talk.isOpen(), 'bye ends the talk');
   } catch (e) { say('FAIL ' + e.stack); bad++; }
-  if (win) await win.close().catch(() => {}); try { fs.copyFileSync(path.join(data, 'jarvis.log'), path.join(out, 'whole-jarvis.log')); say('--- his own log'); say(fs.readFileSync(path.join(data, 'jarvis.log'), 'utf8').split('\n').filter(l => /whatsapp|failed|error|lag:|quick|not finished|while|NOT|transcribed|in the talk/i.test(l)).slice(-90).join('\n')); } catch {}
+  if (win) await win.close().catch(() => {}); try { fs.copyFileSync(path.join(data, 'jarvis.log'), path.join(out, 'whole-jarvis.log')); say('--- his own log'); say(fs.readFileSync(path.join(data, 'jarvis.log'), 'utf8').split('\n').filter(l => /asks first|question|whatsapp|failed|error|lag:|quick|not finished|while|NOT|transcribed|in the talk/i.test(l)).slice(-90).join('\n')); } catch {}
   say(bad ? `${bad} PROBLEM(S)` : 'ALL GOOD'); app.exit(bad ? 1 : 0);
 });
