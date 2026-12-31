@@ -16,7 +16,7 @@ function near(a, b) {
 // "Astranova Digital Mark…" in the narrow list is the start of the full name.
 const same = (seen, want) => { const s = key(seen), w = key(want); return Boolean(s) && (s === w || (/(\u2026|\.{2,})\s*$/.test(seen) && s.length >= 8 && w.startsWith(s))); };
 const words = s => (String(s || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
-const CHIP = /^(all|unread(?: ?\d+)?|favou?rites|groups(?: ?\d+)?)$/i, BOX = /^type a (?:message|reply)/i, HINT = /search or start|start a new chat/i;
+const CHIP = /^(all|unread(?: ?\d+)?|favou?rites|groups(?: ?\d+)?)$/i, BOX = /^[I|l1!.,'\s]{0,2}type a (?:message|reply)/i, HINT = /search or start|start a new chat/i;
 
 // Where things are: the row of filters (All, Unread, Favourites, Groups) spans the chat list. Below it is the list;
 // above it and to its right is the name of the open chat; to its right is the conversation.
