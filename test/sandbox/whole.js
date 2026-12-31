@@ -34,6 +34,7 @@ app.whenReady().then(async () => {
     let score = 0.7; Object.assign(R.voiceprints, { count: () => 1, learn: async () => {}, identify: async () => ({ name: 'Boss', role: 'owner', score, known: score >= 0.45 }) });   // his voice, near (0.7) or further away (0.36)
     let n = 0; const lines = {};
     const tell = async (text, { settle = true, ms = 90000 } = {}) => {   // he says it; returns when Jarvis is done with it
+      if (settle) for (let i = 0; i < 60 && R.state() === 'speaking'; i++) await wait(200);   // over a loudspeaker he would interrupt; there is none here
       const s = lines[text] || spoken(text, ++n); R.talk.touch(); const from = { s: said.length, c: cards.length, d: did.length, t: Date.now() }; say(`${at()} s  HE SAYS: ${text}`);
       if (R.state() === 'listening') { const w = new Float32Array(s.pcm); ipcMain.emit('audio-pcm', {}, w); ipcMain.emit('audio-meta', {}, { peak: 0.3, followUp: true }); ipcMain.emit('audio', {}, s.bytes); } else R.onWakeClip({ bytes: s.bytes, type: 'audio/wav', pcm: s.pcm, voicedMs: s.pcm.length / 16 }).catch(e => say('NOTE ' + e.message));
       if (!settle) return from; await wait(1500); for (let i = 0, still = 0; i < ms / 250 && still < 8; i++) { await wait(250); still = !R.busy() && /idle|listening/.test(R.state()) && said.length > from.s ? still + 1 : 0; if (still === 7 && R.state() === 'listening' && !R.pieces.waiting()) ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); }
@@ -59,7 +60,7 @@ app.whenReady().then(async () => {
     r = await tell('Send a WhatsApp message to Ramesh Babu saying hello.'); ok(win.sent.length === h2 + 1 && /ramesh/i.test(r.words), 'someone who is not in WhatsApp: nothing is sent and he says so: ' + r.words);
     score = 0.36; const h4 = win.sent.length; await wait(12000); r = await tell('Send a WhatsApp message to Prakash saying good night.'); ok(win.sent.length === h4 + 1 && win.sent[h4][0] === 'Prakash' && !r.cards.length, `from further away, still no question: ${JSON.stringify(win.sent.slice(h4))}`); score = 0.7;
     await win.close(); win = null; await wait(12000);
-    r = await tell('How much free space is left on my C drive?'); ok(/\d/.test(r.words) && !r.cards.length, 'a look at the PC: answered with a number, no permission card: ' + r.words);
+    r = await tell('How much free space is left on my C drive?'); ok(/\d+(\.\d+)? ?(GB|gigabytes?|gigs?)/i.test(r.words) && !/\d{8,}|--/.test(r.words) && !r.cards.length, 'a look at the PC: answered with a number, no permission card: ' + r.words);
     await wait(12000);
     r = await tell('Remind me in one minute to drink water.'); const s3 = said.length; for (let i = 0; i < 400 && !said.slice(s3).some(x => /water/i.test(x.t)); i++) await wait(250); ok(said.slice(s3).some(x => /water/i.test(x.t)), 'the reminder is spoken');
     r = await tell('Open Notepad.'); await wait(3000); let np = ''; try { np = execFileSync('tasklist', ['/fi', 'imagename eq notepad.exe']).toString(); } catch {} ok(/notepad/i.test(np), 'Notepad opens'); photo('whole-3'); try { execFileSync('taskkill', ['/f', '/im', 'notepad.exe'], { stdio: 'ignore' }); } catch {}

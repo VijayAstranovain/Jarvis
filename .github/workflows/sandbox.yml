@@ -34,6 +34,7 @@ jobs:
   whole:
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { round: [1, 2] } }   # one after the other: they share the free AI limit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,4 +57,4 @@ jobs:
           if (-not (Select-String -Path test/out/sandbox/whole.txt -Pattern 'ALL GOOD' -Quiet)) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: whole, path: test/out/sandbox }
+        with: { name: 'whole-${{ matrix.round }}', path: test/out/sandbox }
