@@ -200,11 +200,11 @@
   J.on('config', c => { const was = cfg.showCards; cfg = { ...cfg, ...c }; if (was !== cfg.showCards) { if (!shows('history')) history.length = 0; drawHistory(); } if (clap) clap.sensitivity = cfg.clapSensitivity; cfg.presence ? watcher.start() : watcher.stop(); });
 
   // ---------- Jarvis's natural voice: play it, and move the 3D mouth with its loudness ----------
-  let audioCtx = null, voiceSrc = null, voiceId = null;
+  let audioCtx = null, voiceSrc = null, voiceId = null, voiceHeld = 0, voiceUntil = 0;
   function endVoice() { if (voiceId != null) { J.send('played', voiceId); voiceId = null; } voiceSrc = null; }
   J.on('play', async ({ id, bytes }) => {
     if (voiceSrc) { try { voiceSrc.stop(); } catch {} endVoice(); }
-    voiceId = id;
+    voiceId = id; voiceHeld = 0;
     try {
       audioCtx = audioCtx || new AudioContext();
       if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -222,10 +222,14 @@
       src.onended = () => { clearInterval(meter); if (voiceId === id) endVoice(); };
       voiceSrc = src; src.start();
       // If the speakers vanish mid-sentence (Bluetooth), "ended" never comes: don't stay stuck speaking.
-      setTimeout(() => { if (voiceId === id) { clearInterval(meter); J.send('notice', 'the voice never finished; carrying on'); endVoice(); } }, buffer.duration * 1000 + 2500);
+      // Time spent paused doesn't count.
+      const over = () => { if (voiceId !== id) return; if (voiceHeld || performance.now() < voiceUntil) { setTimeout(over, 1000); return; } clearInterval(meter); J.send('notice', 'the voice never finished; carrying on'); endVoice(); };
+      voiceUntil = performance.now() + buffer.duration * 1000 + 2500; setTimeout(over, buffer.duration * 1000 + 2500);
     } catch (e) { J.send('notice', 'voice playback failed: ' + e.message); endVoice(); }
   });
-  J.on('stop-audio', () => { if (voiceSrc) { try { voiceSrc.stop(); } catch {} } endVoice(); });
+  J.on('pause-audio', () => { if (!audioCtx || voiceHeld) return; voiceHeld = performance.now(); audioCtx.suspend().catch(() => {}); });
+  J.on('resume-audio', () => { if (!audioCtx || !voiceHeld) return; voiceUntil += performance.now() - voiceHeld; voiceHeld = 0; audioCtx.resume().catch(() => {}); bargeStrict = performance.now() + 15000; bargeArm('natural'); });
+  J.on('stop-audio', () => { voiceHeld = 0; if (voiceSrc) { try { voiceSrc.stop(); } catch {} } endVoice(); });
 
   // ---------- "Watch for me": look at you, wake when you sit down, doze when you leave (camera, on this PC only) ----------
   let seen = { t: 0, x: 0, y: 0 }, present = false, awaySince = Date.now();
@@ -544,6 +548,9 @@
   // ---------- talking over him (#10) ----------
   // While his voice plays, an echo-cancelled microphone stays open (renderer/bargein.js decides when it's you).
   // The moment you start talking he stops, and this keeps recording until you pause, so your first words are kept.
+  // After a false alarm (a TV, someone else in the room) it takes a clearer voice to make him pause again for a while.
+  let bargeStrict = 0;
+  const bargeDet = kind => window.JarvisBargeIn.createBargeDetector({ kind, strict: performance.now() < bargeStrict });
   let barge = null, bargeTry = 0, bargeOffTimer = null;
   function bargeClose(b) {
     clearInterval(b.timer);
@@ -552,7 +559,7 @@
   }
   async function bargeArm(kind) {
     clearTimeout(bargeOffTimer);
-    if (barge) { if (!barge.captured && barge.kind !== kind) { barge.kind = kind; barge.det = window.JarvisBargeIn.createBargeDetector({ kind }); } return; }
+    if (barge) { if (!barge.captured && barge.kind !== kind) { barge.kind = kind; barge.det = bargeDet(kind); } return; }
     const my = ++bargeTry;
     let mic;
     try { mic = await window.JarvisMic.open(micWant(), { echoCancellation: true, noiseSuppression: true, autoGainControl: false }); }
@@ -561,7 +568,7 @@
     const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 512;
     ac.createMediaStreamSource(mic.stream).connect(an);
     const buf = new Float32Array(an.fftSize);
-    const b = barge = { mic, ac, kind, det: window.JarvisBargeIn.createBargeDetector({ kind }), captured: false, rec: null, chunks: [], recAt: 0, loudAt: -1e9, quietBar: 0.01 };
+    const b = barge = { mic, ac, kind, det: bargeDet(kind), captured: false, rec: null, chunks: [], recAt: 0, loudAt: -1e9, quietBar: 0.01 };
     const fresh = () => {
       if (b.rec) { b.rec.ondataavailable = null; try { b.rec.stop(); } catch {} }
       const r = new MediaRecorder(mic.stream, { mimeType: 'audio/webm;codecs=opus' }), chunks = [];
@@ -584,7 +591,11 @@
         if (now - b.recAt > 4000 && now - b.loudAt > 600) fresh();
         return;
       }
-      if (rms > b.quietBar) b.loudAt = now;
+      // A noisy room is never silent: he has finished when it falls far below his own voice (31 Dec: 20 seconds of waiting).
+      b.voice = Math.max((b.voice || 0) * 0.9995, rms);
+      if (rms > window.JarvisBargeIn.endBar(b.quietBar, b.voice)) b.loudAt = now;
+      // Whose voice is it? Asked after a moment, so he doesn't stay silent for as long as someone else talks.
+      if (!b.early && now - b.startedAt > 1500) { b.early = true; pcm16k(new Blob(b.chunks.slice(), { type: 'audio/webm' })).then(p => { if (p && barge === b) J.send('barge-early', p); }).catch(() => {}); }
       if (now - b.loudAt > 1000 || now - b.startedAt > 20000) {
         clearInterval(b.timer);
         const rec = b.rec, chunks = b.chunks;
@@ -606,6 +617,7 @@
     // A short gap between two sentences keeps the microphone open; a captured clip always finishes.
     bargeOffTimer = setTimeout(() => { if (barge && !barge.captured) { bargeClose(barge); barge = null; } }, 900);
   }
+  J.on('barge-drop', () => { if (barge && barge.captured) { bargeClose(barge); barge = null; } });
   J.on('talking', t => (t && t.kind ? bargeArm(t.kind) : bargeDisarm()));
 
   // ---------- meeting mode: record "You" (mic) and "Call" (speakers) in short clips ----------

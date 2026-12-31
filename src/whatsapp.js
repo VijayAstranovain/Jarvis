@@ -16,7 +16,7 @@ function near(a, b) {
 // "Astranova Digital Mark…" in the narrow list is the start of the full name.
 const same = (seen, want) => { const s = key(seen), w = key(want); return Boolean(s) && (s === w || (/(\u2026|\.{2,})\s*$/.test(seen) && s.length >= 8 && w.startsWith(s))); };
 const words = s => (String(s || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
-const CHIP = /^(all|unread(?: ?\d+)?|favou?rites|groups(?: ?\d+)?)$/i, BOX = /^type a (?:message|reply)/i;
+const CHIP = /^(all|unread(?: ?\d+)?|favou?rites|groups(?: ?\d+)?)$/i, BOX = /^type a (?:message|reply)/i, HINT = /search or start|start a new chat/i;
 
 // Where things are: the row of filters (All, Unread, Favourites, Groups) spans the chat list. Below it is the list;
 // above it and to its right is the name of the open chat; to its right is the conversation.
@@ -40,12 +40,20 @@ function createWhatsApp({ io, ask = async () => false, names = {}, saveName = ()
   }
   async function search(text) {
     await io.keys('ctrl+f'); await io.wait(350); await io.keys('ctrl+a'); await io.wait(120); await io.paste(text); await io.wait(900);
-    const ok = v => v.search.some(s => key(s.text) === key(text) || (key(text).length > 14 && key(s.text).startsWith(key(text).slice(0, 14))));
+    // 31 Dec: the little search picture is read as a letter in front of the name ("O TOM"), so "exactly TOM" never came true.
+    // His words may have up to two stray letters around them. If they can't be read at all: the "Search or start a new chat"
+    // hint is gone and the message box is still empty, so they did land in the search. The chat itself is still checked by name.
+    const k = key(text), at0 = s => { const x = key(s.text), i = x.indexOf(k); return i >= 0 && i <= 2 && x.length - k.length <= 3; };
+    const ok = v => v.search.some(s => at0(s) || (k.length > 14 && key(s.text).slice(0, 17).includes(k.slice(0, 14)))) || (Boolean(v.box) && !v.search.some(s => HINT.test(s.text)));
     let v = await see('the search', ok); if (v && ok(v)) return v;
     // The keys did not reach the search box: click it and try once more.
     const at = v && v.search.filter(s => !/^(chats|whatsapp)$/i.test(s.text.trim())).sort((a, b) => b.y - a.y)[0]; if (!at) throw stop("I can't read WhatsApp's window.");
     await io.click(at.x, at.y); await io.wait(250); await io.keys('ctrl+a'); await io.paste(text); await io.wait(900);
-    v = await see('the search', ok); if (!v || !ok(v)) throw stop("I couldn't search in WhatsApp."); return v;
+    v = await see('the search', ok); if (v && ok(v)) return v;
+    log('whatsapp: the search row reads ' + JSON.stringify((v ? v.search : []).map(s => s.text).slice(0, 6)));
+    // The search doesn't work, but the chat may be right there in the list.
+    if (v && v.list.some(s => same(s.text, text))) return v;
+    throw stop("I couldn't search in WhatsApp.");
   }
   const typed = (v, text) => { if (v.box) return false; const want = words(text).slice(-10); if (!want.length) return true; const got = new Set(v.right.flatMap(s => words(s.text))); return want.filter(w => got.has(w)).length / want.length >= 0.6; };
   async function press(text, who) {
@@ -101,4 +109,4 @@ function windowsIo({ ps, S, combo, copy, open, stopped = () => false, app = 'wha
     paste: async t => { await copy(t); await ps(S.keys(app, '^v', true), 60000); }
   };
 }
-module.exports = { createWhatsApp, windowsIo, layout, layout, same, near, plain };
+module.exports = { createWhatsApp, windowsIo, layout, same, near, plain };

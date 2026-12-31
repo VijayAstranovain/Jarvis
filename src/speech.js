@@ -89,6 +89,8 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
         if (i === 0) { used.provider = audio.provider; used.voice = audio.voice; }
         next = i + 1 < parts.length ? make(parts[i + 1], cfg) : null;
         begin();
+        if (paused) await paused.done;
+        if (id !== speakId) return used;
         talking('natural');
         await player.play(audio);
         if (id !== speakId) return used;
@@ -108,7 +110,12 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
   let saying = null, unsaid = { text: '', at: 0 };
   let talkingNow = null;
   function talking(kind) { if (kind === talkingNow) return; talkingNow = kind; try { onTalking(kind); } catch {} }
-  function cut() { talking(null); speakId++; if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
+  // Someone made a sound while he talks: he holds his breath, and goes on from the same word if it wasn't his boss.
+  // Only the natural voice can pause; the Windows voice has to stop.
+  let paused = null;
+  function pauseSpeaking() { if (paused) return true; if (talkingNow !== 'natural' || !player || !player.pause) return false; let end; const done = new Promise(r => { end = r; }); paused = { done, end }; player.pause(); return true; }
+  function resumeSpeaking() { if (!paused) return false; const p = paused; paused = null; player.resume(); p.end(); return true; }
+  function cut() { talking(null); speakId++; if (paused) { const p = paused; paused = null; p.end(); } if (speaker) { speaker.kill(); speaker = null; } if (player) player.stop(); }
   // "stop" from outside: also ends any sentences still waiting their turn.
   function stopSpeaking() { epoch++; if (saying && saying.id === speakId) unsaid = { text: saying.parts.slice(saying.i).join(' '), at: Date.now() }; saying = null; cut(); }
 
@@ -272,7 +279,7 @@ function createSpeech(scriptsDir, getConfig, isQuiet, log, player = null, onTalk
     });
   }
 
-  return { prepare, keep, isKept, speak, stopSpeaking, epoch: () => epoch, lastUnsaid: () => unsaid, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers, assistantOnMic: () => assistant };
+  return { prepare, keep, isKept, speak, stopSpeaking, pauseSpeaking, resumeSpeaking, epoch: () => epoch, lastUnsaid: () => unsaid, startWake, stopWake, startLiveDictation, stopLiveDictation, listenOffline, transcribe, hasWhisper, isResting, restUntil, lastEngine: () => lastEngine, lastLanguage: () => lastLanguage, micUsers, assistantOnMic: () => assistant };
 }
 
 // The online hearing engines for this config, best first. purpose 'wake' never uses OpenAI (paid).
