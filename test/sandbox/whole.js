@@ -68,6 +68,6 @@ app.whenReady().then(async () => {
     r = await tell('My sister is called Meena.'); await wait(8000); r = await tell('What is my sister called?'); ok(/m(ee|i)na/i.test(r.words), 'he remembers what was said: ' + r.words);
     r = await tell('Okay, bye Jarvis.'); ok(!R.talk.isOpen(), 'bye ends the talk');
   } catch (e) { say('FAIL ' + e.stack); bad++; }
-  if (win) await win.close().catch(() => {}); try { fs.copyFileSync(path.join(data, 'jarvis.log'), path.join(out, 'whole-jarvis.log')); say('--- his own log'); say(fs.readFileSync(path.join(data, 'jarvis.log'), 'utf8').split('\n').filter(l => /asks first|question|whatsapp|failed|error|lag:|quick|not finished|while|NOT|transcribed|in the talk/i.test(l)).slice(-90).join('\n')); } catch {}
+  if (win) await win.close().catch(() => {}); try { fs.copyFileSync(path.join(data, 'jarvis.log'), path.join(out, 'whole-jarvis.log')); say('--- his own log'); say(fs.readFileSync(path.join(data, 'jarvis.log'), 'utf8').split('\n').filter(l => /asks first|asked again|not for me|left out|question|whatsapp|failed|error|lag:|quick|not finished|while|NOT|transcribed|in the talk/i.test(l)).slice(-90).join('\n')); } catch {}
   say(bad ? `${bad} PROBLEM(S)` : 'ALL GOOD'); app.exit(bad ? 1 : 0);
 });

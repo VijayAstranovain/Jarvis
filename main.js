@@ -1596,8 +1596,15 @@ async function handle(text, { force = false, image = null, voice = false, speake
     // "Send the replies": the ones from the morning mail, when those are what he just heard about or the only ones there are.
     if (quick && quick.actions.length === 1 && quick.actions[0].type === 'support_send' && quick.actions[0].ref === 'all' && nightMail.waiting().some(i => i.reply) && (Date.now() - nightMail.saidAt() < 30 * 60000 || !supportStore.open().some(x => x.status === 'draft'))) quick.actions = actions.normalize([{ type: 'morning_mail_send', who: 'all' }]);
     if (quick) log('quick: ' + JSON.stringify(quick.actions));
-    const plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, guest, speaker),
+    let plan = quick || await brain.think(unsaid ? holdLib.note(text, unsaid) : earlier ? turns.carryOver(earlier.text, text, { age: earlier.age }) : text, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, guest, speaker),
       { live, log, onSay });
+    // In a talk he began, "send …", "open …", "how much …" is for Jarvis. A brain that lets it pass is asked once more; he never
+    // drops an order without a word (31 Dec sandbox: "send Prakash good night" was met with silence).
+    if (!quick && plan && !plan.addressed && !force && current() && voice && !guest && !otherAI && inTalk() && require('./src/asked').direct(text, cfg.wakeName)) {
+      log('a clear order taken as not for him: asked again');
+      const again = await brain.think(`${text}\n(He is talking to you: this came in the middle of your talk with him. Only if the words themselves name another person as the listener is it not for you.)`, cfg, { ...memory, facts: lifeLib.pickFacts(memory.facts, text) }, brainContext(text, guest, speaker), { live, log }).catch(e => { log('asked again: ' + e.message); return null; });
+      if (again && again.addressed) plan = again;
+    }
     lag.mark('planned'); clearTimeout(humT);
     if (!current()) return;
     // "Send …" is sent, whatever the brain calls it; only "draft" leaves the last press to him.

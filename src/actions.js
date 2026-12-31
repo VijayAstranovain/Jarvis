@@ -189,10 +189,13 @@ function catalogForPrompt() {
 // Enforce: unknown actions dropped; always-risky actions stay risky whatever the brain said.
 const SENSITIVE_HOME = /\b(lock|unlock|door|garage|gate|alarm|security)\b/i;
 const MAY_ASK = new Set(['keys', 'type_text']);
+// Brains like to write powershell -Command "…" around it; it is run by PowerShell already. Only the plain form is opened up.
+const unwrapPs = c => { const m = String(c || '').trim().match(/^powershell(?:\.exe)?(?:\s+-NoProfile|\s+-NonInteractive)*\s+-(?:Command|c)\s+(["'])([\s\S]+)\1$/i); return m ? m[2] : c; };
 function normalize(actions) {
   return (actions || [])
     .filter(a => a && typeof a.type === 'string' && CATALOG[a.type])
     // Safe actions he asked for are just done: the brain can't turn them into a popup. Only keys and typing keep its caution.
+    .map(a => a.type === 'run_command' ? { ...a, command: unwrapPs(a.command) } : a)
     .map(a => ({ ...a, risky: CATALOG[a.type].risky || (MAY_ASK.has(a.type) && a.risky === true) || (a.type === 'home' && SENSITIVE_HOME.test(String(a.target || ''))) || (a.type === 'file_sort' && a.count !== 0) }));   // a sort asks first unless nothing would move
 }
 

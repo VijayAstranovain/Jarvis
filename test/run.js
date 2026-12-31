@@ -1527,6 +1527,16 @@ atest('warm hands: one helper for many steps, "exit" only ends the step, errors 
   dead = true; await assert.rejects(h.run('press enter')); assert.deepEqual(slow, [], 'a key that may have been pressed is never pressed again');
   assert.equal(await h.look('look'), 'slow'); assert.equal(await h.run('c'), 'slow'); h.stop();
 });
+test('an order in an open talk is known as one; words to someone else are not', () => {
+  const { direct } = require('../src/asked');
+  for (const s of ['Send a WhatsApp message to Prakash saying goodnight.', 'Jarvis, open Chrome', 'okay now check my mail', 'can you play some music', 'How much free space is left?', "what's the time"]) assert.ok(direct(s), s);
+  for (const s of ['haan Ravi, I will send you the file', 'Ravi, send me the file', 'I told him to open it', 'yes tomorrow is fine', 'my sister is called Meena', '']) assert.equal(direct(s), false, s);
+});
+test('powershell around a command is taken off, and what is inside is still judged', () => {
+  const { normalize } = require('../src/actions'), { problem } = require('../src/readonly'), u = c => normalize([{ type: 'run_command', command: c }])[0].command;
+  assert.equal(u('powershell -Command "Get-PSDrive C | Select-Object Name, @{Name=\'Free\';Expression={"{0:N2}" -f ($_.Free/1GB)}}"'), 'Get-PSDrive C | Select-Object Name, @{Name=\'Free\';Expression={"{0:N2}" -f ($_.Free/1GB)}}');
+  assert.equal(problem(u("powershell.exe -NoProfile -Command 'Get-Date'")), ''); assert.notEqual(problem(u('powershell -Command "Remove-Item x"')), ''); assert.notEqual(problem(u('powershell -EncodedCommand AAAA')), ''); assert.equal(u('Get-Date'), 'Get-Date');
+});
 test('only what he asked for now: no old reminder again, nothing put off that he wants at once', () => {
   const { onlyAsked, human } = require('../src/asked'), rem = { type: 'reminder', minutes: 1, text: 'drink water' };
   assert.deepEqual(onlyAsked('My sister is called Meena.', [rem, { type: 'note' }]), { actions: [{ type: 'note' }], now: [] });
