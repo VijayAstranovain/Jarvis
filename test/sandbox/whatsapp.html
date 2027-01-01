@@ -1,0 +1,55 @@
+<!doctype html><html><head><meta charset="utf-8"><title>WhatsApp</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",Roboto,sans-serif;color:#0a0a0a;background:#fff}
+body.dark{color:#fafafa;background:#161717}
+#rail{position:absolute;left:0;top:0;bottom:0;width:52px;background:#f7f5f3;border-right:1px solid #e4e2df}.dark #rail{background:#1d1f1f;border-color:#2a2c2c}
+#rail i{display:block;width:20px;height:20px;border:2px solid #54656f;border-radius:6px;margin:16px auto}#rail b{position:absolute;left:30px;background:#1daa61;color:#fff;border-radius:9px;font:600 10px "Segoe UI";padding:1px 5px}
+#left{position:absolute;left:52px;top:0;bottom:0;width:358px;border-right:1px solid #e4e2df}.dark #left{border-color:#2a2c2c}
+#left h1{position:absolute;left:15px;top:4px;font-size:20px;font-weight:600;margin:8px 0}
+#new{position:absolute;right:16px;top:9px;width:32px;height:32px;border-radius:16px;background:#1daa61;color:#fff;font-size:24px;line-height:28px;text-align:center}
+#dots{position:absolute;right:66px;top:12px;font-weight:700}
+#s{position:absolute;left:15px;top:52px;width:327px;height:32px;border-radius:16px;background:#f6f5f4;border:2px solid transparent}.dark #s{background:#2e2f2f}#s.on{border-color:#1daa61;background:#fff}.dark #s.on{background:#161717}
+#s svg{position:absolute;left:12px;top:6px;width:17px;height:17px}#q{position:absolute;left:36px;top:3px;width:255px;height:22px;border:0;outline:0;background:transparent;font:14px "Segoe UI";color:inherit}
+#q::placeholder{color:#636261}#x{position:absolute;right:12px;top:3px;font-size:16px;color:#636261;display:none}#s.has #x{display:block}
+#chips{position:absolute;left:15px;top:91px;white-space:nowrap}#chips span{display:inline-block;height:25px;line-height:22px;border:1px solid #dedcda;border-radius:13px;padding:0 10px;margin-right:6px;font-size:13px;font-weight:600;color:#636261}#chips span:first-child{background:#d9fdd3;color:#15603e;border-color:#a7d9a0}
+.dark #chips span{color:#a5a5a5;border-color:#3a3c3c}.dark #chips span:first-child{background:#103529;color:#d9fdd3}
+#list{position:absolute;left:0;right:0;top:124px;bottom:0;overflow:hidden}.sec{color:#1daa61;font-size:15px;padding:14px 0 8px 30px}
+.c{position:relative;height:60px}.c .a{position:absolute;left:17px;top:11px;width:38px;height:38px;border-radius:19px}.c .n{position:absolute;left:67px;top:10px;font-size:15px;max-width:205px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c .t{position:absolute;right:27px;top:13px;font-size:12px;color:#636261}.c .p{position:absolute;left:67px;top:32px;width:235px;font-size:13px;color:#636261;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c .u{position:absolute;right:27px;top:31px;background:#1daa61;color:#fff;border-radius:9px;font:600 11px "Segoe UI";padding:1px 6px}
+#right{position:absolute;left:410px;right:0;top:0;bottom:0;background:#f5f1eb}.dark #right{background:#0f1010}
+#right svg.w{position:absolute;inset:50px 0 0 0;width:100%;height:100%;opacity:.5}
+#head{position:absolute;left:0;right:0;top:0;height:50px;background:#fff;border-bottom:1px solid #e4e2df}.dark #head{background:#161717;border-color:#2a2c2c}#head .a{position:absolute;left:12px;top:9px;width:32px;height:32px;border-radius:16px}#head .n{position:absolute;left:55px;top:14px;font-size:15px}
+#msgs{position:absolute;left:46px;right:46px;top:60px;bottom:66px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.m{background:#fff;border-radius:8px;padding:6px 9px;margin:3px 0;font-size:14px;max-width:65%;align-self:flex-start;box-shadow:0 1px 1px #0002}.m.me{align-self:flex-end;background:#d9fdd3}.dark .m{background:#242626}.dark .m.me{background:#144d37}.m small{font-size:11px;color:#636261;margin-left:8px}
+#bar{position:absolute;left:10px;right:10px;bottom:10px;min-height:42px;border-radius:21px;background:#fff;box-shadow:0 1px 2px #0003}.dark #bar{background:#242626}#bar .pl{position:absolute;left:12px;bottom:4px;font-size:24px;font-weight:300}
+#box{font-size:15px;outline:0;max-height:110px;overflow:auto;white-space:pre-wrap;margin:11px 60px 10px 71px;min-height:21px}
+#ph{position:absolute;left:72px;bottom:11px;font-size:15px;color:#636261;pointer-events:none}#go{position:absolute;right:16px;bottom:8px;color:#1daa61;font-size:18px}
+#none{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:26px;background:#f7f5f3}.dark #none{background:#161717}
+</style></head><body><div id="rail"><b style="top:6px">52</b><i></i><b style="top:42px">2</b><i></i><i></i><i></i><i></i></div>
+<div id="left"><h1>Chats</h1><span id="dots">⋮</span><div id="new">+</div><div id="s"><svg viewBox="0 0 24 24" fill="none" stroke="#636261" stroke-width="2.2"><g id="ic"></g></svg><input id="q" placeholder="Search or start a new chat" autocomplete="off" spellcheck="false"><span id="x">✕</span></div>
+<div id="chips"><span>All</span><span>Unread 52</span><span>Favourites</span><span>Groups 13</span><span>⌄</span></div><div id="list"></div></div>
+<div id="right"><svg class="w"><defs><pattern id="d" width="90" height="80" patternUnits="userSpaceOnUse"><g fill="none" stroke="#e3dbd0" stroke-width="1.4"><circle cx="18" cy="18" r="9"/><path d="M50 10l14 8-14 8z"/><rect x="12" y="46" width="18" height="13" rx="3"/><path d="M52 60q9-18 18 0t14 0"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#d)"/></svg>
+<div id="head"><div class="a"></div><div class="n"></div></div><div id="msgs"></div><div id="bar"><span class="pl">+</span><div id="ph">Type a message</div><div id="box" contenteditable="plaintext-only"></div><span id="go"></span></div><div id="none">WhatsApp for Windows</div></div>
+<script>
+// Everyone and everything in here is invented.
+const P=new URLSearchParams(location.search),$=i=>document.getElementById(i);if(P.get('dark'))document.body.className='dark';
+const C=[['City Blood Bank','Hello, your registration is complete and will','6:17 am'],['Group 7 : Evening Photography Course Members','~Asha: Photo walk on Sunday','22/12/2026'],['S O M','Milk , bread  Soap  Tissues','5:11 pm'],['Example Marketing','~Meena: Photo','6:21 pm',4],['Friends of Example Theatre','Arun: I suggest this','6:08 pm',3],['Example Leadership','Kiran: Came to the office now, will call once home','5:59 pm',1],['EX10x','~nisha: Don’t wait for one day','5:53 pm',2],['Mohan Example','ok done','3:31 pm'],['Prakash','Good evening','3:22 pm'],['Ravi','yes','7:36 pm'],['S O M Office','ok','Monday'],['Somesh Traders','Someone will come tomorrow','Sunday']];
+const hue=s=>[...s].reduce((n,c)=>n*31+c.charCodeAt(0)>>>0,7)%360,av=s=>`background:linear-gradient(135deg,hsl(${hue(s)} 45% 45%),hsl(${hue(s)+60} 50% 30%))`;
+const T={};for(const c of C)T[c[0]]=[[0,c[1]]];T.Ravi=[[0,'The calls look stuck since last night: they connect but nothing starts. Runs 560–600, two calls from 10:21 today are still "ringing". Please check it once.'],[1,'app.example.com'],[0,'Domain not allowed'],[1,'try with this'],[0,'yes'],[0,'Still not working, I will look at it again']];
+let open=P.get('open')??'Ravi',lag=Number(P.get('lag')||250),timer;const drafts={};if(P.get('draft'))drafts[P.get('draft')]='half written words';
+const esc=s=>s.replace(/[<&]/g,m=>m=='<'?'&lt;':'&amp;'),row=c=>`<div class="c" data-n="${esc(c[0])}"><div class="a" style="${av(c[0])}"></div><div class="n">${esc(c[0])}</div><div class="t">${c[2]}</div><div class="p">${esc(c[1])}</div>${c[3]?`<div class="u">${c[3]}</div>`:''}</div>`;
+// Finds the beginning of words: "SOM" does not find "S O M", but it does find "Somesh Traders" and messages with "someone".
+const hit=(t,q)=>{const w=t.toLowerCase().split(/[^\p{L}\p{N}]+/u);return q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).every(x=>w.some(y=>y.startsWith(x)))};
+function list(){const q=$('q').value.trim();if(!q){$('list').innerHTML=C.map(row).join('');return}
+ const a=C.filter(c=>hit(c[0],q)),m=C.filter(c=>hit(c[1],q));$('list').innerHTML=(a.length?'<div class="sec">Chats</div>'+a.map(row).join(''):'')+(m.length?'<div class="sec">Messages</div>'+m.map(row).join(''):'')||'<div class="sec" style="color:#636261">No chats, contacts or messages found</div>'}
+const icon=()=>{$('ic').innerHTML=!P.get('lens')&&(document.activeElement===$('q')||$('q').value)?'<path d="M20 12H5M11 5l-7 7 7 7" stroke="#1daa61"/>':'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'};
+function chat(){$('none').style.display=open?'none':'flex';document.querySelector('#head .n').textContent=open;document.querySelector('#head .a').style=av(open);$('msgs').innerHTML=(T[open]||[]).map(m=>`<div class="m ${m[0]?'me':''}">${esc(m[1])}<small>7:36 pm</small></div>`).join('');$('box').textContent=drafts[open]||'';ph()}
+const ph=()=>{const e=!$('box').textContent;$('ph').style.display=e?'block':'none';$('go').textContent=e?'🎤':'➤'};
+const tell=o=>fetch('/did',{method:'POST',body:JSON.stringify(o)}).catch(()=>{});
+function send(){const t=$('box').innerText.trim();if(!t||!open)return;(T[open]=T[open]||[]).push([1,t]);drafts[open]='';tell({to:open,text:t});chat()}
+const skin=()=>{$('s').className=(document.activeElement===$('q')?'on':'')+($('q').value?' has':'');icon()};
+$('q').value=P.get('search')||'';$('q').oninput=()=>{skin();clearTimeout(timer);timer=setTimeout(list,lag)};$('q').onfocus=$('q').onblur=skin;
+$('x').onmousedown=e=>{e.preventDefault();$('q').value='';$('q').oninput()};$('list').onclick=e=>{const c=e.target.closest('.c');if(!c)return;drafts[open]=$('box').innerText;setTimeout(()=>{open=c.dataset.n;chat();$('box').focus()},lag)};
+$('box').oninput=ph;$('box').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}};$('bar').onclick=()=>$('box').focus();$('go').onclick=e=>{e.stopPropagation();send()};
+addEventListener('keydown',e=>{if(e.ctrlKey&&e.key.toLowerCase()==='f'){e.preventDefault();if(P.get('nofind'))return;$('q').focus();$('q').select()}if(e.key==='Escape'&&document.activeElement===$('q')){$('q').value='';$('q').oninput();$('q').blur()}},true);
+list();chat();skin();if(!P.get('cold'))$('box').focus();tell({ready:devicePixelRatio+' '+innerWidth+'x'+innerHeight});
+</script></body></html>

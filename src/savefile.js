@@ -18,7 +18,24 @@ function freeName(dir, name, list = d => { try { return fs.readdirSync(d); } cat
 const saved = (dir, name) => { const n = name.toLowerCase(), has = path.extname(name); try { return fs.readdirSync(dir).find(f => has ? f.toLowerCase() === n : f.toLowerCase() === n || f.toLowerCase().replace(/\.[^.]+$/, '') === n) || ''; } catch { return ''; } };
 
 // app: the window to save (or the one in front). keys: the path, already escaped for SendKeys.
-const script = (app, keys, psq) => `
+// file: the same path as plain text. The name goes straight into the Save window's name box and is read back before Save is
+// pressed (31 Dec: typed keys raced the window, so a file went elsewhere or nowhere). Typing is only for windows without such a box.
+const script = (app, keys, psq, file = '') => `
+Add-Type -Name D -Namespace J -MemberDefinition @'
+public delegate bool Each(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, Each e, IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+[DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+[DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr GetText(IntPtr h, int m, IntPtr w, System.Text.StringBuilder l);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+'@
+function NameBox($d) { $script:boxes=@(); [void][J.D]::EnumChildWindows($d, { param($h,$l) $b=New-Object System.Text.StringBuilder 100; [void][J.D]::GetClassName($h,$b,100); if ($b.ToString() -eq 'Edit' -and [J.D]::IsWindowVisible($h)) { $script:boxes+=$h }; $true }, [IntPtr]::Zero)
+  $n=@($script:boxes | Where-Object { @(1001,1148,1152) -contains [J.D]::GetDlgCtrlID($_) }); if ($n.Count) { $n[0] } elseif ($script:boxes.Count) { $script:boxes[0] } else { [IntPtr]::Zero } }
 Add-Type -Name W -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);'
 $sh = New-Object -ComObject WScript.Shell
 function Dialog { $b = New-Object System.Text.StringBuilder 200; [void][J.W]::GetClassName([J.W]::GetForegroundWindow(), $b, 200); $b.ToString() -eq '#32770' }
@@ -35,6 +52,23 @@ foreach ($k in '^+s', '^s', '{F12}') {
   for ($i = 0; $i -lt 12 -and -not $ok; $i++) { Start-Sleep -Milliseconds 250; $ok = Dialog }
 }
 if (-not $ok) { 'NODIALOG'; exit }
+$d = [J.W]::GetForegroundWindow(); $file = ${psq(file)}
+if ($file) {
+  for ($try = 0; $try -lt 24; $try++) {
+    if (-not [J.D]::IsWindow($d)) { 'SENT'; exit }
+    $box = NameBox $d; $go = [J.D]::GetDlgItem($d, 1)
+    if ($box -ne [IntPtr]::Zero -and $go -ne [IntPtr]::Zero) {
+      [void][J.D]::SendMessage($box, 12, [IntPtr]::Zero, $file); Start-Sleep -Milliseconds 200
+      $t = New-Object System.Text.StringBuilder 1000; [void][J.D]::GetText($box, 13, [IntPtr]1000, $t)
+      if ($t.ToString() -eq $file -and [J.D]::IsWindowEnabled($go)) {
+        [void][J.D]::PostMessage($go, 245, [IntPtr]::Zero, [IntPtr]::Zero)
+        for ($i = 0; $i -lt 24 -and [J.D]::IsWindow($d) -and [J.D]::IsWindowVisible($d); $i++) { Start-Sleep -Milliseconds 250 }
+        if (-not ([J.D]::IsWindow($d) -and [J.D]::IsWindowVisible($d))) { 'SENT'; exit }
+      }
+    }
+    Start-Sleep -Milliseconds 250
+  }
+}
 # On a slow PC the first keys can arrive before the Save window is ready: type the path again until the window closes.
 for ($try = 0; $try -lt 3; $try++) {
   Start-Sleep -Milliseconds (600 + 900 * $try)
@@ -53,7 +87,7 @@ async function saveFile({ name, folder = 'desktop', app = '' }, { ps, psq, escap
   const dir = dirOf(folder);
   if (!dir) throw new Error(`I couldn't find a folder called ${folder}.`);
   const n = freeName(dir, want);
-  const out = String(await ps(script(String(app || '').replace(/\.exe$/i, '').trim(), escape(path.join(dir, n)), psq), 90000)).trim();
+  const out = String(await ps(script(String(app || '').replace(/\.exe$/i, '').trim(), escape(path.join(dir, n)), psq, path.join(dir, n)), 90000)).trim();
   if (/NOAPP/.test(out)) throw new Error(`I couldn't find ${app} open.`);
   if (/NODIALOG/.test(out)) throw new Error('that app never showed its Save window');
   if (/STILLOPEN/.test(out)) throw new Error('the Save window would not take the name, so I closed it');

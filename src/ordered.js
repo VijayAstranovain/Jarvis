@@ -44,8 +44,12 @@ function orderIn(s, verb) {
 }
 // said: his own words. a: the action. label: what the card would say. step: true for a step Jarvis picked himself
 // inside a longer task: it must also be about something he named. owner: his own voice was recognised, or he typed.
-function allows(said, a, { label = '', step = false, owner = false } = {}) {
+// loose: probably him (a talk he began, his voice from further away). Enough to send a message or open something, not for
+// what can't be taken back.
+const SURE = /^(file_delete|code_discard|shutdown|github_do|azure_do|hosting_do|code_pr|guard_fix|run_command|deep_task|social_post)$/;
+function allows(said, a, { label = '', step = false, owner = false, loose = false } = {}) {
   if (!said || !a) return false;
+  if (loose && SURE.test(a.type) && !(a.type === 'run_command' && harmless(a.command))) return false;
   const all = `${JSON.stringify(a)} ${label}`;
   // Text he dictates may mention money ("tell Ravi I will pay tomorrow"): only what the action does counts.
   const does = /^(email_send|email_reply|notify_reply|social_reply|whatsapp_send|morning_mail_send|support_send|followup_send|type_text|code_change|deep_task)$/.test(a.type) ? '' : all;

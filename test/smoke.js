@@ -715,6 +715,25 @@ public class SmokeForm : Form {
         ok(whileTalking === 'listening' && atWords === 'thinking', `his face listens while he speaks and thinks the moment he stops (${whileTalking}, ${atWords})`);
         thought.length = 2;
       }
+      {   // like a call: "Mm-hm" while he is not finished, one request out of the pieces, and a chat while work goes on
+        const me = { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay', score: 0.7 } }, n = thought.length, s0 = said.length, th = R.brain.think;
+        await R.hear('Tell me about Hampi and', me); ok(thought.length === n && /^Mm/.test(said[s0] || '') && R.pieces.waiting(), 'not finished: he only says Mm-hm and listens on (' + said.slice(s0).join('|') + ', ' + R.state() + ')');
+        await R.hear('about its temples', me); await idle(); ok(thought.length === n + 1 && /^Tell me about Hampi and about its temples/.test(thought[n]), 'the pieces are one request: ' + thought[n]);
+        await R.hear('tell me about the notes and', me); ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); await wait(600); await idle(); ok(thought.length === n + 2, 'nothing more came: he takes what was said');
+        let free; const work = new Promise(r => { free = r; }) ; let asked = [];
+        R.brain.think = async t => { asked.push(t); return /long work/.test(t) && asked.length === 1 ? { say: 'On it.', addressed: true, actions: [{ type: 'notify_check' }], remember: '' } : /do this next/.test(t) ? { say: 'Sure.', addressed: true, actions: asked.length > 3 ? [] : [{ type: 'mute' }], remember: '' } : { say: 'It is half past seven.', addressed: true, actions: [], remember: '' }; };
+        global.jarvisSmoke.holdAction = () => work; const job = R.handle('do the long work', me); for (let i = 0; i < 60 && !(R.busy() && asked.length); i++) await wait(50); await wait(200);
+        const b0 = said.length; await R.handle('what time is it now', me); ok(R.busy() && said.slice(b0).includes('It is half past seven.'), 'he answers a question while he works (' + said.slice(b0).join('|') + ')');
+        const q0 = asked.length; await R.handle('do this next', me); ok(R.busy() && asked.length === q0 + 1, 'something to do waits until the work is done');
+        global.jarvisSmoke.holdAction = null; free(); await job; for (let i = 0; i < 40 && asked.length < q0 + 2; i++) await wait(100); await idle(); ok(asked.length === q0 + 2 && /^do this next$/.test(asked[q0 + 1]), 'and is done right after it'); R.brain.think = th; thought.length = 2;
+      }
+      {   // an open question does not make him deaf: something new drops it, and it is done
+        const th = R.brain.think, seen = []; await idle();
+        R.brain.think = async t => { seen.push(t); return /dangerous/.test(t) ? { say: '', addressed: true, actions: [{ type: 'run_command', command: 'Remove-Item C:\\nothing-here', summary: 'delete it' }], remember: '' } : { say: 'It is seven.', addressed: true, actions: [], remember: '' }; };
+        words = 'x'; score = 0.7; const job = R.handle('do the dangerous thing', { voice: true, speaker: { known: true, role: 'owner', name: 'Vijay', score: 0.7 } }); for (let i = 0; i < 60 && !said.some(t => /Yes or no/.test(t)); i++) await wait(100); await wait(900);
+        ipcMain.emit('audio-empty', {}, { reason: 'follow-up' }); await wait(200); const k0 = said.length; words = 'what time is it right now'; await R.onWakeClip({ bytes: [1], pcm: new Float32Array(16000), voicedMs: 900 }); await job; for (let i = 0; i < 60 && seen.length < 2; i++) await wait(100); await idle();
+        ok(seen[1] === 'what time is it right now' && said.slice(k0).includes('It is seven.'), 'an open question does not make him deaf (' + said.slice(k0).join('|') + ')'); R.brain.think = th; thought.length = 2;
+      }
       R.beside(true);
       await speak('open the second one', 0.6); ok(thought.length === 3 && /beside/.test(thought[2]), 'the talk goes on while he is also on a call with Claude, and the brain is told');
       await speak('Claude, merge it', 0.6); ok(thought.length === 3, 'words that call Claude are not for him');

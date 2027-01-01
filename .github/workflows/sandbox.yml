@@ -1,0 +1,70 @@
+# Jarvis in a sandbox that looks like a real PC: real Windows, real windows, real mouse and keyboard, invented people.
+name: Sandbox
+on:
+  push:
+    branches: ['sandbox/**']
+  workflow_dispatch:
+jobs:
+  whatsapp:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - name: A full HD screen
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution
+        continue-on-error: true
+      - name: The old version (0.6.74)
+        if: always()
+        shell: cmd
+        run: |
+          git show v0.6.74:src/whatsapp.js > src\whatsapp-old.js
+          node test/sandbox/whatsapp-real.js src/whatsapp-old.js old
+      - name: The new version
+        if: always()
+        shell: cmd
+        run: node test/sandbox/whatsapp-real.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sandbox, path: test/out/sandbox }
+  whole:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { round: [1, 2] } }   # one after the other: they share the free AI limit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund --ignore-scripts && node node_modules/electron/install.js
+      - name: A full HD screen
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        continue-on-error: true
+      - name: The whole Jarvis, spoken to
+        shell: pwsh
+        env:
+          CI: '1'
+          GROK_KEY: ${{ secrets.GROK_KEY }}
+          OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}
+        run: |
+          $p = Start-Process -PassThru -FilePath node_modules\electron\dist\electron.exe -ArgumentList '--no-sandbox','test/sandbox/whole.js'
+          if (-not $p.WaitForExit(1560000)) { $p.Kill() }
+          Get-Content test/out/sandbox/whole.txt -Encoding UTF8
+          if (-not (Select-String -Path test/out/sandbox/whole.txt -Pattern 'ALL GOOD' -Quiet)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'whole-${{ matrix.round }}', path: test/out/sandbox }
+  save:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: node test/sandbox/save.js
+        shell: cmd

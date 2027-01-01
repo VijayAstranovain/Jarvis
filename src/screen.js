@@ -316,6 +316,10 @@ function JTarget($want){
   if (-not $want -and $f -ne [IntPtr]::Zero -and (JProc $f) -notmatch $mine -and (JName $f)) { return $f }
   $script:hit=[IntPtr]::Zero
   [void][JW]::EnumWindows({ param($h,$p) if ([JW]::IsWindowVisible($h)) { $t=JName $h; $n=JProc $h; if ($t -and $n -notmatch $mine -and $t -ne 'Program Manager' -and (-not $want -or $t -like "*$want*" -or $n -like "*$want*")) { $script:hit=$h; return $false } }; return $true }, [IntPtr]::Zero)
+  # The app itself goes before a window that only has its name in the title (a browser tab, a folder).
+  if ($want -and $script:hit -ne [IntPtr]::Zero -and (JProc $script:hit) -notlike "*$want*") { $first=$script:hit; $script:own=[IntPtr]::Zero
+    [void][JW]::EnumWindows({ param($h,$p) if ([JW]::IsWindowVisible($h) -and (JName $h)) { $n=JProc $h; if ($n -notmatch $mine -and $n -like "*$want*") { $script:own=$h; return $false } }; return $true }, [IntPtr]::Zero)
+    if ($script:own -ne [IntPtr]::Zero) { return $script:own }; return $first }
   $script:hit
 }
 `;
@@ -395,7 +399,7 @@ if ([JW]::IsIconic($h)) { [void][JW]::ShowWindow($h,9) }
   keys: (app, sendKeys, sure = false) => `${PS_HEAD}
 $h=JTarget ${psq(app)}
 if ($h -eq [IntPtr]::Zero) { throw 'The window is gone.' }
-[void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
+if ([JW]::GetForegroundWindow() -ne $h) { [void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250 }
 ${sure ? `for ($i=0; $i -lt 5 -and [JW]::GetForegroundWindow() -ne $h; $i++) { [void][JW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 200 }
 if ([JW]::GetForegroundWindow() -ne $h) { throw 'That window is not in front.' }
 ` : ''}Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait(${psq(sendKeys)}); 'OK'`,
